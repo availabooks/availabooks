@@ -9,6 +9,9 @@ availabooks.org/                 home page, generated from catalog.json
 availabooks.org/catalog.json     the published books, for other tools
 availabooks.org/<slug>/          each book, built from its repo's manuscript branch
 availabooks.org/dev/, /stable/   system files, copied from availabooks/book-tools
+audio.availabooks.org/audio/<slug>/<id>.mp3
+                                 narration clips: R2 bucket availabooks-audio, a copy of each
+                                 book repo's `audio` branch
 ```
 
 ## Publishing
@@ -23,6 +26,10 @@ availabooks.org/dev/, /stable/   system files, copied from availabooks/book-tool
 
 Every deploy rebuilds the whole site, but a book whose `manuscript` commit hasn't changed reuses its cached build.
 
+- **Narration:** after each deploy, `scripts/audio.mjs` copies new clips from every listed book's `audio` branch into
+  the R2 bucket `availabooks-audio` (served at `audio.availabooks.org`) and deletes clips the branch dropped. Pushing
+  to a book's `audio` branch doesn't deploy by itself; the next publish, or running the workflow by hand, copies it.
+
 ## Running it yourself
 
 You need Node 20+, [pandoc](https://pandoc.org/installing.html) 3.14 and the matching
@@ -35,6 +42,7 @@ npm install
 npm test
 node scripts/assemble.mjs              # all books into dist/
 node scripts/assemble.mjs --only js    # just one book (the home page then lists only it)
+node scripts/audio.mjs --only js       # copy one book's clips to R2 (CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID)
 npx wrangler deploy                    # needs `wrangler login` as availabooks@gmail.com
 ```
 
@@ -44,7 +52,7 @@ Repository secrets:
 
 | Secret | What it is |
 |---|---|
-| `CLOUDFLARE_API_TOKEN` | Cloudflare API token on availabooks@gmail.com's account with **Workers Scripts: Edit** (and **Workers Routes / Custom Domains** for availabooks.org) |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare API token on availabooks@gmail.com's account with **Workers Scripts: Edit**, **Workers R2 Storage: Edit** (for narration) and **Workers Routes / Custom Domains** for availabooks.org (the "Edit Cloudflare Workers" template has all three) |
 | `BOOKS_TOKEN` | GitHub token that can **read** every book repo and `availabooks/book-tools` (a fine-grained token for the `availabooks` org with Contents: Read) |
 
 ### Book repos

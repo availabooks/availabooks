@@ -87,3 +87,12 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: "56ae4ee353abdf6d3abb11acc10c1041"
           command: deploy
+
+      # Narration lives in each book repo's `audio` branch; audio.availabooks.org serves a copy in
+      # R2. After the deploy, so a problem here never holds up a book's pages.
+      - name: Copy narration to R2
+        run: node scripts/audio.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "56ae4ee353abdf6d3abb11acc10c1041"
+          BOOKS_TOKEN: ${{ secrets.BOOKS_TOKEN }}
