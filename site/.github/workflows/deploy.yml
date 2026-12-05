@@ -1,0 +1,85 @@
+name: Deploy availabooks.org
+
+# A book repo's push to `manuscript` sends `book-published` here (see README). Changes to the
+# catalog or this repo's scripts deploy too, and anyone with access can run it by hand.
+on:
+  repository_dispatch:
+    types: [book-published, system-files-updated]
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - catalog.json
+      - scripts/**
+      - wrangler.jsonc
+      - package.json
+      - .github/workflows/deploy.yml
+
+permissions:
+  contents: read
+
+# One deploy at a time; each one assembles the whole site, so a queued run always ships the latest.
+concurrency:
+  group: deploy-site
+  cancel-in-progress: false
+
+env:
+  PANDOC_VERSION: "3.14"
+  PANDOC_CROSSREF_VERSION: "v0.3.26b" # built with pandoc 3.14; keep the two in step
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out book-tools
+        uses: actions/checkout@v4
+        with:
+          repository: availabooks/book-tools
+          path: tools
+          token: ${{ secrets.BOOKS_TOKEN }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tools/author/core/package-lock.json
+            tools/author/cli/package-lock.json
+
+      - name: Install pandoc and pandoc-crossref
+        run: |
+          curl -sSfL -o pandoc.deb "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-1-amd64.deb"
+          sudo dpkg -i pandoc.deb
+          curl -sSfL "https://github.com/lierdakil/pandoc-crossref/releases/download/${PANDOC_CROSSREF_VERSION}/pandoc-crossref-Linux-X64.tar.xz" | sudo tar -xJ -C /usr/local/bin pandoc-crossref
+          pandoc --version | head -1
+          pandoc-crossref --version
+
+      - name: Install
+        run: |
+          npm ci
+          npm ci --prefix tools/author/core
+          npm ci --prefix tools/author/cli
+
+      # Builds are kept per book and commit (.cache/books/<slug>/<sha>), so only changed books rebuild.
+      - name: Restore book builds
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: books-${{ github.run_id }}
+          restore-keys: books-
+
+      - name: Assemble
+        run: node scripts/assemble.mjs --tools tools
+        env:
+          BOOKS_TOKEN: ${{ secrets.BOOKS_TOKEN }}
+
+      - name: Deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: "56ae4ee353abdf6d3abb11acc10c1041"
+          command: deploy

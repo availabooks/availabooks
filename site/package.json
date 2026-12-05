@@ -1,0 +1,17 @@
+{
+  "name": "availabooks-site",
+  "private": true,
+  "type": "module",
+  "description": "Builds and deploys availabooks.org: every listed book plus the system files, served as static assets.",
+  "scripts": {
+    "assemble": "node scripts/assemble.mjs",
+    "deploy": "wrangler deploy",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "wrangler": "^4.171.0"
+  }
+}

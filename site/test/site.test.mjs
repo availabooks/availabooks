@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { readCatalog } from "../scripts/assemble.mjs";
+import { escapeHtml, publicCatalog, renderHome, renderNotFound } from "../scripts/pages.mjs";
+
+function catalogFile(value) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "site-test-"));
+  const file = path.join(dir, "catalog.json");
+  fs.writeFileSync(file, JSON.stringify(value));
+  return file;
+}
+
+test("readCatalog accepts the repo's own catalog.json", () => {
+  const books = readCatalog(new URL("../catalog.json", import.meta.url));
+  assert.ok(books.length > 0);
+  assert.ok(books.every((b) => b.slug && b.repository));
+});
+
+test("readCatalog refuses bad, reserved and duplicate slugs and missing repositories", () => {
+  const cases = [
+    [{ books: [{ slug: "Bad Slug", repository: "a/b" }] }, /Bad slug/],
+    [{ books: [{ slug: "dev", repository: "a/b" }] }, /reserved/],
+    [{ books: [{ slug: "stable", repository: "a/b" }] }, /reserved/],
+    [{ books: [{ slug: "js", repository: "a/b" }, { slug: "js", repository: "a/c" }] }, /twice/],
+    [{ books: [{ slug: "js" }] }, /repository/],
+    [{ books: [{ slug: "js", repository: "not a repo" }] }, /repository/],
+    [[{ slug: "js", repository: "a/b" }], /must be/],
+  ];
+  for (const [value, message] of cases) {
+    assert.throws(() => readCatalog(catalogFile(value)), message);
+  }
+});
+
+test("the home page lists books by title and escapes their text", () => {
+  const html = renderHome([
+    { slug: "zeta", title: "Zeta <b>bold</b>", authors: ["Ann"], chapters: 3 },
+    { slug: "alpha", title: "Alpha", description: 'Says "hi" & more' },
+  ]);
+  assert.ok(html.indexOf("/alpha/") < html.indexOf("/zeta/"));
+  assert.match(html, /Zeta &lt;b&gt;bold&lt;\/b&gt;/);
+  assert.match(html, /Says &quot;hi&quot; &amp; more/);
+  assert.match(html, /Ann · 3 chapters/);
+});
+
+test("the home page says so when there are no books", () => {
+  assert.match(renderHome([]), /No books are published yet/);
+});
+
+test("the 404 page links home", () => {
+  assert.match(renderNotFound(), /href="\/"/);
+});
+
+test("publicCatalog gives each book its URL and leaves out empty fields", () => {
+  const catalog = publicCatalog([{ slug: "js", title: "JS", authors: [], chapters: 0 }]);
+  assert.deepEqual(catalog, { books: [{ slug: "js", title: "JS", url: "https://availabooks.org/js/" }] });
+});
+
+test("escapeHtml handles null and quotes", () => {
+  assert.equal(escapeHtml(null), "");
+  assert.equal(escapeHtml(`'"`), "&#39;&quot;");
+});
