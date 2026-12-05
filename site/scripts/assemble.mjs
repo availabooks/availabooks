@@ -9,6 +9,7 @@
 // whatever credentials this machine already has.
 
 import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -104,13 +105,34 @@ function linkSystemFiles(workDir, toolsDir) {
   }
 }
 
-/** Builds one book into the cache (or reuses the cached build of the same commit). Returns its folder. */
-function buildBook(book, { toolsDir, workDir, cacheDir }) {
+/**
+ * What a book's build depends on in book-tools, as a short hash: the author tools and the page
+ * templates. Other system files are copied to /dev and /stable as they are, so changing them
+ * doesn't rebuild every book. Committed content only: a local, uncommitted change to the tools
+ * needs the cache cleared (delete .cache).
+ */
+function toolsKey(toolsDir) {
+  const ids = run("git", [
+    "-C",
+    toolsDir,
+    "rev-parse",
+    "HEAD:author",
+    "HEAD:system-files/dev/template.html",
+    "HEAD:system-files/stable/template.html",
+  ]);
+  return crypto.createHash("sha1").update(ids).digest("hex").slice(0, 12);
+}
+
+/**
+ * Builds one book into the cache, or reuses the cached build of the same manuscript commit made
+ * with the same tools. Returns its folder.
+ */
+function buildBook(book, { toolsDir, workDir, cacheDir, tools }) {
   const sha = manuscriptCommit(book.repository);
   const bookCache = path.join(cacheDir, book.slug);
-  const built = path.join(bookCache, sha);
+  const built = path.join(bookCache, `${sha}-${tools}`);
   if (fs.existsSync(path.join(built, "done"))) {
-    log(`${book.slug}: unchanged (${sha.slice(0, 7)}), using the cached build`);
+    log(`${book.slug}: unchanged (${sha.slice(0, 7)}, tools ${tools}), using the cached build`);
     return built;
   }
 
@@ -124,18 +146,19 @@ function buildBook(book, { toolsDir, workDir, cacheDir }) {
   if (cloned !== sha) log(`${book.slug}: manuscript moved to ${cloned.slice(0, 7)} while building; using that`);
 
   fs.rmSync(bookCache, { recursive: true, force: true });
-  const siteDir = path.join(bookCache, cloned, "site");
+  const out = path.join(bookCache, `${cloned}-${tools}`);
+  const siteDir = path.join(out, "site");
   const cli = path.join(toolsDir, "author", "cli", "bin", "availabooks.js");
   const result = spawnSync(
     process.execPath,
-    [cli, "ci-build", "--book", bookDir, "--out", siteDir, "--catalog", path.join(bookCache, cloned, "catalog.json")],
+    [cli, "ci-build", "--book", bookDir, "--out", siteDir, "--catalog", path.join(out, "catalog.json")],
     { stdio: ["ignore", "inherit", "inherit"] },
   );
   if (result.status !== 0) throw new Error(`${book.slug}: ci-build failed (exit ${result.status})`);
   // The router-era _redirects rules don't apply: the site serves /dev, /stable and audio itself.
   fs.rmSync(path.join(siteDir, "_redirects"), { force: true });
-  fs.writeFileSync(path.join(bookCache, cloned, "done"), new Date().toISOString());
-  return path.join(bookCache, cloned);
+  fs.writeFileSync(path.join(out, "done"), new Date().toISOString());
+  return out;
 }
 
 function copyTree(from, to) {
@@ -177,6 +200,7 @@ function main() {
   const workDir = path.join(SITE_ROOT, ".work");
   const cacheDir = path.join(SITE_ROOT, ".cache", "books");
   linkSystemFiles(workDir, toolsDir);
+  const tools = toolsKey(toolsDir);
 
   const books = readCatalog(path.join(SITE_ROOT, "catalog.json")).filter((b) => !args.only || b.slug === args.only);
   fs.rmSync(args.out, { recursive: true, force: true });
@@ -184,7 +208,7 @@ function main() {
 
   const listed = [];
   for (const book of books) {
-    const built = buildBook(book, { toolsDir, workDir, cacheDir });
+    const built = buildBook(book, { toolsDir, workDir, cacheDir, tools });
     copyTree(path.join(built, "site"), path.join(args.out, book.slug));
     const details = JSON.parse(fs.readFileSync(path.join(built, "catalog.json"), "utf8"));
     listed.push({ ...details, slug: book.slug });
