@@ -51,7 +51,8 @@ Repository secrets:
 
 Each book repo needs `.github/workflows/publish.yml` (`availabooks ci setup` writes it) and an Actions secret
 `SITE_DISPATCH_TOKEN`: a fine-grained token that can run workflows here (this repo only, **Contents: Read and write**,
-which GitHub requires for `repository_dispatch`). It's easiest as an organization secret shared with every book repo.
+which GitHub requires for `repository_dispatch`). Add it to each book repo and to `availabooks/book-tools`: on GitHub's free plan, organization secrets don't reach
+private repositories.
 
 ## Limits to watch
 

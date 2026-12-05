@@ -32,7 +32,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # Without this, checkout's saved GITHUB_TOKEN (which sees only this repo) would be sent
+      # instead of BOOKS_TOKEN when assemble.mjs reads the book repos from inside this checkout.
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Check out book-tools
         uses: actions/checkout@v4
