@@ -193,6 +193,8 @@ function main() {
   for (const version of SYSTEM_VERSIONS) {
     copyTree(path.join(toolsDir, "system-files", version), path.join(args.out, version));
   }
+  // The chapter-writing rules, linked from every book's AGENTS.md and `availabooks guide`.
+  fs.copyFileSync(path.join(toolsDir, "system-files", "authoring-chapters.md"), path.join(args.out, "authoring-chapters.md"));
   fs.writeFileSync(path.join(args.out, "index.html"), renderHome(listed));
   fs.writeFileSync(path.join(args.out, "404.html"), renderNotFound());
   fs.writeFileSync(path.join(args.out, "catalog.json"), JSON.stringify(publicCatalog(listed), null, 2));
