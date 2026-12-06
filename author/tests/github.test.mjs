@@ -111,6 +111,20 @@ test("the first save creates the audio branch with the clips and clips.json", as
   assert.match(clips.abcd12.added, /^\d{4}-\d{2}-\d{2}$/);
 });
 
+test("a clip records the voice, role and speed that made it; an upload records none", async () => {
+  const fake = fakeGitHub();
+  const gh = createGitHub("token", { fetch: fake.fetch });
+  await gh.saveClips("o/r", [
+    { ...clip("aaaa11", 5), voice: "Ava", role: "heading", speed: 1.1 },
+    clip("bbbb22", 6),
+  ]);
+  const clips = JSON.parse(fake.branch()["clips.json"]);
+  assert.equal(clips.aaaa11.voice, "Ava");
+  assert.equal(clips.aaaa11.role, "heading");
+  assert.equal(clips.aaaa11.speed, 1.1);
+  assert.deepEqual(Object.keys(clips.bbbb22).sort(), ["added", "bytes", "ms"]);
+});
+
 test("later saves keep earlier clips, and removals drop the file and its entry", async () => {
   const fake = fakeGitHub();
   const gh = createGitHub("token", { fetch: fake.fetch });

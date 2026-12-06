@@ -583,7 +583,16 @@ async function runLoop() {
       // committed to the book's audio branch with the next batch.
       await setItemStatus(chapterIndex, item.id, "uploading");
       try {
-        await managerCall("queueClip", { repo: job.repository, id: item.id, base64: audioBase64, ms: mp3DurationMs(audioBase64) });
+        await managerCall("queueClip", {
+          repo: job.repository,
+          id: item.id,
+          base64: audioBase64,
+          ms: mp3DurationMs(audioBase64),
+          // Kept in clips.json, so the book records which voice made each clip.
+          voice,
+          role: item.role,
+          speed: narration.speed,
+        });
       } catch (err) {
         await setItemStatus(chapterIndex, item.id, "failed", err.message);
         // No audio manager tab, signed out, or no push access: the next clip

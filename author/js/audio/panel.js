@@ -15,11 +15,20 @@ const COMMIT_CHECK_MS = 3000;
 const CLIP_PAGE = 300;
 
 // JSON files the extension may read and write on a book's audio branch.
-const JSON_FILES = new Set(["narration.json", "pronunciations.json"]);
+const NARRATION_FILE = "narration.json";
+const JSON_FILES = new Set([NARRATION_FILE, "pronunciations.json"]);
 const CLIP_ID = /^[0-9a-z]{4,12}(?:-[0-9]+)?$/;
 const CHANNEL = "availabooks-audio";
 
 const $ = (id) => document.getElementById(id);
+
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
 
 /**
  * @param {object} app
@@ -37,6 +46,7 @@ export function createAudioPanel(app) {
     repo: null, // the book shown in the tab
     files: {},
     clips: {},
+    narration: null, // narration.json: the voices the extension uses for this book
     branchExists: false,
     pending: [],
     committing: false,
@@ -67,9 +77,11 @@ export function createAudioPanel(app) {
     try {
       const { files, commitSha } = await app.gh().branchFiles(repo, AUDIO_BRANCH);
       const clips = files[CLIPS_FILE] ? parseClips(await app.gh().blobText(repo, files[CLIPS_FILE].sha)) : {};
+      const narration = files[NARRATION_FILE] ? parseJson(await app.gh().blobText(repo, files[NARRATION_FILE].sha)) : null;
       if (state.repo !== repo) return;
       state.files = files;
       state.clips = clips;
+      state.narration = narration;
       state.branchExists = Boolean(commitSha);
     } catch (err) {
       $("repo-summary").textContent = err.message;
@@ -96,12 +108,36 @@ export function createAudioPanel(app) {
     $("repo-summary").textContent = state.branchExists
       ? `${ids.length} clips · ${formatBytes(bytes)}${ms ? ` · about ${Math.round(ms / 60000)} min of audio` : ""}`
       : "No audio branch yet. The first clip saved creates it.";
+    renderVoices(ids);
+  }
+
+  /**
+   * The voices saved for the book (narration.json, which the extension reads
+   * before every clip), and how many clips another voice made.
+   */
+  function renderVoices(ids) {
+    const saved = state.narration?.voices || {};
+    const parts = [];
+    if (saved.heading || saved.body) {
+      parts.push(`Voices saved for this book: headings ${saved.heading || "(none)"}, body ${saved.body || "(none)"}` +
+        (typeof state.narration.speed === "number" ? `, speed ${state.narration.speed}` : "") + ".");
+      const other = ids.filter((id) => {
+        const { voice, role } = state.clips[id] || {};
+        return voice && role && saved[role] && voice !== saved[role];
+      });
+      if (other.length) {
+        parts.push(`${other.length} clip${other.length === 1 ? " was" : "s were"} made with a different voice; type a voice's name in the filter below to see which.`);
+      }
+    } else if (state.branchExists) {
+      parts.push("No voices saved for this book yet. The narration extension saves them when you start recording.");
+    }
+    $("narration-voices").textContent = parts.join(" ");
   }
 
   function renderClips() {
     const filter = $("clip-filter").value.trim().toLowerCase();
     const all = committedIds();
-    const ids = all.filter((id) => !filter || id.includes(filter));
+    const ids = all.filter((id) => !filter || id.includes(filter) || (state.clips[id]?.voice || "").toLowerCase().includes(filter));
     $("clip-count").textContent = `(${all.length})`;
     const list = $("clip-list");
     list.innerHTML = "";
@@ -121,7 +157,12 @@ export function createAudioPanel(app) {
       idEl.textContent = id;
       const meta = document.createElement("span");
       meta.className = "meta";
-      meta.textContent = [formatBytes(state.files[`${id}.mp3`]?.size || info.bytes || 0), formatMs(info.ms), info.added ? `added ${info.added}` : ""]
+      meta.textContent = [
+        formatBytes(state.files[`${id}.mp3`]?.size || info.bytes || 0),
+        formatMs(info.ms),
+        info.voice ? `${info.role ? `${info.role}: ` : ""}${info.voice}` : "",
+        info.added ? `added ${info.added}` : "",
+      ]
         .filter(Boolean)
         .join(" · ");
       const repo = state.repo;
@@ -314,7 +355,7 @@ export function createAudioPanel(app) {
       idEl.textContent = clip.id;
       const meta = document.createElement("span");
       meta.className = "meta";
-      meta.textContent = `${clip.repo === state.repo ? "" : `${clip.repo} · `}${formatBytes(clip.bytes.byteLength)}${clip.ms ? ` · ${formatMs(clip.ms)}` : ""} · from ${clip.source}`;
+      meta.textContent = `${clip.repo === state.repo ? "" : `${clip.repo} · `}${formatBytes(clip.bytes.byteLength)}${clip.ms ? ` · ${formatMs(clip.ms)}` : ""}${clip.voice ? ` · ${clip.voice}` : ""} · from ${clip.source}`;
       const play = playButton(async () => clip.bytes);
       const remove = document.createElement("button");
       remove.className = "icon-btn";
@@ -449,12 +490,22 @@ export function createAudioPanel(app) {
       return { branchExists: Boolean(commitSha), ids: [...ids] };
     },
 
-    async queueClip({ repo, id, base64, ms }) {
+    // voice, role and speed come from extension 0.4 and later; older ones leave them out.
+    async queueClip({ repo, id, base64, ms, voice, role, speed }) {
       await requireAccess(repo);
       if (!CLIP_ID.test(id || "")) throw new Error(`"${id}" isn't a clip id.`);
       const bytes = bytesFromBase64(base64);
       if (!looksLikeMp3(bytes)) throw new Error("The clip isn't MP3, so it wasn't saved.");
-      await addPending({ repo, id, bytes, ms: ms || null, source: "VoiceWave" });
+      await addPending({
+        repo,
+        id,
+        bytes,
+        ms: ms || null,
+        source: "VoiceWave",
+        voice: typeof voice === "string" && voice ? voice : null,
+        role: role === "heading" || role === "body" ? role : null,
+        speed: typeof speed === "number" ? speed : null,
+      });
       await refreshPending();
       return { queued: true, pending: state.pending.length };
     },

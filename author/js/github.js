@@ -383,7 +383,10 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
   /**
    * Adds clips (and removes others) in one commit, keeping clips.json in step.
    * @param {string} fullName
-   * @param {{ id: string, bytes: ArrayBuffer | Uint8Array, ms?: number | null }[]} adds
+   * @param {{ id: string, bytes: ArrayBuffer | Uint8Array, ms?: number | null,
+   *   voice?: string | null, role?: string | null, speed?: number | null }[]} adds
+   *   voice, role (heading or body) and speed say how a clip was made; a clip
+   *   uploaded by hand has none.
    * @param {string[]} [removeIds]
    * @param {(text: string) => void} [progress]
    */
@@ -402,7 +405,14 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
       const put = {};
       for (const clip of adds) {
         put[`${clip.id}.mp3`] = blobShas.get(clip.id);
-        clips[clip.id] = { bytes: clip.bytes.byteLength, ...(clip.ms ? { ms: Math.round(clip.ms) } : {}), added };
+        clips[clip.id] = {
+          bytes: clip.bytes.byteLength,
+          ...(clip.ms ? { ms: Math.round(clip.ms) } : {}),
+          added,
+          ...(clip.voice ? { voice: clip.voice } : {}),
+          ...(clip.role ? { role: clip.role } : {}),
+          ...(typeof clip.speed === "number" ? { speed: clip.speed } : {}),
+        };
       }
       const remove = [];
       for (const id of removeIds) {

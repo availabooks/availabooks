@@ -35,12 +35,15 @@ function run(mode, fn) {
 
 /**
  * @typedef {{ key: string, repo: string, id: string, bytes: ArrayBuffer, ms: number | null,
- *   source: string, queuedAt: number, error?: string | null }} PendingClip
+ *   source: string, queuedAt: number, error?: string | null,
+ *   voice?: string | null, role?: string | null, speed?: number | null }} PendingClip
  */
 
 /** Adds or replaces a clip (the same id again is the newer recording). */
-export function addPending({ repo, id, bytes, ms = null, source = "upload" }) {
-  return run("readwrite", (store) => store.put({ key: `${repo}/${id}`, repo, id, bytes, ms, source, queuedAt: Date.now(), error: null }));
+export function addPending({ repo, id, bytes, ms = null, source = "upload", voice = null, role = null, speed = null }) {
+  return run("readwrite", (store) =>
+    store.put({ key: `${repo}/${id}`, repo, id, bytes, ms, source, voice, role, speed, queuedAt: Date.now(), error: null }),
+  );
 }
 
 /** @returns {Promise<PendingClip[]>} */
