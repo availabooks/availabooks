@@ -1,0 +1,906 @@
+// Availabooks Author Tools: the page. Signs in to GitHub, lists the author's
+// books, and for one book previews any branch, publishes, keeps its AI
+// instructions current, and manages its narration (js/audio/panel.js).
+
+import { createGitHub, MANUSCRIPT_BRANCH, SITE_BRANCH, AUDIO_BRANCH } from "./github.js";
+import { createVault, vaultMessage } from "./vault.js";
+import { createAudioPanel } from "./audio/panel.js";
+import { loadBookSource } from "./book-source.js";
+import { fetchCatalog, fetchTemplate, loadAudio, pagesUrl, publishTarget, runBuild, startServiceWorker, storePreview } from "./preview/host.js";
+import { publish, PublishError } from "./publish.js";
+import {
+  AVAILABOOKS_WORKFLOW,
+  PAGES_WORKFLOW,
+  installedVersion,
+  instructionsChanges,
+  newBookFiles,
+  slugify,
+  workflowState,
+} from "./instructions.js";
+
+const TOKEN_KEY = "author-tools.token";
+const BOOK_CACHE_KEY = "author-tools.isBook";
+const LAST_REPO_KEY = "author-tools.lastRepo";
+const LAST_BRANCH_KEY = "author-tools.lastBranch"; // JSON: repo -> branch
+const OFFER_DISMISSED_KEY = "author-tools.cloudOfferDismissed";
+const REPO_NAME = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
+// Branches that hold builds or narration, never a draft of the book.
+const NOT_DRAFTS = new Set([SITE_BRANCH, AUDIO_BRANCH, "gh-pages"]);
+
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  gh: null,
+  user: null,
+  token: null,
+  tokenSource: null, // "local" | "session" | "cloud"
+  repos: [],
+  isBook: JSON.parse(localStorage.getItem(BOOK_CACHE_KEY) || "{}"),
+  access: new Map(), // repo -> true | error message
+  repo: null, // the open book's full name
+  branch: null, // the branch shown in Preview and Publish
+  tab: "preview",
+  busy: false,
+  bundle: null,
+};
+
+// ---------------------------------------------------------------------------
+// Activity log
+// ---------------------------------------------------------------------------
+
+function log(text, kind = "") {
+  const li = document.createElement("li");
+  li.textContent = `${new Date().toLocaleTimeString()} ${text}`;
+  if (kind) li.className = kind;
+  $("log").prepend(li);
+  while ($("log").children.length > 200) $("log").lastChild.remove();
+  if (kind === "err") console.warn(text);
+}
+
+// ---------------------------------------------------------------------------
+// Signing in
+//
+// The token comes from one of three places, remembered in state.tokenSource:
+//   "local"   pasted, kept in this browser (localStorage)
+//   "session" pasted, kept in this tab only (sessionStorage)
+//   "cloud"   kept in the author's own UseMyCloud hub (vault.js), read on
+//             each visit; nothing is written to this browser's storage.
+// ---------------------------------------------------------------------------
+
+const vault = createVault();
+
+function storedToken() {
+  const local = localStorage.getItem(TOKEN_KEY);
+  if (local) return { token: local, store: "local" };
+  const session = sessionStorage.getItem(TOKEN_KEY);
+  return session ? { token: session, store: "session" } : null;
+}
+
+function clearStoredToken() {
+  localStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem(TOKEN_KEY);
+}
+
+const SOURCE_LABELS = { local: "token saved in this browser", session: "token for this tab only", cloud: "token from your cloud" };
+
+async function signIn(token, { store }) {
+  const gh = createGitHub(token);
+  const user = await gh.user();
+  state.gh = gh;
+  state.user = user;
+  state.token = token;
+  state.tokenSource = store;
+  clearStoredToken();
+  if (store === "local") localStorage.setItem(TOKEN_KEY, token);
+  if (store === "session") sessionStorage.setItem(TOKEN_KEY, token);
+  $("user-login").textContent = user.login;
+  $("user-avatar").src = user.avatar_url;
+  $("token-source").textContent = SOURCE_LABELS[store];
+  $("user-box").hidden = false;
+  $("sign-in").hidden = true;
+  $("cloud-replace-note").hidden = true;
+  $("workspace").hidden = false;
+  renderSignOutMenu();
+  renderCloudOffer();
+  log(`Signed in to GitHub as ${user.login} (${SOURCE_LABELS[store]}).`, "ok");
+  await loadRepos();
+  const last = localStorage.getItem(LAST_REPO_KEY);
+  if (!state.repo && last) openRepo(last).catch(() => {});
+  audio.scheduleCommit(true);
+}
+
+function showSignIn() {
+  $("cloud-hub").value = vault.lastHub;
+  $("user-box").hidden = true;
+  $("workspace").hidden = true;
+  $("cloud-offer").hidden = true;
+  $("sign-in").hidden = false;
+}
+
+/**
+ * Signs out here. The hub connection is dropped too, or the next visit would
+ * sign straight back in; with forget, the token is deleted from the hub first.
+ */
+async function signOut({ forget = false } = {}) {
+  $("sign-out-menu").open = false;
+  if (forget && vault.connected) {
+    try {
+      await vault.forgetToken();
+      log("Deleted the token from your cloud.", "ok");
+    } catch (err) {
+      log(`Couldn't delete the token from your cloud: ${vaultMessage(err)}`, "err");
+      return;
+    }
+  }
+  if (vault.connected) await vault.disconnect();
+  clearStoredToken();
+  Object.assign(state, { gh: null, user: null, token: null, tokenSource: null, repo: null });
+  state.access.clear();
+  showSignIn();
+  log("Signed out.");
+}
+
+function renderSignOutMenu() {
+  $("sign-out-forget").hidden = !vault.connected;
+}
+
+function renderCloudOffer() {
+  const show = Boolean(state.gh) && state.tokenSource !== "cloud" && !vault.connected && !localStorage.getItem(OFFER_DISMISSED_KEY);
+  $("cloud-offer").hidden = !show;
+  if (show) $("cloud-offer-hub").value = vault.lastHub;
+}
+
+async function saveTokenToCloud() {
+  await vault.saveToken(state.token, state.user?.login);
+  clearStoredToken();
+  state.tokenSource = "cloud";
+  $("token-source").textContent = SOURCE_LABELS.cloud;
+  renderSignOutMenu();
+  renderCloudOffer();
+  log("Saved your token to your cloud. Other browsers can now sign in by connecting it.", "ok");
+}
+
+/** Signs in with the hub's token; false when there's nothing saved there yet. */
+async function signInFromCloud() {
+  const saved = await vault.loadToken();
+  if (!saved) return false;
+  try {
+    await signIn(saved.token, { store: "cloud" });
+  } catch (err) {
+    if (err.status !== 401) throw err;
+    showSignIn();
+    $("cloud-replace-note").textContent =
+      "The token saved in your cloud no longer works (it may have expired or been revoked). Paste a new one; it replaces the old one in your cloud.";
+    $("cloud-replace-note").hidden = false;
+  }
+  return true;
+}
+
+$("sign-in-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("sign-in-error").textContent = "";
+  const token = $("token-input").value.trim();
+  try {
+    if (vault.connected) {
+      await signIn(token, { store: "cloud" });
+      await saveTokenToCloud();
+    } else {
+      await signIn(token, { store: $("remember-token").checked ? "local" : "session" });
+    }
+    $("token-input").value = "";
+  } catch (err) {
+    $("sign-in-error").textContent = err.message;
+  }
+});
+
+$("cloud-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  $("cloud-error").textContent = "";
+  // connect() opens a pop-up, so it runs first, straight from the click.
+  vault
+    .connect($("cloud-hub").value.trim())
+    .then(async () => {
+      renderSignOutMenu();
+      if (!(await signInFromCloud())) {
+        $("cloud-replace-note").textContent =
+          "Your cloud is connected, but no token is saved in it yet. Paste one below and it will be saved to your cloud.";
+        $("cloud-replace-note").hidden = false;
+        $("token-input").focus();
+      }
+    })
+    .catch((err) => {
+      $("cloud-error").textContent = vaultMessage(err);
+    });
+});
+
+$("cloud-offer-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  $("cloud-offer-error").textContent = "";
+  vault
+    .connect($("cloud-offer-hub").value.trim())
+    .then(saveTokenToCloud)
+    .catch((err) => {
+      $("cloud-offer-error").textContent = vaultMessage(err);
+    });
+});
+$("cloud-offer-dismiss").addEventListener("click", () => {
+  localStorage.setItem(OFFER_DISMISSED_KEY, "1");
+  renderCloudOffer();
+});
+
+$("sign-out").addEventListener("click", () => signOut());
+$("sign-out-forget").addEventListener("click", () => {
+  if (confirm("Delete your GitHub token from your cloud too? You'll need to paste it again on every device.")) signOut({ forget: true });
+});
+
+vault.onChange(() => {
+  renderSignOutMenu();
+  if (!vault.connected && state.tokenSource === "cloud") {
+    log("Your cloud disconnected this page. You stay signed in until you reload.", "err");
+  }
+});
+
+// ---------------------------------------------------------------------------
+// The book list
+// ---------------------------------------------------------------------------
+
+async function loadRepos() {
+  $("repo-status").textContent = "Loading repositories…";
+  try {
+    state.repos = await state.gh.pushableRepos();
+    $("repo-status").textContent = `${state.repos.length} repositories you can push to.`;
+  } catch (err) {
+    $("repo-status").textContent = err.message;
+    return;
+  }
+  renderRepos();
+  checkWhichAreBooks();
+}
+
+/** Looks for config.json on each repository's default branch, a few at a time. */
+async function checkWhichAreBooks() {
+  const unchecked = state.repos.filter((repo) => !(repo.fullName in state.isBook));
+  let next = 0;
+  async function worker() {
+    while (next < unchecked.length) {
+      const repo = unchecked[next++];
+      try {
+        state.isBook[repo.fullName] = await state.gh.hasFile(repo.fullName, "config.json");
+      } catch {
+        continue;
+      }
+    }
+  }
+  if (!unchecked.length) return;
+  await Promise.all(Array.from({ length: 6 }, worker));
+  localStorage.setItem(BOOK_CACHE_KEY, JSON.stringify(state.isBook));
+  renderRepos();
+}
+
+function renderRepos() {
+  const filter = $("repo-filter").value.trim().toLowerCase();
+  const booksOnly = $("books-only").checked;
+  const list = $("repo-list");
+  list.innerHTML = "";
+  const shown = state.repos.filter(
+    (repo) => (!booksOnly || state.isBook[repo.fullName] !== false) && (!filter || repo.fullName.toLowerCase().includes(filter)),
+  );
+  for (const repo of shown) {
+    const li = document.createElement("li");
+    li.title = repo.description || repo.fullName;
+    if (repo.fullName === state.repo) li.classList.add("active");
+    const name = document.createElement("span");
+    name.textContent = repo.fullName;
+    const tag = document.createElement("span");
+    tag.className = "tag";
+    tag.textContent = [repo.private ? "private" : "", state.isBook[repo.fullName] === undefined ? "…" : ""].filter(Boolean).join(" ");
+    li.append(name, tag);
+    li.addEventListener("click", () => openRepo(repo.fullName).catch(() => {}));
+    list.appendChild(li);
+  }
+  if (!shown.length && state.repos.length) {
+    const li = document.createElement("li");
+    li.className = "muted";
+    li.textContent = "No matching repositories.";
+    list.appendChild(li);
+  }
+}
+
+$("repo-filter").addEventListener("input", renderRepos);
+$("books-only").addEventListener("change", renderRepos);
+$("repo-manual").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const name = $("repo-manual-input").value.trim().replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "").replace(/\/$/, "");
+  if (!REPO_NAME.test(name)) {
+    log(`"${name}" isn't owner/repo.`, "err");
+    return;
+  }
+  openRepo(name).catch(() => {});
+});
+
+// ---------------------------------------------------------------------------
+// One book
+// ---------------------------------------------------------------------------
+
+/** Throws unless signed in with push access to the repository. */
+async function requireAccess(repo) {
+  if (!state.gh) {
+    const err = new Error("Author Tools isn't signed in to GitHub. Sign in there, then try again.");
+    err.code = "signed_out";
+    throw err;
+  }
+  if (!REPO_NAME.test(repo || "")) throw new Error(`"${repo}" isn't a repository name (owner/repo).`);
+  if (!state.access.has(repo)) {
+    try {
+      const info = await state.gh.repo(repo);
+      state.access.set(repo, info.permissions?.push ? true : `You (${state.user.login}) can't push to ${repo}.`);
+    } catch (err) {
+      if (err.status !== 404) throw err;
+      state.access.set(repo, `${repo} doesn't exist, or this token can't see it. Check the token's repository access.`);
+    }
+  }
+  const access = state.access.get(repo);
+  if (access !== true) {
+    const err = new Error(access);
+    err.code = "no_access";
+    throw err;
+  }
+}
+
+async function openRepo(repo, { tab, branch } = {}) {
+  try {
+    await requireAccess(repo);
+  } catch (err) {
+    log(err.message, "err");
+    throw err;
+  }
+  const changed = state.repo !== repo;
+  state.repo = repo;
+  localStorage.setItem(LAST_REPO_KEY, repo);
+  $("repo-title").textContent = repo;
+  $("repo-github-link").href = `https://github.com/${repo}`;
+  $("repo-empty").hidden = true;
+  $("new-book").hidden = true;
+  $("repo-panel").hidden = false;
+  renderRepos();
+  if (changed) {
+    $("preview-card").hidden = true;
+    $("check-box").hidden = true;
+    $("preview-status").textContent = "Build the branch to see it as readers will.";
+    $("publish-status").textContent = "";
+    $("publish-problems").hidden = true;
+    $("instr-result").textContent = "";
+  }
+  if (tab) showTab(tab);
+  await Promise.all([loadBranches(branch), renderTarget()]);
+  checkSetup().catch((err) => log(err.message, "err"));
+  await showTabContent();
+}
+
+function rememberedBranch(repo) {
+  return JSON.parse(localStorage.getItem(LAST_BRANCH_KEY) || "{}")[repo];
+}
+
+function rememberBranch(repo, branch) {
+  const all = JSON.parse(localStorage.getItem(LAST_BRANCH_KEY) || "{}");
+  all[repo] = branch;
+  localStorage.setItem(LAST_BRANCH_KEY, JSON.stringify(all));
+}
+
+async function loadBranches(wanted) {
+  const repo = state.repo;
+  let branches;
+  try {
+    branches = (await state.gh.listBranches(repo)).map((b) => b.name).filter((name) => !NOT_DRAFTS.has(name));
+  } catch (err) {
+    log(err.message, "err");
+    return;
+  }
+  if (state.repo !== repo) return;
+  branches.sort((a, b) => (a === MANUSCRIPT_BRANCH ? -1 : b === MANUSCRIPT_BRANCH ? 1 : a.localeCompare(b)));
+  const choice = [wanted, rememberedBranch(repo), MANUSCRIPT_BRANCH].find((name) => name && branches.includes(name)) || branches[0] || null;
+  const select = $("branch-select");
+  select.innerHTML = "";
+  for (const name of branches) {
+    const option = document.createElement("option");
+    option.value = name;
+    option.textContent = name === MANUSCRIPT_BRANCH ? `${name} (the book)` : name;
+    select.appendChild(option);
+  }
+  state.branch = choice;
+  if (choice) select.value = choice;
+  renderPublishExplain();
+}
+
+$("branch-select").addEventListener("change", () => {
+  state.branch = $("branch-select").value;
+  rememberBranch(state.repo, state.branch);
+  renderPublishExplain();
+});
+
+$("repo-refresh").addEventListener("click", () => openRepo(state.repo, { branch: state.branch }).catch(() => {}));
+
+/** Where the book publishes, shown in the header. */
+async function renderTarget() {
+  const repo = state.repo;
+  const where = await publishTarget(repo, {});
+  if (state.repo !== repo) return;
+  state.target = where;
+  $("repo-target").textContent = where.target === "availabooks" ? "availabooks.org" : where.known ? "GitHub Pages" : "GitHub Pages?";
+  $("repo-target").title = where.known ? "Where Publish puts this book" : "availabooks.org's catalog couldn't be read; Publish checks again";
+  $("repo-target").className = `pill ${where.target === "availabooks" ? "pill-on" : ""}`;
+  $("repo-site-link").href = where.url;
+  renderPublishExplain();
+}
+
+/** Things to set up or fix, listed under the header. */
+async function checkSetup() {
+  const repo = state.repo;
+  const notes = [];
+  const [bundle, manuscript, pages] = await Promise.all([
+    loadBundle(),
+    state.gh.branchFiles(repo, MANUSCRIPT_BRANCH),
+    state.gh.pages(repo).catch(() => undefined),
+  ]);
+  if (state.repo !== repo) return;
+  if (!manuscript.commitSha) {
+    notes.push({ text: `This repository has no ${MANUSCRIPT_BRANCH} branch. Publishing merges into ${MANUSCRIPT_BRANCH}, so make one first (ask your AI assistant, or create it on GitHub from your main branch).` });
+  } else {
+    const readText = (path) => state.gh.blobText(repo, manuscript.files[path].sha);
+    const version = await installedVersion(manuscript.files, readText);
+    if (!version) notes.push({ text: "This book doesn't have the instructions AI assistants follow yet.", tab: "instructions", action: "Add them" });
+    else if (version !== bundle.version) notes.push({ text: `The book's AI instructions are out of date (version ${version}; current is ${bundle.version}).`, tab: "instructions", action: "Update them" });
+  }
+  if (state.target?.target === "pages") {
+    if (pages === null) notes.push({ text: "GitHub Pages is off for this repository. Publishing turns it on." });
+    else if (pages && pages.build_type !== "workflow") {
+      notes.push({
+        text: "GitHub Pages deploys from a branch here, so the published book would have no search. Switch it to GitHub Actions.",
+        fix: async () => {
+          await state.gh.enablePages(repo);
+          log(`Set ${repo}'s Pages to deploy with GitHub Actions.`, "ok");
+        },
+        action: "Switch it",
+      });
+    }
+  }
+  renderSetupNotes(notes);
+}
+
+function renderSetupNotes(notes) {
+  const list = $("setup-notes");
+  list.innerHTML = "";
+  for (const note of notes) {
+    const li = document.createElement("li");
+    li.textContent = `${note.text} `;
+    if (note.tab || note.fix) {
+      const button = document.createElement("button");
+      button.className = "small-btn";
+      button.textContent = note.action;
+      button.addEventListener("click", async () => {
+        if (note.tab) return showTab(note.tab, { load: true });
+        button.disabled = true;
+        try {
+          await note.fix();
+          await checkSetup();
+        } catch (err) {
+          log(err.message, "err");
+          button.disabled = false;
+        }
+      });
+      li.appendChild(button);
+    }
+    list.appendChild(li);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Tabs
+// ---------------------------------------------------------------------------
+
+function showTab(tab, { load = false } = {}) {
+  state.tab = tab;
+  for (const button of document.querySelectorAll(".tabs [data-tab]")) button.classList.toggle("active", button.dataset.tab === tab);
+  for (const panel of document.querySelectorAll(".tab-panel")) panel.hidden = panel.dataset.panel !== tab;
+  if (load) showTabContent().catch((err) => log(err.message, "err"));
+}
+
+async function showTabContent() {
+  if (!state.repo) return;
+  if (state.tab === "audio") await audio.show(state.repo);
+  if (state.tab === "instructions") await renderInstructions();
+  if (state.tab === "publish") await renderRuns();
+}
+
+for (const button of document.querySelectorAll(".tabs [data-tab]")) {
+  button.addEventListener("click", () => showTab(button.dataset.tab, { load: true }));
+}
+
+// ---------------------------------------------------------------------------
+// Preview
+// ---------------------------------------------------------------------------
+
+function busy(on) {
+  state.busy = on;
+  $("preview-build").disabled = on;
+  $("publish-go").disabled = on;
+  $("instr-update").disabled = on;
+}
+
+$("preview-build").addEventListener("click", async () => {
+  if (state.busy || !state.branch) return;
+  const { repo, branch } = state;
+  const progress = (text) => {
+    $("preview-status").textContent = text;
+  };
+  busy(true);
+  const started = performance.now();
+  try {
+    const source = await loadBookSource(state.gh, repo, branch, { progress });
+    const config = JSON.parse(source.texts["config.json"]);
+    const where = await publishTarget(repo, config);
+    progress("Loading the page template and narration…");
+    const [template, narration] = await Promise.all([fetchTemplate(config), loadAudio(state.gh, repo)]);
+    // Previews always serve narration themselves, from the audio branch.
+    const result = await runBuild({ source, template, slug: where.slug, target: "pages", clips: narration.clips }, progress);
+    renderCheck($("check-box"), $("check-summary"), $("check-list"), result.report, source);
+    if (result.buildError) {
+      progress(`The book didn't build: ${result.buildError}`);
+      log(`Preview of ${branch} failed: ${result.buildError}`, "err");
+      return;
+    }
+    const url = await storePreview({ gh: state.gh, source, site: result.site, audio: narration });
+    if (state.repo !== repo) return;
+    $("preview-frame").src = url;
+    $("preview-open").href = url;
+    $("preview-branch").textContent = branch;
+    $("preview-commit").textContent = source.commitSha.slice(0, 7);
+    $("preview-card").hidden = false;
+    const seconds = ((performance.now() - started) / 1000).toFixed(1);
+    const missing = result.site.missingClips.length;
+    progress(
+      `Built ${result.site.chapterCount} chapter page(s) in ${seconds}s.` +
+        (missing && config.audioEnabled ? ` ${missing} narration clip(s) aren't recorded yet.` : ""),
+    );
+    log(`Previewed ${repo} ${branch} (${source.commitSha.slice(0, 7)}).`, "ok");
+  } catch (err) {
+    progress(err.message);
+    log(`Preview failed: ${err.message}`, "err");
+  } finally {
+    busy(false);
+  }
+});
+
+/** The check's problems, each linked to its line on GitHub. */
+function renderCheck(box, summary, list, report, source) {
+  list.innerHTML = "";
+  const { errors, warnings } = report;
+  summary.textContent = errors || warnings
+    ? `The check found ${errors} problem(s) and ${warnings} warning(s).`
+    : "The check found no problems.";
+  box.hidden = false;
+  box.open = errors > 0;
+  box.classList.toggle("has-errors", errors > 0);
+  for (const problem of report.problems) {
+    const li = document.createElement("li");
+    li.className = problem.severity;
+    const where = document.createElement("a");
+    where.target = "_blank";
+    where.rel = "noopener";
+    where.href = `https://github.com/${source.repo}/blob/${source.commitSha}/${problem.file}${problem.line ? `#L${problem.line}` : ""}`;
+    where.textContent = `${problem.file}${problem.line ? `:${problem.line}` : ""}`;
+    const text = document.createElement("span");
+    text.textContent = ` ${problem.message}`;
+    li.append(where, text);
+    list.appendChild(li);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Publish
+// ---------------------------------------------------------------------------
+
+function renderPublishExplain() {
+  const branch = state.branch || MANUSCRIPT_BRANCH;
+  $("publish-branch-name").textContent = branch;
+  const where = state.target?.target === "availabooks" ? "availabooks.org" : "the book's GitHub Pages site";
+  const first = branch === MANUSCRIPT_BRANCH ? `Builds ${MANUSCRIPT_BRANCH}` : `Merges ${branch} into ${MANUSCRIPT_BRANCH}, then builds ${MANUSCRIPT_BRANCH}`;
+  $("publish-explain").textContent = `${first}, saves the build to the ${SITE_BRANCH} branch, and starts the workflow that puts it on ${where} (with search) a few minutes later.`;
+}
+
+$("publish-go").addEventListener("click", async () => {
+  if (state.busy || !state.branch) return;
+  const { repo, branch } = state;
+  if (branch !== MANUSCRIPT_BRANCH && !confirm(`Merge ${branch} into ${MANUSCRIPT_BRANCH} and publish it?`)) return;
+  const progress = (text) => {
+    $("publish-status").textContent = text;
+  };
+  busy(true);
+  $("publish-problems").hidden = true;
+  try {
+    const result = await publish({
+      gh: state.gh,
+      repo,
+      branch,
+      bundle: await loadBundle(),
+      ignoreProblems: $("publish-anyway").checked,
+      progress,
+    });
+    progress(
+      `Saved the build of ${MANUSCRIPT_BRANCH} ${result.commit.slice(0, 7)} (${result.uploaded} changed file(s)). ` +
+        `The workflow is putting it online at ${result.url}; it usually takes a few minutes.`,
+    );
+    log(`Published ${repo} from ${branch}.`, "ok");
+    for (const warning of result.warnings) log(`Warning: ${warning}`);
+    if (branch !== MANUSCRIPT_BRANCH) {
+      log(`${branch} is now part of ${MANUSCRIPT_BRANCH}. Start your next AI session from ${MANUSCRIPT_BRANCH}.`);
+    }
+    setTimeout(() => renderRuns(), 4000);
+  } catch (err) {
+    progress(err.message);
+    log(`Publishing failed: ${err.message}`, "err");
+    if (err instanceof PublishError && err.report) {
+      const box = $("publish-problems");
+      box.hidden = false;
+      const list = $("publish-problem-list");
+      list.innerHTML = "";
+      for (const problem of err.report.problems.filter((p) => p.severity === "error")) {
+        const li = document.createElement("li");
+        li.className = "error";
+        li.textContent = `${problem.file}${problem.line ? `:${problem.line}` : ""} ${problem.message}`;
+        list.appendChild(li);
+      }
+    }
+  } finally {
+    busy(false);
+  }
+});
+
+async function renderRuns() {
+  const repo = state.repo;
+  const workflow = state.target?.target === "availabooks" ? AVAILABOOKS_WORKFLOW : PAGES_WORKFLOW;
+  const list = $("runs-list");
+  let runs = [];
+  try {
+    runs = await state.gh.workflowRuns(repo, workflow, 5);
+  } catch (err) {
+    log(err.message, "err");
+  }
+  if (state.repo !== repo) return;
+  list.innerHTML = "";
+  if (!runs.length) {
+    const li = document.createElement("li");
+    li.className = "muted";
+    li.textContent = "No runs yet. Publishing starts one.";
+    list.appendChild(li);
+  }
+  for (const run of runs) {
+    const li = document.createElement("li");
+    const outcome = (run.status === "completed" ? run.conclusion : run.status) || "unknown";
+    li.className = outcome === "success" ? "ok" : outcome === "failure" ? "err" : "";
+    const link = document.createElement("a");
+    link.href = run.url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = `${new Date(run.createdAt).toLocaleString()}: ${outcome.replace("_", " ")}`;
+    li.appendChild(link);
+    list.appendChild(li);
+  }
+  // Keep watching while a run is going.
+  if (runs.some((run) => run.status !== "completed") && state.tab === "publish") {
+    setTimeout(() => {
+      if (state.repo === repo && state.tab === "publish") renderRuns();
+    }, 10000);
+  }
+}
+
+$("runs-refresh").addEventListener("click", () => renderRuns());
+
+// ---------------------------------------------------------------------------
+// AI instructions
+// ---------------------------------------------------------------------------
+
+let bundlePromise = null;
+
+/** gen/instructions.json: the skill, AGENTS.md block, starter files and workflows. */
+function loadBundle() {
+  bundlePromise ??= fetch(new URL("../gen/instructions.json", import.meta.url)).then((response) => {
+    if (!response.ok) throw new Error("Couldn't load this app's instructions bundle (gen/instructions.json). Run npm run bundle.");
+    return response.json();
+  });
+  bundlePromise.catch(() => {
+    bundlePromise = null;
+  });
+  return bundlePromise;
+}
+
+async function renderInstructions() {
+  const repo = state.repo;
+  $("instr-status").textContent = "Checking…";
+  $("instr-files").innerHTML = "";
+  $("instr-update").hidden = true;
+  const bundle = await loadBundle();
+  const { files, commitSha } = await state.gh.branchFiles(repo, MANUSCRIPT_BRANCH);
+  if (state.repo !== repo) return;
+  if (!commitSha) {
+    $("instr-status").textContent = `This repository has no ${MANUSCRIPT_BRANCH} branch to add the instructions to.`;
+    return;
+  }
+  const readText = (path) => state.gh.blobText(repo, files[path].sha);
+  const [version, changes] = await Promise.all([installedVersion(files, readText), instructionsChanges(bundle, files, readText)]);
+  const workflow = state.target?.target === "availabooks" ? AVAILABOOKS_WORKFLOW : PAGES_WORKFLOW;
+  const workflowNow = await workflowState(bundle, workflow, files, readText);
+  if (state.repo !== repo) return;
+  $("instr-status").textContent = !changes
+    ? `Up to date (version ${bundle.version}).`
+    : version
+      ? `Version ${version} is installed; this page has version ${bundle.version}.`
+      : "Not installed yet.";
+  if (workflowNow === "custom") {
+    $("instr-status").textContent += ` Note: .github/workflows/${workflow} wasn't made by Author Tools, so publishing won't replace it.`;
+  }
+  if (changes) {
+    for (const path of Object.keys(changes.putText)) addFileLine(path, files[path] ? "changes" : "new");
+    for (const path of changes.remove) addFileLine(path, "removed");
+    $("instr-update").hidden = false;
+    $("instr-update").textContent = version ? "Update the instructions" : "Add the instructions";
+  }
+}
+
+function addFileLine(path, what) {
+  const li = document.createElement("li");
+  const code = document.createElement("code");
+  code.textContent = path;
+  li.append(code, ` (${what})`);
+  $("instr-files").appendChild(li);
+}
+
+$("instr-update").addEventListener("click", async () => {
+  if (state.busy) return;
+  const repo = state.repo;
+  busy(true);
+  try {
+    const bundle = await loadBundle();
+    const result = await state.gh.commitToBranch(repo, MANUSCRIPT_BRANCH, ({ files, readText }) => instructionsChanges(bundle, files, readText));
+    $("instr-result").textContent = result
+      ? `Committed to ${MANUSCRIPT_BRANCH} (${result.commitSha.slice(0, 7)}). AI sessions started from ${MANUSCRIPT_BRANCH} now follow them; an open session picks them up once it merges ${MANUSCRIPT_BRANCH}.`
+      : "Nothing to change.";
+    log(`Updated the AI instructions in ${repo}.`, "ok");
+    await renderInstructions();
+    checkSetup().catch(() => {});
+  } catch (err) {
+    $("instr-result").textContent = err.message;
+    log(err.message, "err");
+  } finally {
+    busy(false);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// New book
+// ---------------------------------------------------------------------------
+
+$("new-book-open").addEventListener("click", () => {
+  $("repo-empty").hidden = true;
+  $("repo-panel").hidden = true;
+  $("new-book").hidden = false;
+  $("new-book-form").hidden = false;
+  $("nb-done").hidden = true;
+  $("nb-status").textContent = "";
+  if (!$("nb-author").value) $("nb-author").value = state.user?.name || "";
+  $("nb-title").focus();
+});
+
+let repoNameEdited = false;
+$("nb-repo").addEventListener("input", () => {
+  repoNameEdited = true;
+});
+$("nb-title").addEventListener("input", () => {
+  if (!repoNameEdited) $("nb-repo").value = slugify($("nb-title").value);
+});
+$("nb-cancel").addEventListener("click", () => {
+  $("new-book").hidden = true;
+  if (state.repo) $("repo-panel").hidden = false;
+  else $("repo-empty").hidden = false;
+});
+
+$("new-book-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const title = $("nb-title").value.trim();
+  const author = $("nb-author").value.trim();
+  const name = $("nb-repo").value.trim();
+  const status = (text) => {
+    $("nb-status").textContent = text;
+  };
+  const form = $("new-book-form");
+  for (const el of form.elements) el.disabled = true;
+  try {
+    const bundle = await loadBundle();
+    status("Making the repository…");
+    const made = await state.gh.createRepo({ name, description: title, isPrivate: $("nb-private").checked });
+    const repo = made.full_name;
+    state.access.set(repo, true);
+    state.isBook[repo] = true;
+    log(`Made ${repo}.`, "ok");
+
+    status("Adding the starter book…");
+    const files = newBookFiles(bundle, { title, slug: slugify(name), author });
+    // GitHub may take a moment before a brand-new repository accepts commits.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await state.gh.commitToBranch(repo, MANUSCRIPT_BRANCH, async () => ({ message: `Start “${title}” (Author Tools)`, putText: files }));
+        break;
+      } catch (err) {
+        if (attempt >= 5) throw err;
+        await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
+      }
+    }
+    status(`Making ${MANUSCRIPT_BRANCH} the main branch…`);
+    await state.gh.setDefaultBranch(repo, MANUSCRIPT_BRANCH);
+    const defaultBranch = made.default_branch || "main";
+    if (defaultBranch !== MANUSCRIPT_BRANCH) await state.gh.deleteBranch(repo, defaultBranch).catch(() => {});
+
+    status("Turning on GitHub Pages…");
+    try {
+      await state.gh.enablePages(repo);
+    } catch (err) {
+      log(`Couldn't turn on GitHub Pages yet (${err.message}). Publishing tries again.`, "err");
+    }
+    status("");
+    form.hidden = true;
+    $("nb-done-repo").textContent = repo;
+    $("nb-done").hidden = false;
+    $("nb-done-open").onclick = () => openRepo(repo).catch(() => {});
+    state.repos.unshift({ fullName: repo, private: made.private, pushedAt: made.pushed_at, description: title, defaultBranch: MANUSCRIPT_BRANCH });
+    renderRepos();
+  } catch (err) {
+    status(err.status === 403 || err.status === 404 ? `${err.message} Making a repository needs the token's Administration permission.` : err.message);
+    log(`New book failed: ${err.message}`, "err");
+  } finally {
+    for (const el of form.elements) el.disabled = false;
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Narration
+// ---------------------------------------------------------------------------
+
+const audio = createAudioPanel({
+  gh: () => state.gh,
+  user: () => state.user,
+  repo: () => state.repo,
+  requireAccess,
+  openRepo,
+  bookUrl: async (repo) => (await publishTarget(repo, {})).url || pagesUrl(repo),
+  log,
+});
+
+// ---------------------------------------------------------------------------
+// Start
+// ---------------------------------------------------------------------------
+
+(async () => {
+  audio.start();
+  startServiceWorker().catch((err) => log(err.message, "err"));
+  fetchCatalog();
+  const stored = storedToken();
+  if (stored) {
+    try {
+      await signIn(stored.token, { store: stored.store });
+    } catch (err) {
+      showSignIn();
+      $("sign-in-error").textContent = `Couldn't sign in with the saved token: ${err.message}`;
+    }
+    return;
+  }
+  if (vault.connected) {
+    try {
+      if (await signInFromCloud()) return;
+    } catch (err) {
+      showSignIn();
+      $("cloud-error").textContent = vaultMessage(err);
+      return;
+    }
+  }
+  showSignIn();
+})();

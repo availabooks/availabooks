@@ -1,0 +1,97 @@
+{
+  "title": "Fixture Book",
+  "authors": [
+    "Ada Author",
+    "Ben Writer"
+  ],
+  "subject": "Testing",
+  "description": "A small book that exercises the build.",
+  "chapterLabel": "Chapter",
+  "appSlug": "fixture",
+  "audioEnabled": true,
+  "heroImage": "a.png",
+  "versions": {
+    "full": {
+      "chapters": [
+        {
+          "id": "welcome",
+          "title": "Welcome",
+          "filename": "1.html"
+        },
+        {
+          "id": "figures",
+          "title": "Figures & Links",
+          "filename": "2.html"
+        },
+        {
+          "id": "extras",
+          "title": "Extras",
+          "filename": "a.html",
+          "appendix": true
+        }
+      ]
+    },
+    "short": {
+      "chapters": [
+        {
+          "id": "welcome",
+          "title": "Welcome",
+          "filename": "1.html"
+        },
+        {
+          "id": "figures",
+          "title": "Figures & Links",
+          "filename": "2.html"
+        }
+      ]
+    }
+  },
+  "skills": {
+    "intro": "I'm a beginner learning from a textbook.",
+    "noConceptsYet": "I don't know any concepts yet.",
+    "skills": [
+      {
+        "id": "k7m",
+        "text": "changing a variable's value with =",
+        "type": "know",
+        "replaces": []
+      }
+    ],
+    "taughtIn": {
+      "k7m": 0
+    }
+  },
+  "currentVersion": "short",
+  "chapters": [
+    {
+      "label": "Chapter 1",
+      "id": "welcome",
+      "href": "1.html",
+      "text": "Welcome",
+      "sections": [
+        {
+          "text": "1.1 Getting started",
+          "id": "getting-started"
+        },
+        {
+          "text": "1.2 Second section",
+          "id": "second-section"
+        }
+      ],
+      "contentHash": "2537c79e7596"
+    },
+    {
+      "label": "Chapter 2",
+      "id": "figures",
+      "href": "2.html",
+      "text": "Figures & Links",
+      "sections": [
+        {
+          "text": "2.1 Clothing",
+          "id": "clothing"
+        }
+      ],
+      "contentHash": "43f13deb5d51"
+    }
+  ]
+}

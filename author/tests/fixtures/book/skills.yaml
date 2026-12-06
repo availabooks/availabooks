@@ -1,0 +1,5 @@
+intro: I'm a beginner learning from a textbook.
+noConceptsYet: I don't know any concepts yet.
+skills:
+  - id: k7m
+    text: changing a variable's value with =

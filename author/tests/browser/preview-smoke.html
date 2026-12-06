@@ -1,0 +1,58 @@
+<!doctype html>
+<!--
+  Checks previews end to end in a real browser: storePreview puts a small
+  build in Cache Storage, sw.js serves it to an iframe, and an image the
+  build didn't store is fetched on demand from a stand-in for GitHub.
+    npm run serve, then open http://localhost:8080/tests/browser/preview-smoke.html
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Preview smoke test</title>
+  </head>
+  <body>
+    <pre id="result">running</pre>
+    <iframe id="frame" title="preview"></iframe>
+    <script type="module">
+      import { storePreview } from "../../js/preview/host.js";
+
+      const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+      const asked = [];
+      const gh = {
+        async blobBytes(repo, sha) {
+          asked.push(sha);
+          return png;
+        },
+      };
+      const out = {};
+      try {
+        const url = await storePreview({
+          gh,
+          source: { repo: "o/r", images: { "images/a.png": "sha-a" } },
+          site: {
+            files: [["index.html", '<!doctype html><title>Book</title><h1 id="t">Preview works</h1><img id="i" src="images/a.png">']],
+            copies: [["images/a.png", "images/a.png"]],
+            clips: [],
+          },
+          audio: { files: {} },
+        });
+        out.url = url.replace(location.origin, "");
+        const frame = document.getElementById("frame");
+        await new Promise((resolve) => {
+          frame.onload = resolve;
+          frame.src = url;
+        });
+        const doc = frame.contentDocument;
+        out.heading = doc.getElementById("t")?.textContent;
+        const img = doc.getElementById("i");
+        if (!img.complete) await new Promise((resolve) => img.addEventListener("load", resolve, { once: true }));
+        out.imageWidth = img.naturalWidth;
+        out.askedGitHubFor = asked;
+        out.missing = (await fetch(url.replace("index.html", "nope.html"))).status;
+      } catch (err) {
+        out.error = err.message;
+      }
+      document.getElementById("result").textContent = JSON.stringify(out);
+    </script>
+  </body>
+</html>

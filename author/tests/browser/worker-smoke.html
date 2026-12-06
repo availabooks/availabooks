@@ -1,0 +1,51 @@
+<!doctype html>
+<!--
+  Runs the bundled build worker (gen/worker.js) on the fixture book in a real
+  browser and writes the result into #result as JSON. For checking the bundle
+  after changing the build library:
+    npm run serve, then open http://localhost:8080/tests/browser/worker-smoke.html
+  or headless:
+    chrome --headless --dump-dom --virtual-time-budget=120000 http://localhost:8080/tests/browser/worker-smoke.html
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Build worker smoke test</title>
+  </head>
+  <body>
+    <pre id="result">running</pre>
+    <script type="module">
+      const book = "../fixtures/book/";
+      const texts = {};
+      for (const path of ["config.json", "skills.yaml", "assessments/ab12.json", "chapters/01-welcome.md", "chapters/02-figures.md", "chapters/03-extras.md"]) {
+        texts[path] = await (await fetch(book + path)).text();
+      }
+      const template = await (await fetch("../fixtures/template.html")).text();
+      const worker = new Worker("../../gen/worker.js", { type: "module" });
+      const started = performance.now();
+      const progress = [];
+      worker.onmessage = (event) => {
+        const message = event.data;
+        if (message.type === "progress") return progress.push(message.text);
+        const out = { type: message.type, ms: Math.round(performance.now() - started), steps: progress.length };
+        if (message.type === "done") {
+          out.buildError = message.buildError;
+          out.errors = message.report.errors;
+          out.files = message.site?.files.map(([path]) => path);
+          out.copies = message.site?.copies.length;
+          out.figure = /Figure 2\.1/.test(message.site?.files.find(([path]) => path.endsWith("2.html"))?.[1] || "");
+        } else out.message = message.message;
+        document.getElementById("result").textContent = JSON.stringify(out);
+      };
+      worker.onerror = (event) => {
+        document.getElementById("result").textContent = JSON.stringify({ type: "worker-error", message: event.message });
+      };
+      const finished = new Promise((resolve) => {
+        new MutationObserver(resolve).observe(document.getElementById("result"), { childList: true, characterData: true, subtree: true });
+      });
+      worker.postMessage({ type: "build", id: 1, texts, images: ["images/a.png", "images/b.png"], template, slug: "fixture", target: "pages", clips: {} });
+      // Holding the module open keeps headless Chrome's --dump-dom waiting for the result.
+      await finished;
+    </script>
+  </body>
+</html>
