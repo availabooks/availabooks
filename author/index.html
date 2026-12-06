@@ -131,10 +131,12 @@
             <form id="new-book-form" class="stack">
               <label>Title <input id="nb-title" required placeholder="An Introduction to …" /></label>
               <label>Your name, as the author <input id="nb-author" required /></label>
+              <label>Owner <select id="nb-owner"></select></label>
               <label>Repository name <input id="nb-repo" required pattern="[A-Za-z0-9._-]+" /></label>
               <label class="check"><input id="nb-private" type="checkbox" /> Private repository</label>
               <p class="hint">
-                A private repository still publishes a public book on GitHub Pages, but needs a paid GitHub plan for Pages.
+                A fine-grained token can only make repositories for the owner it was made for (its <b>Resource owner</b>),
+                and only when it has access to <b>All repositories</b>. A private repository still publishes a public book on GitHub Pages, but needs a paid GitHub plan for Pages.
               </p>
               <div>
                 <button type="submit" class="primary">Make the book</button>

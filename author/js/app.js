@@ -788,8 +788,25 @@ $("new-book-open").addEventListener("click", () => {
   $("nb-done").hidden = true;
   $("nb-status").textContent = "";
   if (!$("nb-author").value) $("nb-author").value = state.user?.name || "";
+  renderOwners();
   $("nb-title").focus();
 });
+
+/** You, then each organization owning a repository you can push to. */
+function renderOwners() {
+  const select = $("nb-owner");
+  const current = select.value;
+  const me = state.user.login;
+  const orgs = [...new Set(state.repos.map((repo) => repo.fullName.split("/")[0]))].filter((owner) => owner !== me).sort();
+  select.innerHTML = "";
+  for (const owner of [me, ...orgs]) {
+    const option = document.createElement("option");
+    option.value = owner;
+    option.textContent = owner === me ? `${owner} (you)` : owner;
+    select.appendChild(option);
+  }
+  if ([me, ...orgs].includes(current)) select.value = current;
+}
 
 let repoNameEdited = false;
 $("nb-repo").addEventListener("input", () => {
@@ -817,7 +834,13 @@ $("new-book-form").addEventListener("submit", async (event) => {
   try {
     const bundle = await loadBundle();
     status("Making the repository…");
-    const made = await state.gh.createRepo({ name, description: title, isPrivate: $("nb-private").checked });
+    const owner = $("nb-owner").value || state.user.login;
+    const made = await state.gh.createRepo({
+      name,
+      description: title,
+      isPrivate: $("nb-private").checked,
+      org: owner === state.user.login ? null : owner,
+    });
     const repo = made.full_name;
     state.access.set(repo, true);
     state.isBook[repo] = true;
@@ -854,7 +877,15 @@ $("new-book-form").addEventListener("submit", async (event) => {
     state.repos.unshift({ fullName: repo, private: made.private, pushedAt: made.pushed_at, description: title, defaultBranch: MANUSCRIPT_BRANCH });
     renderRepos();
   } catch (err) {
-    status(err.status === 403 || err.status === 404 ? `${err.message} Making a repository needs the token's Administration permission.` : err.message);
+    const owner = $("nb-owner").value;
+    status(
+      err.status === 403 || err.status === 404
+        ? `GitHub didn't let this token make a repository for ${owner}. A fine-grained token can only make repositories for the ` +
+            "owner it was made for (its Resource owner), only with access to All repositories, and needs Administration: " +
+            "Read and write. Pick that owner above, or make a token that fits. " +
+            `(GitHub said: ${err.message})`
+        : err.message,
+    );
     log(`New book failed: ${err.message}`, "err");
   } finally {
     for (const el of form.elements) el.disabled = false;

@@ -323,11 +323,13 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
   // ----- Creating a book ---------------------------------------------------------
 
   /**
-   * Makes a repository under the signed-in account, with an initial commit
-   * (GitHub's Git Data API can't write to an empty repository).
+   * Makes a repository, with an initial commit (GitHub's Git Data API can't
+   * write to an empty repository): under the signed-in account, or under an
+   * organization when `org` is given.
    */
-  async function createRepo({ name, description = "", isPrivate = false }) {
-    return call("POST", "/user/repos", { name, description, private: isPrivate, auto_init: true, has_wiki: false });
+  async function createRepo({ name, description = "", isPrivate = false, org = null }) {
+    const body = { name, description, private: isPrivate, auto_init: true, has_wiki: false };
+    return call("POST", org ? `/orgs/${encodeURIComponent(org)}/repos` : "/user/repos", body);
   }
 
   async function setDefaultBranch(fullName, branch) {
