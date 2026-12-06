@@ -125,7 +125,7 @@
           <div id="new-book" class="card" hidden>
             <h2>New book</h2>
             <p>
-              Makes a GitHub repository for the book under your account, with a starter chapter, the instructions AI assistants
+              Makes a GitHub repository for the book, under your account or an organization, with a starter chapter, the instructions AI assistants
               follow, and the workflow that publishes it to GitHub Pages.
             </p>
             <form id="new-book-form" class="stack">
@@ -143,6 +143,7 @@
                 <button type="button" id="nb-cancel">Cancel</button>
               </div>
             </form>
+            <ul id="nb-steps" class="steps" aria-live="polite"></ul>
             <p id="nb-status" class="hint"></p>
             <div id="nb-done" hidden>
               <h3>Your book is ready</h3>
@@ -206,9 +207,17 @@
 
             <!-- Publish -->
             <div class="tab-panel" data-panel="publish" hidden>
+              <div class="card" id="merge-card" hidden>
+                <h3>Merge <span id="merge-branch-name"></span> into manuscript</h3>
+                <p id="merge-summary"></p>
+                <ul id="merge-files" class="file-list"></ul>
+                <div><button id="merge-go" class="primary">Merge into manuscript</button></div>
+                <p id="merge-status" class="hint"></p>
+              </div>
               <div class="card">
-                <h3>Publish <span id="publish-branch-name"></span></h3>
+                <h3>Publish manuscript</h3>
                 <p id="publish-explain"></p>
+                <p id="publish-state"></p>
                 <label class="check"><input id="publish-anyway" type="checkbox" /> Publish even if the check finds problems</label>
                 <div><button id="publish-go" class="primary">Publish</button></div>
                 <p id="publish-status" class="hint"></p>

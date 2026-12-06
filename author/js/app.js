@@ -7,7 +7,7 @@ import { createVault, vaultMessage } from "./vault.js";
 import { createAudioPanel } from "./audio/panel.js";
 import { loadBookSource } from "./book-source.js";
 import { fetchCatalog, fetchTemplate, loadAudio, pagesUrl, publishTarget, runBuild, startServiceWorker, storePreview } from "./preview/host.js";
-import { publish, PublishError } from "./publish.js";
+import { lastPublished, mergeIntoManuscript, publish, PublishError } from "./publish.js";
 import {
   AVAILABOOKS_WORKFLOW,
   PAGES_WORKFLOW,
@@ -415,7 +415,7 @@ async function loadBranches(wanted) {
 $("branch-select").addEventListener("change", () => {
   state.branch = $("branch-select").value;
   rememberBranch(state.repo, state.branch);
-  renderPublishExplain();
+  if (state.tab === "publish") renderPublishTab().catch((err) => log(err.message, "err"));
 });
 
 $("repo-refresh").addEventListener("click", () => openRepo(state.repo, { branch: state.branch }).catch(() => {}));
@@ -444,7 +444,7 @@ async function checkSetup() {
   ]);
   if (state.repo !== repo) return;
   if (!manuscript.commitSha) {
-    notes.push({ text: `This repository has no ${MANUSCRIPT_BRANCH} branch. Publishing merges into ${MANUSCRIPT_BRANCH}, so make one first (ask your AI assistant, or create it on GitHub from your main branch).` });
+    notes.push({ text: `This repository has no ${MANUSCRIPT_BRANCH} branch. Merging and publishing both use ${MANUSCRIPT_BRANCH}, so make one first (ask your AI assistant, or create it on GitHub from your main branch).` });
   } else {
     const readText = (path) => state.gh.blobText(repo, manuscript.files[path].sha);
     const version = await installedVersion(manuscript.files, readText);
@@ -509,7 +509,7 @@ async function showTabContent() {
   if (!state.repo) return;
   if (state.tab === "audio") await audio.show(state.repo);
   if (state.tab === "instructions") await renderInstructions();
-  if (state.tab === "publish") await renderRuns();
+  if (state.tab === "publish") await Promise.all([renderPublishTab(), renderRuns()]);
 }
 
 for (const button of document.querySelectorAll(".tabs [data-tab]")) {
@@ -524,6 +524,7 @@ function busy(on) {
   state.busy = on;
   $("preview-build").disabled = on;
   $("publish-go").disabled = on;
+  $("merge-go").disabled = on;
   $("instr-update").disabled = on;
 }
 
@@ -601,17 +602,94 @@ function renderCheck(box, summary, list, report, source) {
 // ---------------------------------------------------------------------------
 
 function renderPublishExplain() {
-  const branch = state.branch || MANUSCRIPT_BRANCH;
-  $("publish-branch-name").textContent = branch;
   const where = state.target?.target === "availabooks" ? "availabooks.org" : "the book's GitHub Pages site";
-  const first = branch === MANUSCRIPT_BRANCH ? `Builds ${MANUSCRIPT_BRANCH}` : `Merges ${branch} into ${MANUSCRIPT_BRANCH}, then builds ${MANUSCRIPT_BRANCH}`;
-  $("publish-explain").textContent = `${first}, saves the build to the ${SITE_BRANCH} branch, and starts the workflow that puts it on ${where} (with search) a few minutes later.`;
+  $("publish-explain").textContent =
+    `Builds ${MANUSCRIPT_BRANCH} as it is now, saves the build to the ${SITE_BRANCH} branch, and starts the workflow that ` +
+    `puts it on ${where} (with search) a few minutes later. To publish an assistant's work, merge its branch into ` +
+    `${MANUSCRIPT_BRANCH} first.`;
 }
 
-$("publish-go").addEventListener("click", async () => {
-  if (state.busy || !state.branch) return;
+/** The Publish tab: what the chosen branch would merge, and what's unpublished. */
+async function renderPublishTab() {
   const { repo, branch } = state;
-  if (branch !== MANUSCRIPT_BRANCH && !confirm(`Merge ${branch} into ${MANUSCRIPT_BRANCH} and publish it?`)) return;
+  renderPublishExplain();
+  const showMerge = Boolean(branch) && branch !== MANUSCRIPT_BRANCH;
+  $("merge-card").hidden = !showMerge;
+  if (showMerge) {
+    $("merge-branch-name").textContent = branch;
+    $("merge-summary").textContent = "Comparing…";
+    $("merge-files").innerHTML = "";
+    $("merge-go").disabled = true;
+  }
+  $("publish-state").textContent = "";
+  const [comparison, published, head] = await Promise.all([
+    showMerge ? state.gh.compare(repo, MANUSCRIPT_BRANCH, branch).catch((err) => ({ error: err.message })) : null,
+    lastPublished(state.gh, repo).catch(() => null),
+    state.gh.headSha(repo, MANUSCRIPT_BRANCH).catch(() => null),
+  ]);
+  if (state.repo !== repo || state.branch !== branch) return;
+
+  if (showMerge) {
+    if (comparison.error) {
+      $("merge-summary").textContent = comparison.error;
+    } else if (comparison.aheadBy === 0) {
+      $("merge-summary").textContent = `Nothing to merge: ${MANUSCRIPT_BRANCH} already has everything on ${branch}.`;
+    } else {
+      const files = comparison.files;
+      $("merge-summary").textContent =
+        `${branch} has ${comparison.aheadBy} commit(s) that ${MANUSCRIPT_BRANCH} doesn't, changing ${files.length} file(s)` +
+        (comparison.behindBy ? `. ${MANUSCRIPT_BRANCH} also has ${comparison.behindBy} commit(s) this branch doesn't; merging keeps both.` : ".");
+      for (const path of files.slice(0, 30)) addLine($("merge-files"), path);
+      if (files.length > 30) addLine($("merge-files"), `… and ${files.length - 30} more`);
+      $("merge-go").disabled = state.busy;
+    }
+  }
+
+  if (!head) {
+    $("publish-state").textContent = `This repository has no ${MANUSCRIPT_BRANCH} branch yet.`;
+  } else if (!published?.commit) {
+    $("publish-state").textContent = "Not published yet.";
+  } else if (published.commit === head) {
+    $("publish-state").textContent = `The published book is up to date with ${MANUSCRIPT_BRANCH} (${head.slice(0, 7)}, built ${new Date(published.builtAt).toLocaleString()}).`;
+  } else {
+    $("publish-state").textContent =
+      `${MANUSCRIPT_BRANCH} has changed since the book was last published (published ${published.commit.slice(0, 7)} ` +
+      `on ${new Date(published.builtAt).toLocaleString()}; ${MANUSCRIPT_BRANCH} is now ${head.slice(0, 7)}).`;
+  }
+}
+
+function addLine(list, text) {
+  const li = document.createElement("li");
+  const code = document.createElement("code");
+  code.textContent = text;
+  li.appendChild(code);
+  list.appendChild(li);
+}
+
+$("merge-go").addEventListener("click", async () => {
+  if (state.busy || !state.branch || state.branch === MANUSCRIPT_BRANCH) return;
+  const { repo, branch } = state;
+  busy(true);
+  $("merge-status").textContent = `Merging ${branch} into ${MANUSCRIPT_BRANCH}…`;
+  try {
+    const result = await mergeIntoManuscript(state.gh, repo, branch);
+    $("merge-status").textContent = result.upToDate
+      ? `Nothing to merge: ${MANUSCRIPT_BRANCH} already had it.`
+      : `Merged into ${MANUSCRIPT_BRANCH} (${result.sha.slice(0, 7)}). Publish ${MANUSCRIPT_BRANCH} below when you're ready. ` +
+        `Start your next AI session from ${MANUSCRIPT_BRANCH} so it has this work.`;
+    log(`Merged ${branch} into ${MANUSCRIPT_BRANCH} in ${repo}.`, "ok");
+  } catch (err) {
+    $("merge-status").textContent = err.message;
+    log(`Merge failed: ${err.message}`, "err");
+  } finally {
+    busy(false);
+    renderPublishTab().catch((err) => log(err.message, "err"));
+  }
+});
+
+$("publish-go").addEventListener("click", async () => {
+  if (state.busy) return;
+  const { repo } = state;
   const progress = (text) => {
     $("publish-status").textContent = text;
   };
@@ -621,7 +699,6 @@ $("publish-go").addEventListener("click", async () => {
     const result = await publish({
       gh: state.gh,
       repo,
-      branch,
       bundle: await loadBundle(),
       ignoreProblems: $("publish-anyway").checked,
       progress,
@@ -630,11 +707,8 @@ $("publish-go").addEventListener("click", async () => {
       `Saved the build of ${MANUSCRIPT_BRANCH} ${result.commit.slice(0, 7)} (${result.uploaded} changed file(s)). ` +
         `The workflow is putting it online at ${result.url}; it usually takes a few minutes.`,
     );
-    log(`Published ${repo} from ${branch}.`, "ok");
+    log(`Published ${repo} from ${MANUSCRIPT_BRANCH} ${result.commit.slice(0, 7)}.`, "ok");
     for (const warning of result.warnings) log(`Warning: ${warning}`);
-    if (branch !== MANUSCRIPT_BRANCH) {
-      log(`${branch} is now part of ${MANUSCRIPT_BRANCH}. Start your next AI session from ${MANUSCRIPT_BRANCH}.`);
-    }
     setTimeout(() => renderRuns(), 4000);
   } catch (err) {
     progress(err.message);
@@ -653,6 +727,7 @@ $("publish-go").addEventListener("click", async () => {
     }
   } finally {
     busy(false);
+    if (state.repo === repo) renderPublishTab().catch(() => {});
   }
 });
 
@@ -787,6 +862,7 @@ $("new-book-open").addEventListener("click", () => {
   $("new-book-form").hidden = false;
   $("nb-done").hidden = true;
   $("nb-status").textContent = "";
+  $("nb-steps").innerHTML = "";
   if (!$("nb-author").value) $("nb-author").value = state.user?.name || "";
   renderOwners();
   $("nb-title").focus();
@@ -821,32 +897,76 @@ $("nb-cancel").addEventListener("click", () => {
   else $("repo-empty").hidden = false;
 });
 
+/**
+ * Adds a line to New book's step list, with a spinner until it's settled.
+ * @returns {{ done: () => void, warn: (note: string) => void, fail: (note: string) => void }}
+ */
+function newBookStep(text) {
+  const li = document.createElement("li");
+  const icon = document.createElement("span");
+  icon.className = "step-icon spinner";
+  icon.setAttribute("aria-label", "working");
+  const label = document.createElement("span");
+  label.textContent = text;
+  li.append(icon, label);
+  $("nb-steps").appendChild(li);
+  const settle = (kind, mark, note) => {
+    icon.className = `step-icon ${kind}`;
+    icon.textContent = mark;
+    icon.setAttribute("aria-label", kind);
+    if (note) {
+      const detail = document.createElement("div");
+      detail.className = "step-note";
+      detail.textContent = note;
+      li.appendChild(detail);
+    }
+  };
+  return {
+    done: () => settle("ok", "✓"),
+    warn: (note) => settle("warn", "!", note),
+    fail: (note) => settle("err", "✗", note),
+  };
+}
+
 $("new-book-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const title = $("nb-title").value.trim();
   const author = $("nb-author").value.trim();
   const name = $("nb-repo").value.trim();
-  const status = (text) => {
-    $("nb-status").textContent = text;
-  };
+  const owner = $("nb-owner").value || state.user.login;
   const form = $("new-book-form");
+  $("nb-steps").innerHTML = "";
+  $("nb-status").textContent = "";
   for (const el of form.elements) el.disabled = true;
+  let step = null;
   try {
     const bundle = await loadBundle();
-    status("Making the repository…");
-    const owner = $("nb-owner").value || state.user.login;
-    const made = await state.gh.createRepo({
-      name,
-      description: title,
-      isPrivate: $("nb-private").checked,
-      org: owner === state.user.login ? null : owner,
-    });
+
+    step = newBookStep(`Making the repository ${owner}/${name}`);
+    let made;
+    try {
+      made = await state.gh.createRepo({
+        name,
+        description: title,
+        isPrivate: $("nb-private").checked,
+        org: owner === state.user.login ? null : owner,
+      });
+    } catch (err) {
+      if (err.status === 403 || err.status === 404) {
+        err.message =
+          `GitHub didn't let this token make a repository for ${owner}. A fine-grained token can only make repositories for the ` +
+          "owner it was made for (its Resource owner), only with access to All repositories, and needs Administration: " +
+          `Read and write. Pick that owner above, or make a token that fits. (GitHub said: ${err.message})`;
+      }
+      throw err;
+    }
     const repo = made.full_name;
     state.access.set(repo, true);
     state.isBook[repo] = true;
+    step.done();
     log(`Made ${repo}.`, "ok");
 
-    status("Adding the starter book…");
+    step = newBookStep("Adding the starter book and the AI instructions");
     const files = newBookFiles(bundle, { title, slug: slugify(name), author });
     // GitHub may take a moment before a brand-new repository accepts commits.
     for (let attempt = 1; ; attempt++) {
@@ -858,18 +978,24 @@ $("new-book-form").addEventListener("submit", async (event) => {
         await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
       }
     }
-    status(`Making ${MANUSCRIPT_BRANCH} the main branch…`);
+    step.done();
+
+    step = newBookStep(`Making ${MANUSCRIPT_BRANCH} the main branch`);
     await state.gh.setDefaultBranch(repo, MANUSCRIPT_BRANCH);
     const defaultBranch = made.default_branch || "main";
     if (defaultBranch !== MANUSCRIPT_BRANCH) await state.gh.deleteBranch(repo, defaultBranch).catch(() => {});
+    step.done();
 
-    status("Turning on GitHub Pages…");
+    step = newBookStep("Turning on GitHub Pages");
     try {
       await state.gh.enablePages(repo);
+      step.done();
     } catch (err) {
+      step.warn(`Not yet (${err.message}). Publishing tries again.`);
       log(`Couldn't turn on GitHub Pages yet (${err.message}). Publishing tries again.`, "err");
     }
-    status("");
+    step = null;
+
     form.hidden = true;
     $("nb-done-repo").textContent = repo;
     $("nb-done").hidden = false;
@@ -877,15 +1003,8 @@ $("new-book-form").addEventListener("submit", async (event) => {
     state.repos.unshift({ fullName: repo, private: made.private, pushedAt: made.pushed_at, description: title, defaultBranch: MANUSCRIPT_BRANCH });
     renderRepos();
   } catch (err) {
-    const owner = $("nb-owner").value;
-    status(
-      err.status === 403 || err.status === 404
-        ? `GitHub didn't let this token make a repository for ${owner}. A fine-grained token can only make repositories for the ` +
-            "owner it was made for (its Resource owner), only with access to All repositories, and needs Administration: " +
-            "Read and write. Pick that owner above, or make a token that fits. " +
-            `(GitHub said: ${err.message})`
-        : err.message,
-    );
+    if (step) step.fail(err.message);
+    else $("nb-status").textContent = err.message;
     log(`New book failed: ${err.message}`, "err");
   } finally {
     for (const el of form.elements) el.disabled = false;

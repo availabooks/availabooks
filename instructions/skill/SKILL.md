@@ -17,15 +17,15 @@ repository root. Where it and this guide disagree, `AGENTS.md` wins for this boo
 
 - **Branches.** `manuscript` is the book's main branch. Do your work on your own
   branch (Claude Code on the web makes one for each session) and push it. The
-  author opens that branch in Author Tools to preview it, and publishing from there
-  merges it into `manuscript`.
+  author opens that branch in Author Tools to preview it, merges it into
+  `manuscript` there, and publishes `manuscript`.
 - **Pushing publishes nothing.** Only the author's Publish button in Author Tools
   builds the book and puts it online. A push, even to `manuscript`, changes only
   the source.
 - **Don't touch these** unless the author asks you to, by name:
   - the `site` branch (the built book, which Publish replaces each time);
   - the `audio` branch (recorded narration, managed in Author Tools' Audio tab);
-  - merging into `manuscript`, which is the author's call when they publish;
+  - merging into `manuscript`, which the author does in Author Tools;
   - `.claude/skills/availabooks/` (this guide, which Author Tools keeps current;
     a change here is overwritten by the next update, so put book-specific rules in
     `AGENTS.md`);

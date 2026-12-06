@@ -569,3 +569,66 @@ main {
   border: 1px solid var(--line);
   border-radius: 6px;
 }
+
+/* A list of steps, each with a spinner until it's done (New book). */
+.steps {
+  list-style: none;
+  margin: 0.8rem 0 0;
+  padding: 0;
+}
+
+.steps li {
+  margin: 0.35rem 0;
+}
+
+.step-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-right: 0.5rem;
+  vertical-align: -0.2rem;
+  font-weight: 700;
+}
+
+.step-icon.spinner {
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: step-spin 0.8s linear infinite;
+}
+
+.step-icon.ok {
+  color: var(--ok);
+}
+
+.step-icon.warn {
+  color: var(--warn);
+}
+
+.step-icon.err {
+  color: var(--danger);
+}
+
+.step-note {
+  margin: 0.2rem 0 0 1.6rem;
+  font-size: 0.9em;
+  color: var(--muted);
+}
+
+@keyframes step-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-icon.spinner {
+    animation-duration: 2.5s;
+  }
+}
+
+.file-list {
+  margin-bottom: 0.6rem;
+}

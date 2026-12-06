@@ -1,7 +1,7 @@
-// Publishing a book: merge the branch into manuscript, build manuscript in
-// the browser, make the site branch hold exactly that build, then start the
-// book repository's workflow, which puts it online (GitHub Pages, or
-// availabooks.org for books in its catalog).
+// Merging a branch into manuscript, and publishing the book: build
+// manuscript in the browser, make the site branch hold exactly that build,
+// then start the book repository's workflow, which puts it online (GitHub
+// Pages, or availabooks.org for books in its catalog).
 
 import { sha1Hex } from "../build/sha1.js";
 import { MANUSCRIPT_BRANCH, SITE_BRANCH } from "./github.js";
@@ -64,6 +64,34 @@ export function planSite(site, source, audio, existing) {
   return { tree, upload, bytes, missing };
 }
 
+/**
+ * Merges a branch into manuscript on GitHub.
+ * @returns {Promise<{ merged: boolean, upToDate?: boolean, sha?: string }>}
+ * @throws {PublishError} with conflict: true when the two changed the same lines.
+ */
+export async function mergeIntoManuscript(gh, repo, branch) {
+  const result = await gh.merge(repo, MANUSCRIPT_BRANCH, branch, `Merge ${branch} into ${MANUSCRIPT_BRANCH} (Author Tools)`);
+  if (result.conflict) {
+    throw new PublishError(
+      `${branch} and ${MANUSCRIPT_BRANCH} both changed the same lines, so they can't be merged automatically. Ask your AI assistant to "merge ${MANUSCRIPT_BRANCH} into this branch and resolve the conflicts" and push, then merge again.`,
+      { conflict: true },
+    );
+  }
+  return result;
+}
+
+/** The manuscript commit the site branch was last built from (its build.json), or null. */
+export async function lastPublished(gh, repo) {
+  const { files } = await gh.branchFiles(repo, SITE_BRANCH);
+  if (!files["build.json"]) return null;
+  try {
+    const info = JSON.parse(await gh.blobText(repo, files["build.json"].sha));
+    return { commit: info.commit || null, builtAt: info.builtAt || null, target: info.target || null };
+  } catch {
+    return null;
+  }
+}
+
 export class PublishError extends Error {
   constructor(message, details = {}) {
     super(message);
@@ -72,31 +100,19 @@ export class PublishError extends Error {
 }
 
 /**
- * Publishes a branch.
+ * Publishes the book: builds manuscript as it is (merging a branch into it is
+ * a separate step, mergeIntoManuscript).
  * @param {object} options
  * @param {ReturnType<import("./github.js").createGitHub>} options.gh
  * @param {string} options.repo
- * @param {string} options.branch - The branch to publish (merged into manuscript first).
  * @param {object} options.bundle - gen/instructions.json, for the workflows.
  * @param {boolean} [options.ignoreProblems] - Publish even when the check finds errors.
  * @param {(text: string) => void} [options.progress]
  * @returns {Promise<{ target: string, url: string, commit: string, siteCommit: string, workflow: string,
  *   report: object, warnings: string[], missingClips: string[] }>}
  */
-export async function publish({ gh, repo, branch, bundle, ignoreProblems = false, progress = () => {} }) {
-  // 1. The branch goes into manuscript.
-  if (branch !== MANUSCRIPT_BRANCH) {
-    progress(`Merging ${branch} into ${MANUSCRIPT_BRANCH}…`);
-    const merged = await gh.merge(repo, MANUSCRIPT_BRANCH, branch, `Merge ${branch} into ${MANUSCRIPT_BRANCH} to publish (Author Tools)`);
-    if (merged.conflict) {
-      throw new PublishError(
-        `${branch} and ${MANUSCRIPT_BRANCH} both changed the same lines, so they can't be merged automatically. Ask your AI assistant to "merge ${MANUSCRIPT_BRANCH} into ${branch} and resolve the conflicts", then publish again.`,
-        { conflict: true },
-      );
-    }
-  }
-
-  // 2. Build manuscript as it is now.
+export async function publish({ gh, repo, bundle, ignoreProblems = false, progress = () => {} }) {
+  // 1. Build manuscript as it is now.
   const source = await loadBookSource(gh, repo, MANUSCRIPT_BRANCH, { progress });
   const config = JSON.parse(source.texts["config.json"]);
   const where = await publishTarget(repo, config, { strict: true });
@@ -108,7 +124,7 @@ export async function publish({ gh, repo, branch, bundle, ignoreProblems = false
     throw new PublishError(`The check found ${result.report.errors} problem(s). Fix them, or publish anyway.`, { report: result.report, problems: true });
   }
 
-  // 3. The site branch becomes the build.
+  // 2. The site branch becomes the build.
   progress("Comparing with the last published build…");
   const current = await gh.branchFiles(repo, SITE_BRANCH);
   const existing = new Set(Object.values(current.files).map((file) => file.sha));
@@ -122,7 +138,7 @@ export async function publish({ gh, repo, branch, bundle, ignoreProblems = false
   progress("Saving the build to the site branch…");
   const siteCommit = await gh.replaceBranch(repo, SITE_BRANCH, plan.tree, `Build of ${MANUSCRIPT_BRANCH} ${source.commitSha.slice(0, 7)} for ${where.target === "pages" ? "GitHub Pages" : "availabooks.org"}`);
 
-  // 4. The workflow puts it online.
+  // 3. The workflow puts it online.
   const workflow = where.target === "pages" ? PAGES_WORKFLOW : AVAILABOOKS_WORKFLOW;
   const install = await gh.commitToBranch(repo, MANUSCRIPT_BRANCH, ({ files, readText }) => workflowChanges(bundle, workflow, files, readText));
   if (install) progress(`Installed ${workflow} in ${MANUSCRIPT_BRANCH}.`);

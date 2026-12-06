@@ -14,7 +14,8 @@ The GitHub token stays in the browser, or in the author's own UseMyCloud hub (`j
 2. **Preview** downloads that branch's source and builds the whole book in a Web Worker with pandoc.wasm and the build
    library in `build/`. The built pages are served to an iframe by a service worker (`sw.js`). The check panel lists
    broken links, figure references, images and so on, with links to the lines.
-3. **Publish** merges the branch into `manuscript`, builds `manuscript` the same way, and replaces the `site` branch
+3. **Merge into manuscript** merges the branch into `manuscript`, a separate step on the Publish tab.
+4. **Publish** builds `manuscript` the same way, and replaces the `site` branch
    with the build (one commit, no history; unchanged pages, images and narration clips reuse their blobs). Then it
    starts the book repository's workflow:
    - `pages.yml` (any book): adds the Pagefind search index and deploys to the repository's GitHub Pages.
