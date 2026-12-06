@@ -196,6 +196,16 @@ async function existingClips(repository) {
  *   book from this tab only. repository: the book's repository, as the audio
  *   manager knows it (wins over a guess from the address).
  */
+/** The repository (owner/repo) open in Author Tools, or null when none is (or it isn't open). */
+async function openInAuthorTools() {
+  try {
+    const { repo } = await managerCall("status");
+    return /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(repo || "") ? repo : null;
+  } catch {
+    return null;
+  }
+}
+
 async function loadBook({ tab: onlyTab = null, repository: knownRepository = null } = {}) {
   const current = await getJob();
   if (current?.running) {
@@ -212,12 +222,22 @@ async function loadBook({ tab: onlyTab = null, repository: knownRepository = nul
     }
     const { tab, response } = found;
     // A repository typed in the panel for this book before wins over a guess.
-    const repository =
+    let repository =
       knownRepository || (current?.slug === response.slug && current?.repositoryTyped && current.repository) || response.repository || null;
 
     let exists = new Set();
     let error = null;
     let clipsChecked = false;
+    if (!repository) {
+      // Last, the book open in Author Tools.
+      const open = await openInAuthorTools();
+      if (open) {
+        repository = open;
+        if (open.split("/")[1].toLowerCase() !== response.slug.toLowerCase()) {
+          error = `Using ${open}, the book open in Author Tools. If that isn't this book, type the right repository above and press Set.`;
+        }
+      }
+    }
     if (repository) {
       await setLoadProgress("Asking Author Tools which clips exist…");
       try {
@@ -227,7 +247,9 @@ async function loadBook({ tab: onlyTab = null, repository: knownRepository = nul
         error = err.message;
       }
     } else {
-      error = "Couldn't tell which GitHub repository this book is in. Type it above (owner/repo).";
+      error =
+        "Couldn't tell which GitHub repository this book is in. Open the book in Author Tools and load it again, " +
+        "or type it in the Repository box above (owner/repo, such as availabooks/interpretation) and press Set.";
     }
 
     const job = {
@@ -381,7 +403,7 @@ function waitForTab(tabId) {
  */
 async function narrationFor(job) {
   if (!job) return { narration: null, narrationError: null };
-  if (!job.repository) return { narration: null, narrationError: "No repository is set for this book." };
+  if (!job.repository) return { narration: null, narrationError: "No repository is set for this book: type it in the Repository box above and press Set." };
   try {
     return { narration: await fetchBookNarration(job.repository, job.audioSlug), narrationError: null };
   } catch (err) {

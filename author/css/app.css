@@ -570,7 +570,7 @@ main {
   border-radius: 6px;
 }
 
-/* A list of steps, each with a spinner until it's done (New book). */
+/* A list of steps, each with a spinner until it's done (js/steps.js). */
 .steps {
   list-style: none;
   margin: 0.8rem 0 0;

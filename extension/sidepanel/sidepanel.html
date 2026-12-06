@@ -28,6 +28,11 @@
     </section>
 
     <section id="voices">
+      <div class="load-voices">
+        <button id="load-voices-btn">Load VoiceWave's voices</button>
+        <span id="voices-status" class="muted"></span>
+      </div>
+      <datalist id="voice-list"></datalist>
       <div class="voice-row">
         <label for="heading-voice">Heading voice</label>
         <input id="heading-voice" list="voice-list" placeholder="VoiceWave voice id" />
@@ -48,9 +53,6 @@
       <label for="book-notes" class="notes-label">Notes about this book's narration</label>
       <textarea id="book-notes" rows="3" placeholder="e.g. why these voices, words to watch"></textarea>
       <p id="narration-status" class="hint"></p>
-      <datalist id="voice-list"></datalist>
-      <button id="load-voices-btn">Load VoiceWave's voices</button>
-      <span id="voices-status" class="muted"></span>
     </section>
 
     <section id="pronunciations">

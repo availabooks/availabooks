@@ -7,7 +7,8 @@ import { createVault, vaultMessage } from "./vault.js";
 import { createAudioPanel } from "./audio/panel.js";
 import { loadBookSource } from "./book-source.js";
 import { fetchCatalog, fetchTemplate, loadAudio, pagesUrl, publishTarget, runBuild, startServiceWorker, storePreview } from "./preview/host.js";
-import { lastPublished, mergeIntoManuscript, publish, PublishError } from "./publish.js";
+import { lastPublished, mergeIntoManuscript, publish, PublishError, withNarrationOn } from "./publish.js";
+import { stepList } from "./steps.js";
 import {
   AVAILABOOKS_WORKFLOW,
   PAGES_WORKFLOW,
@@ -368,6 +369,10 @@ async function openRepo(repo, { tab, branch } = {}) {
     $("check-box").hidden = true;
     $("preview-status").textContent = "Build the branch to see it as readers will.";
     $("publish-status").textContent = "";
+    for (const id of ["preview-steps", "publish-steps"]) {
+      $(id).innerHTML = "";
+      $(id).hidden = true;
+    }
     $("publish-problems").hidden = true;
     $("instr-result").textContent = "";
   }
@@ -526,14 +531,15 @@ function busy(on) {
   $("publish-go").disabled = on;
   $("merge-go").disabled = on;
   $("instr-update").disabled = on;
+  $("narration-on").disabled = on;
 }
 
 $("preview-build").addEventListener("click", async () => {
   if (state.busy || !state.branch) return;
   const { repo, branch } = state;
-  const progress = (text) => {
-    $("preview-status").textContent = text;
-  };
+  const steps = stepList($("preview-steps"));
+  const { progress } = steps;
+  $("preview-status").textContent = "";
   busy(true);
   const started = performance.now();
   try {
@@ -542,14 +548,18 @@ $("preview-build").addEventListener("click", async () => {
     const where = await publishTarget(repo, config);
     progress("Loading the page template and narration…");
     const [template, narration] = await Promise.all([fetchTemplate(config), loadAudio(state.gh, repo)]);
+    progress("Building and checking the book…");
     // Previews always serve narration themselves, from the audio branch.
-    const result = await runBuild({ source, template, slug: where.slug, target: "pages", clips: narration.clips }, progress);
+    const result = await runBuild({ source, template, slug: where.slug, target: "pages", clips: narration.clips }, (text) =>
+      progress(text, { detail: true }),
+    );
     renderCheck($("check-box"), $("check-summary"), $("check-list"), result.report, source);
     if (result.buildError) {
-      progress(`The book didn't build: ${result.buildError}`);
+      steps.fail(`The book didn't build: ${result.buildError}`);
       log(`Preview of ${branch} failed: ${result.buildError}`, "err");
       return;
     }
+    progress("Showing the preview…");
     const url = await storePreview({ gh: state.gh, source, site: result.site, audio: narration });
     if (state.repo !== repo) return;
     $("preview-frame").src = url;
@@ -557,15 +567,15 @@ $("preview-build").addEventListener("click", async () => {
     $("preview-branch").textContent = branch;
     $("preview-commit").textContent = source.commitSha.slice(0, 7);
     $("preview-card").hidden = false;
+    steps.done();
     const seconds = ((performance.now() - started) / 1000).toFixed(1);
     const missing = result.site.missingClips.length;
-    progress(
+    $("preview-status").textContent =
       `Built ${result.site.chapterCount} chapter page(s) in ${seconds}s.` +
-        (missing && config.audioEnabled ? ` ${missing} narration clip(s) aren't recorded yet.` : ""),
-    );
+      (missing && config.audioEnabled ? ` ${missing} narration clip(s) aren't recorded yet.` : "");
     log(`Previewed ${repo} ${branch} (${source.commitSha.slice(0, 7)}).`, "ok");
   } catch (err) {
-    progress(err.message);
+    steps.fail(err.message);
     log(`Preview failed: ${err.message}`, "err");
   } finally {
     busy(false);
@@ -622,12 +632,22 @@ async function renderPublishTab() {
     $("merge-go").disabled = true;
   }
   $("publish-state").textContent = "";
-  const [comparison, published, head] = await Promise.all([
+  $("narration-off").hidden = true;
+  const [comparison, published, head, offClips] = await Promise.all([
     showMerge ? state.gh.compare(repo, MANUSCRIPT_BRANCH, branch).catch((err) => ({ error: err.message })) : null,
     lastPublished(state.gh, repo).catch(() => null),
     state.gh.headSha(repo, MANUSCRIPT_BRANCH).catch(() => null),
+    clipsWithNarrationOff(repo).catch(() => 0),
   ]);
   if (state.repo !== repo || state.branch !== branch) return;
+
+  if (offClips) {
+    $("narration-off-text").textContent =
+      `The audio branch has ${offClips} narration clip(s), but narration is off for this book ("audioEnabled" in ` +
+      `${MANUSCRIPT_BRANCH}'s config.json), so the published book has no player. Turn it on, then publish.`;
+    $("narration-on-status").textContent = "";
+    $("narration-off").hidden = false;
+  }
 
   if (showMerge) {
     if (comparison.error) {
@@ -657,6 +677,35 @@ async function renderPublishTab() {
       `on ${new Date(published.builtAt).toLocaleString()}; ${MANUSCRIPT_BRANCH} is now ${head.slice(0, 7)}).`;
   }
 }
+
+/** How many clips the audio branch has when narration is off in manuscript; 0 otherwise. */
+async function clipsWithNarrationOff(repo) {
+  const [book, audio] = await Promise.all([state.gh.branchFiles(repo, MANUSCRIPT_BRANCH), loadAudio(state.gh, repo)]);
+  const clips = Object.keys(audio.clips).length;
+  if (!clips || !book.files["config.json"]) return 0;
+  return withNarrationOn(await state.gh.blobText(repo, book.files["config.json"].sha)) ? clips : 0;
+}
+
+$("narration-on").addEventListener("click", async () => {
+  if (state.busy) return;
+  const repo = state.repo;
+  busy(true);
+  $("narration-on-status").textContent = "Saving…";
+  try {
+    const result = await state.gh.commitToBranch(repo, MANUSCRIPT_BRANCH, async ({ readText }) => {
+      const text = withNarrationOn(await readText("config.json"));
+      return text ? { message: "Turn narration on (Author Tools)", putText: { "config.json": text } } : null;
+    });
+    log(`Turned narration on in ${repo}${result ? ` (${result.commitSha.slice(0, 7)})` : ""}.`, "ok");
+  } catch (err) {
+    $("narration-on-status").textContent = err.message;
+    log(err.message, "err");
+    return;
+  } finally {
+    busy(false);
+  }
+  renderPublishTab().catch((err) => log(err.message, "err"));
+});
 
 function addLine(list, text) {
   const li = document.createElement("li");
@@ -690,9 +739,9 @@ $("merge-go").addEventListener("click", async () => {
 $("publish-go").addEventListener("click", async () => {
   if (state.busy) return;
   const { repo } = state;
-  const progress = (text) => {
-    $("publish-status").textContent = text;
-  };
+  const steps = stepList($("publish-steps"));
+  const { progress } = steps;
+  $("publish-status").textContent = "";
   busy(true);
   $("publish-problems").hidden = true;
   try {
@@ -703,15 +752,15 @@ $("publish-go").addEventListener("click", async () => {
       ignoreProblems: $("publish-anyway").checked,
       progress,
     });
-    progress(
+    steps.done();
+    $("publish-status").textContent =
       `Saved the build of ${MANUSCRIPT_BRANCH} ${result.commit.slice(0, 7)} (${result.uploaded} changed file(s)). ` +
-        `The workflow is putting it online at ${result.url}; it usually takes a few minutes.`,
-    );
+      `The workflow is putting it online at ${result.url}; it usually takes a few minutes.`;
     log(`Published ${repo} from ${MANUSCRIPT_BRANCH} ${result.commit.slice(0, 7)}.`, "ok");
     for (const warning of result.warnings) log(`Warning: ${warning}`);
     setTimeout(() => renderRuns(), 4000);
   } catch (err) {
-    progress(err.message);
+    steps.fail(err.message);
     log(`Publishing failed: ${err.message}`, "err");
     if (err instanceof PublishError && err.report) {
       const box = $("publish-problems");
@@ -897,37 +946,6 @@ $("nb-cancel").addEventListener("click", () => {
   else $("repo-empty").hidden = false;
 });
 
-/**
- * Adds a line to New book's step list, with a spinner until it's settled.
- * @returns {{ done: () => void, warn: (note: string) => void, fail: (note: string) => void }}
- */
-function newBookStep(text) {
-  const li = document.createElement("li");
-  const icon = document.createElement("span");
-  icon.className = "step-icon spinner";
-  icon.setAttribute("aria-label", "working");
-  const label = document.createElement("span");
-  label.textContent = text;
-  li.append(icon, label);
-  $("nb-steps").appendChild(li);
-  const settle = (kind, mark, note) => {
-    icon.className = `step-icon ${kind}`;
-    icon.textContent = mark;
-    icon.setAttribute("aria-label", kind);
-    if (note) {
-      const detail = document.createElement("div");
-      detail.className = "step-note";
-      detail.textContent = note;
-      li.appendChild(detail);
-    }
-  };
-  return {
-    done: () => settle("ok", "✓"),
-    warn: (note) => settle("warn", "!", note),
-    fail: (note) => settle("err", "✗", note),
-  };
-}
-
 $("new-book-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const title = $("nb-title").value.trim();
@@ -935,14 +953,13 @@ $("new-book-form").addEventListener("submit", async (event) => {
   const name = $("nb-repo").value.trim();
   const owner = $("nb-owner").value || state.user.login;
   const form = $("new-book-form");
-  $("nb-steps").innerHTML = "";
+  const steps = stepList($("nb-steps"));
   $("nb-status").textContent = "";
   for (const el of form.elements) el.disabled = true;
-  let step = null;
   try {
     const bundle = await loadBundle();
 
-    step = newBookStep(`Making the repository ${owner}/${name}`);
+    steps.progress(`Making the repository ${owner}/${name}`);
     let made;
     try {
       made = await state.gh.createRepo({
@@ -963,10 +980,9 @@ $("new-book-form").addEventListener("submit", async (event) => {
     const repo = made.full_name;
     state.access.set(repo, true);
     state.isBook[repo] = true;
-    step.done();
     log(`Made ${repo}.`, "ok");
 
-    step = newBookStep("Adding the starter book and the AI instructions");
+    steps.progress("Adding the starter book and the AI instructions");
     const files = newBookFiles(bundle, { title, slug: slugify(name), author });
     // GitHub may take a moment before a brand-new repository accepts commits.
     for (let attempt = 1; ; attempt++) {
@@ -978,23 +994,18 @@ $("new-book-form").addEventListener("submit", async (event) => {
         await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
       }
     }
-    step.done();
-
-    step = newBookStep(`Making ${MANUSCRIPT_BRANCH} the main branch`);
+    steps.progress(`Making ${MANUSCRIPT_BRANCH} the main branch`);
     await state.gh.setDefaultBranch(repo, MANUSCRIPT_BRANCH);
     const defaultBranch = made.default_branch || "main";
     if (defaultBranch !== MANUSCRIPT_BRANCH) await state.gh.deleteBranch(repo, defaultBranch).catch(() => {});
-    step.done();
-
-    step = newBookStep("Turning on GitHub Pages");
+    steps.progress("Turning on GitHub Pages");
     try {
       await state.gh.enablePages(repo);
-      step.done();
+      steps.done();
     } catch (err) {
-      step.warn(`Not yet (${err.message}). Publishing tries again.`);
+      steps.warn(`Not yet (${err.message}). Publishing tries again.`);
       log(`Couldn't turn on GitHub Pages yet (${err.message}). Publishing tries again.`, "err");
     }
-    step = null;
 
     form.hidden = true;
     $("nb-done-repo").textContent = repo;
@@ -1003,8 +1014,7 @@ $("new-book-form").addEventListener("submit", async (event) => {
     state.repos.unshift({ fullName: repo, private: made.private, pushedAt: made.pushed_at, description: title, defaultBranch: MANUSCRIPT_BRANCH });
     renderRepos();
   } catch (err) {
-    if (step) step.fail(err.message);
-    else $("nb-status").textContent = err.message;
+    steps.fail(err.message);
     log(`New book failed: ${err.message}`, "err");
   } finally {
     for (const el of form.elements) el.disabled = false;

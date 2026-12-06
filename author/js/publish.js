@@ -92,6 +92,18 @@ export async function lastPublished(gh, repo) {
   }
 }
 
+/**
+ * config.json's text with narration turned on ("audioEnabled": true), or null
+ * when it's already on. Keeps the rest of the file as it was.
+ * @param {string} text
+ */
+export function withNarrationOn(text) {
+  const config = JSON.parse(text);
+  if (config.audioEnabled === true) return null;
+  return `${JSON.stringify({ ...config, audioEnabled: true }, null, 2)}
+`;
+}
+
 export class PublishError extends Error {
   constructor(message, details = {}) {
     super(message);
@@ -107,7 +119,8 @@ export class PublishError extends Error {
  * @param {string} options.repo
  * @param {object} options.bundle - gen/instructions.json, for the workflows.
  * @param {boolean} [options.ignoreProblems] - Publish even when the check finds errors.
- * @param {(text: string) => void} [options.progress]
+ * @param {(text: string, options?: { detail?: boolean }) => void} [options.progress] - A new
+ *   step, or with detail an update to the running one (steps.js).
  * @returns {Promise<{ target: string, url: string, commit: string, siteCommit: string, workflow: string,
  *   report: object, warnings: string[], missingClips: string[] }>}
  */
@@ -116,9 +129,12 @@ export async function publish({ gh, repo, bundle, ignoreProblems = false, progre
   const source = await loadBookSource(gh, repo, MANUSCRIPT_BRANCH, { progress });
   const config = JSON.parse(source.texts["config.json"]);
   const where = await publishTarget(repo, config, { strict: true });
-  progress("Reading the narration…");
+  progress("Reading the page template and narration…");
   const [template, audio] = await Promise.all([fetchTemplate(config), loadAudio(gh, repo)]);
-  const result = await runBuild({ source, template, slug: where.slug, target: where.target, clips: audio.clips }, progress);
+  progress("Building and checking the book…");
+  const result = await runBuild({ source, template, slug: where.slug, target: where.target, clips: audio.clips }, (text) =>
+    progress(text, { detail: true }),
+  );
   if (result.buildError) throw new PublishError(`The book didn't build: ${result.buildError}`, { report: result.report });
   if (result.report.errors && !ignoreProblems) {
     throw new PublishError(`The check found ${result.report.errors} problem(s). Fix them, or publish anyway.`, { report: result.report, problems: true });
@@ -133,13 +149,15 @@ export async function publish({ gh, repo, bundle, ignoreProblems = false, progre
   if (where.target === "pages" && plan.bytes > PAGES_LIMIT_BYTES) {
     throw new PublishError(`The book is ${Math.round(plan.bytes / 1e6)} MB, over GitHub Pages' 1 GB limit. Make its images or narration smaller.`);
   }
-  const uploaded = await gh.createBlobs(repo, plan.upload, (done, total) => progress(`Uploading changed pages: ${done} of ${total}`));
+  progress(`Uploading changed pages (${plan.upload.length})…`);
+  const uploaded = await gh.createBlobs(repo, plan.upload, (done, total) => progress(`${done} of ${total}`, { detail: true }));
   for (const [path, sha] of uploaded) plan.tree[path] = sha;
   progress("Saving the build to the site branch…");
   const siteCommit = await gh.replaceBranch(repo, SITE_BRANCH, plan.tree, `Build of ${MANUSCRIPT_BRANCH} ${source.commitSha.slice(0, 7)} for ${where.target === "pages" ? "GitHub Pages" : "availabooks.org"}`);
 
   // 3. The workflow puts it online.
   const workflow = where.target === "pages" ? PAGES_WORKFLOW : AVAILABOOKS_WORKFLOW;
+  progress("Checking the publishing workflow…");
   const install = await gh.commitToBranch(repo, MANUSCRIPT_BRANCH, ({ files, readText }) => workflowChanges(bundle, workflow, files, readText));
   if (install) progress(`Installed ${workflow} in ${MANUSCRIPT_BRANCH}.`);
   if (where.target === "pages") await gh.enablePages(repo);

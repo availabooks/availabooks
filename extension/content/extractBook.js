@@ -198,12 +198,23 @@ async function findBook() {
 
 /**
  * The GitHub repository (owner/repo) the book comes from, whose audio branch
- * holds its clips. A beta at <owner>.github.io/<repo>/ says so in its
- * address; on availabooks.org, the site's catalog.json lists each book's
- * repository. Null when neither works (the side panel then asks).
+ * holds its clips. A book published from Author Tools names it in its
+ * build.json. Otherwise a beta at <owner>.github.io/<repo>/ says so in its
+ * address, and on availabooks.org the site's catalog.json lists each book's
+ * repository. Null when none works (the side panel then asks).
  * @param {string} slug - The first path segment.
+ * @param {string} baseUrl - The book's address, ending in /.
  */
-async function repositoryFor(slug) {
+async function repositoryFor(slug, baseUrl) {
+  try {
+    const response = await fetch(`${baseUrl}build.json`, { cache: "no-cache" });
+    if (response.ok) {
+      const { repository } = await response.json();
+      if (/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(repository || "")) return repository;
+    }
+  } catch {
+    // Built before build.json, or not by Author Tools: guess below.
+  }
   const pages = /^([a-z0-9-]+)\.github\.io$/i.exec(location.hostname);
   if (pages) return `${pages[1]}/${slug}`;
   try {
@@ -264,7 +275,7 @@ async function extractBook() {
     ok: true,
     slug,
     audioSlug,
-    repository: await repositoryFor(slug),
+    repository: await repositoryFor(slug, baseUrl),
     bookTitle: book.title || document.title,
     url: location.href,
     chapters: chapters.map(({ audioSlug: _ignored, ...chapter }) => chapter),

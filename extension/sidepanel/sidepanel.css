@@ -317,3 +317,7 @@ ul.items li.current {
 .dot-off {
   background: #c62828;
 }
+
+.load-voices {
+  margin-bottom: 8px;
+}

@@ -191,6 +191,7 @@
                   <p id="preview-status" class="hint">Build the branch to see it as readers will.</p>
                   <button id="preview-build" class="primary">Build preview</button>
                 </div>
+                <ul id="preview-steps" class="steps" aria-live="polite" hidden></ul>
                 <details id="check-box" hidden>
                   <summary id="check-summary"></summary>
                   <ul id="check-list" class="check-list"></ul>
@@ -218,8 +219,14 @@
                 <h3>Publish manuscript</h3>
                 <p id="publish-explain"></p>
                 <p id="publish-state"></p>
+                <div id="narration-off" class="warn-note" hidden>
+                  <p id="narration-off-text"></p>
+                  <button id="narration-on">Turn narration on</button>
+                  <span id="narration-on-status" class="hint"></span>
+                </div>
                 <label class="check"><input id="publish-anyway" type="checkbox" /> Publish even if the check finds problems</label>
                 <div><button id="publish-go" class="primary">Publish</button></div>
+                <ul id="publish-steps" class="steps" aria-live="polite" hidden></ul>
                 <p id="publish-status" class="hint"></p>
                 <div id="publish-problems" hidden>
                   <ul id="publish-problem-list" class="check-list"></ul>

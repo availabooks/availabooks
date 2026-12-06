@@ -49,7 +49,7 @@ export async function loadBookSource(gh, repo, branch, { progress = () => {} } =
   const blobs = await cachedBlobs(
     textPaths.map((path) => files[path].sha),
     (sha) => gh.blobBytes(repo, sha),
-    (done, total) => progress(`Downloading the book's text: ${done} of ${total} files`),
+    (done, total) => progress(`Downloading the book's text: ${done} of ${total} files`, { detail: true }),
   );
   const decoder = new TextDecoder("utf-8");
   const texts = {};
