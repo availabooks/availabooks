@@ -1,8 +1,3 @@
-// Vendored copy of https://usemycloud.org/sdk/v0/usemycloud.js, SDK 0.3.0, fetched 2026-12-05
-// (sha256 3a4ba278a16cc19cfd7b37609c307157a7e871556b24855a3f71e10940890e51 before this header). Kept here so the code that runs next to
-// narrators' GitHub tokens never changes without a review. To update: fetch it again, read the diff, and
-// replace everything below this header.
-
 // usemycloud.js — UseMyCloud client SDK.
 // Zero-dependency ES module that lets any static website save data, files and
 // AI requests into its visitor's own Personal Cloud Hub.
@@ -16,7 +11,7 @@
 // With { encrypt: true }, values and files are locked in the browser before they
 // are sent, with a key only the visitor's own devices can unlock.
 
-export const SDK_VERSION = '0.3.0';
+export const SDK_VERSION = '0.5.0';
 
 const SESSION_KEY = 'usemycloud:session';
 const HUB_KEY = 'usemycloud:hub';
@@ -211,6 +206,187 @@ async function toBytes(data) {
   return new Uint8Array(data);
 }
 
+// ---------- protected pages (usemycloud-access v1) ----------
+// A static site encrypts a file (say premium.js) with a random content key, and gives
+// that key to chosen clouds: for each, a "grant" locked to the cloud's public access key
+// (published at <hub>/.well-known/usemycloud-access-key) and to the site's origin.
+// The visitor's hub opens their grant in the /connect pop-up and hands the page the key.
+//
+//   access.json: { format: "usemycloud-access", version: 1, origin, grants: [ grant… ] }
+//   grant:       { hub, kid, epk, iv, wrapped, label? }   (ECDH P-256 + HKDF-SHA256 + AES-256-GCM)
+//   file:        "UMCA1" + 12-byte IV + AES-256-GCM(content key, bytes, aad "usemycloud/access-file/v1")
+
+const ACCESS_INFO = 'usemycloud/access/v1\n';
+const ACCESS_FILE_MAGIC = [0x55, 0x4d, 0x43, 0x41, 0x31]; // "UMCA1"
+const ACCESS_FILE_AAD = textEnc.encode('usemycloud/access-file/v1');
+const P256 = { name: 'ECDH', namedCurve: 'P-256' };
+
+async function hkdfBytes(ikm, salt, info) {
+  const k = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, k, 256));
+}
+
+/** A new random content key (32 bytes) for a protected file. Keep it secret. */
+export function newContentKey() {
+  return crypto.getRandomValues(new Uint8Array(32));
+}
+
+/** Encrypts a file's bytes (or text) with a content key, in the UMCA1 format. */
+export async function encryptAccessFile(contentKey, data) {
+  const bytes = typeof data === 'string' ? textEnc.encode(data) : await toBytes(data);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const k = await crypto.subtle.importKey('raw', contentKey, 'AES-GCM', false, ['encrypt']);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: ACCESS_FILE_AAD }, k, bytes));
+  const out = new Uint8Array(ACCESS_FILE_MAGIC.length + 12 + ct.length);
+  out.set(ACCESS_FILE_MAGIC, 0);
+  out.set(iv, ACCESS_FILE_MAGIC.length);
+  out.set(ct, ACCESS_FILE_MAGIC.length + 12);
+  return out;
+}
+
+/** Decrypts a UMCA1 file. Throws CloudError "access_changed" if this key doesn't open it. */
+export async function decryptAccessFile(contentKey, bytes) {
+  bytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (bytes.length < ACCESS_FILE_MAGIC.length + 12 + 16 || !ACCESS_FILE_MAGIC.every((b, i) => bytes[i] === b)) {
+    throw new CloudError('not_protected', 'That file is not a protected (UMCA1) file.');
+  }
+  const iv = bytes.slice(ACCESS_FILE_MAGIC.length, ACCESS_FILE_MAGIC.length + 12);
+  try {
+    const k = await crypto.subtle.importKey('raw', contentKey, 'AES-GCM', false, ['decrypt']);
+    return new Uint8Array(
+      await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: ACCESS_FILE_AAD }, k, bytes.slice(ACCESS_FILE_MAGIC.length + 12)),
+    );
+  } catch {
+    throw new CloudError('access_changed', 'Access to this page has changed. Connect again.');
+  }
+}
+
+/** The key id of a public access key: base64url(SHA-256(raw point)), first 22 characters. */
+async function accessKid(publicKey) {
+  const k = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: publicKey.x, y: publicKey.y }, P256, true, []);
+  const raw = new Uint8Array(await crypto.subtle.exportKey('raw', k));
+  return toB64(new Uint8Array(await crypto.subtle.digest('SHA-256', raw))).slice(0, 22);
+}
+
+/**
+ * Looks up a cloud's public access key, by cloud name or hub address.
+ * @returns {Promise<{hub: string, kid: string, publicKey: {kty, crv, x, y}}>}
+ *   Throws CloudError "no_access_key" if that cloud hasn't set one up yet (its owner sets it
+ *   up by opening a protected page once), or "hub_not_found".
+ */
+export async function fetchAccessKey(hubInput, { fetch: fetchFn = (...a) => globalThis.fetch(...a) } = {}) {
+  const hub = normalizeHubUrl(hubInput);
+  let res;
+  try {
+    res = await fetchFn(`${hub}/.well-known/usemycloud-access-key`, { cache: 'no-store' });
+  } catch {
+    throw new CloudError('hub_not_found', `Could not reach a cloud at ${hub.replace('https://', '')}.`);
+  }
+  if (res.status === 404) {
+    const data = await res.json().catch(() => ({}));
+    if (data.error === 'no_access_key') {
+      throw new CloudError('no_access_key', 'That cloud has not set up its access key yet. Ask its owner to open your protected page and connect once.', 404);
+    }
+    throw new CloudError('hub_not_found', `There is no cloud at ${hub.replace('https://', '')}.`, 404);
+  }
+  if (!res.ok) throw new CloudError('hub_not_found', `That cloud did not answer (${res.status}).`, res.status);
+  const data = await res.json();
+  const pk = data && data.publicKey;
+  if (!pk || pk.kty !== 'EC' || pk.crv !== 'P-256' || (await accessKid(pk)) !== data.kid) {
+    throw new CloudError('invalid_access_key', 'That cloud published an access key that does not check out.');
+  }
+  return { hub: data.hub || hub, kid: data.kid, publicKey: { kty: 'EC', crv: 'P-256', x: pk.x, y: pk.y } };
+}
+
+/**
+ * Locks a content key for one cloud and one site (origin). The result goes in access.json.
+ * @param {{contentKey: Uint8Array, accessKey: {hub, kid, publicKey}, origin: string, label?: string}} args
+ */
+export async function grantAccess({ contentKey, accessKey, origin, label }) {
+  const site = new URL(origin).origin;
+  if ((await accessKid(accessKey.publicKey)) !== accessKey.kid) throw new CloudError('invalid_access_key', 'The access key and its id do not match.');
+  const recipient = await crypto.subtle.importKey('jwk', { ...accessKey.publicKey }, P256, false, []);
+  const eph = await crypto.subtle.generateKey(P256, true, ['deriveBits']);
+  const epkRaw = new Uint8Array(await crypto.subtle.exportKey('raw', eph.publicKey));
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: recipient }, eph.privateKey, 256));
+  const kek = await crypto.subtle.importKey('raw', await hkdfBytes(shared, epkRaw, textEnc.encode(ACCESS_INFO + site)), 'AES-GCM', false, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const additionalData = textEnc.encode(`${ACCESS_INFO}${site}\n${accessKey.kid}`);
+  const wrapped = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, kek, contentKey));
+  return { hub: accessKey.hub, kid: accessKey.kid, epk: toB64(epkRaw), iv: toB64(iv), wrapped: toB64(wrapped), ...(label ? { label: String(label) } : {}) };
+}
+
+/** The grant in an access.json for this hub (also matching its older usemycloud-hub address). */
+function grantFor(access, hub) {
+  const grants = access && Array.isArray(access.grants) ? access.grants : [];
+  const same = (h) => {
+    try {
+      const n = normalizeHubUrl(h);
+      return n === hub || n.replace('://usemycloud-hub.', '://cloud-hub.') === hub.replace('://usemycloud-hub.', '://cloud-hub.');
+    } catch {
+      return false;
+    }
+  };
+  return grants.find((g) => g && same(g.hub)) || null;
+}
+
+// ---------- connecting with a phone (hub 0.13+) ----------
+// For when the pop-up can't be used. The site shows a QR code the visitor scans with their
+// phone, or the visitor types a code from their hub; they allow it on the phone and this
+// page polls for the token. An encrypting site sends a one-time ECDH P-256 public key, and
+// the phone seals the site key to it: HKDF-SHA256 (salt: the phone's public key, info:
+// CONNECT_INFO + origin + "\n" + request id) and AES-256-GCM with the info as additional data.
+
+const CONNECT_INFO = 'usemycloud/connect-seal/v1\n';
+
+async function newConnectKey() {
+  const pair = await crypto.subtle.generateKey(P256, false, ['deriveBits']);
+  return { privateKey: pair.privateKey, epk: toB64(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey))) };
+}
+
+/**
+ * Opens a key the phone sealed ({ epk, iv, ct }) for this origin and request.
+ * purpose: "site-key" (an encrypting site's key) or "access-key" (a protected page's content key).
+ */
+async function openSealedKey(privateKey, sealed, origin, requestId, purpose) {
+  const epkRaw = fromB64(sealed.epk);
+  const phone = await crypto.subtle.importKey('raw', epkRaw, P256, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: phone }, privateKey, 256));
+  const info = textEnc.encode(`${CONNECT_INFO}${purpose}\n${origin}\n${requestId}`);
+  const kek = await crypto.subtle.importKey('raw', await hkdfBytes(shared, epkRaw, info), 'AES-GCM', false, ['decrypt']);
+  return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(sealed.iv), additionalData: info }, kek, fromB64(sealed.ct)));
+}
+
+/** What a protected page asks the hub for: its grant for this cloud (re-serialized), or "1" to set up the access key. */
+function accessRequest(access, hub) {
+  if (!access) return null;
+  const g = grantFor(access, hub);
+  return g ? JSON.stringify({ kid: g.kid, epk: g.epk, iv: g.iv, wrapped: g.wrapped }) : '1';
+}
+
+/** Clouds set up before December 2026 live at usemycloud-hub.<name>.workers.dev. */
+const olderHubAddress = (hub) => {
+  const older = hub.replace(/^https:\/\/cloud-hub\./, 'https://usemycloud-hub.');
+  return older === hub ? null : older;
+};
+
+const cancelled = () => new CloudError('cancelled', 'Connecting was cancelled.');
+
+function pause(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal && signal.aborted) return reject(cancelled());
+    const t = setTimeout(() => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(t);
+      reject(cancelled());
+    };
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 function encodePath(path) {
   const segs = String(path ?? '').split('/');
   if (!segs.length || segs.some((s) => !s || s === '.' || s === '..')) {
@@ -228,6 +404,7 @@ export class UseMyCloud extends EventTarget {
    * @param {Storage} [options.sharedStorage]  where to keep a shared-computer connection (default sessionStorage)
    * @param {typeof fetch} [options.fetch]  for tests
    * @param {Window} [options.window]       for tests
+   * @param {number} [options.pollInterval] for tests: how often to ask the hub while waiting for the phone (ms)
    */
   constructor(options = {}) {
     super();
@@ -237,6 +414,7 @@ export class UseMyCloud extends EventTarget {
     this._storage = options.storage ?? defaultStorage();
     this._sharedStorage = options.sharedStorage ?? defaultSharedStorage();
     this._fetch = options.fetch ?? ((...args) => globalThis.fetch(...args));
+    this._pollMs = options.pollInterval ?? 2000;
     this._session = this._load();
     this.db = new CloudDb(this);
     this.files = new CloudFiles(this);
@@ -268,6 +446,47 @@ export class UseMyCloud extends EventTarget {
     return this._session && this._session.expiresAt ? new Date(this._session.expiresAt * 1000) : null;
   }
 
+  /**
+   * On a protected page (connected with `{ access }`): `{ granted, kid }`, where `kid` is the
+   * visitor's access key id. null if the page didn't ask, or the hub is too old to answer.
+   * After connecting with a phone, `{ granted: false, kid: null, popupNeeded: true }`: the
+   * protected parts open only after connecting once with the pop-up.
+   */
+  get access() {
+    const a = this._session && this._session.access;
+    if (!a) return null;
+    if (a.status === 'popup_needed') return { granted: false, kid: null, popupNeeded: true };
+    return { granted: a.status === 'granted' && !!a.key, kid: a.kid };
+  }
+
+  /**
+   * Downloads a protected (UMCA1) file and decrypts it with the key this visitor was given.
+   * Throws CloudError "no_access" if they weren't given access, or "access_changed" if the
+   * file was re-encrypted since (connect again to get the new key).
+   * @returns {Promise<Uint8Array>}
+   */
+  async openProtected(url) {
+    const a = this._session && this._session.access;
+    if (!a || !a.key) throw new CloudError('no_access', 'Your cloud has not been given access to this page.');
+    const res = await this._fetch(url, { cache: 'no-cache' });
+    if (!res.ok) throw new CloudError('not_found', `Could not download ${url} (${res.status}).`, res.status);
+    return decryptAccessFile(fromB64(a.key), new Uint8Array(await res.arrayBuffer()));
+  }
+
+  /**
+   * Decrypts a protected JavaScript module and runs it; resolves with its exports.
+   * The page's Content-Security-Policy must allow `script-src blob:`.
+   */
+  async loadProtectedScript(url) {
+    const code = await this.openProtected(url);
+    const blobUrl = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+    try {
+      return await import(/* @vite-ignore */ blobUrl);
+    } finally {
+      URL.revokeObjectURL(blobUrl);
+    }
+  }
+
   /** What the visitor allowed when connecting. The hub owner can narrow this later. */
   get grantedScopes() {
     return this._session ? [...this._session.scopes] : [];
@@ -287,13 +506,20 @@ export class UseMyCloud extends EventTarget {
    * and approve this site. Call it directly from a click handler, or the
    * browser may block the pop-up.
    * @param {string} [hubInput] cloud name or hub address; defaults to lastHub
-   * @param {{sharedComputer?: boolean}} [options] sharedComputer: the visitor is on a shared or
-   *   public computer. The hub starts with "sign in with your phone" (a QR code), and the
-   *   connection ends with that sign-in (the visitor picks 30 minutes to 8 hours on their phone)
-   *   and is forgotten when the tab closes.
+   * @param {{sharedComputer?: boolean, access?: object}} [options] access: this page's access.json
+   *   (a protected page): the hub sets up the visitor's access key and, if the page has a grant
+   *   for their cloud, opens it; then see `access`, `openProtected()` and `loadProtectedScript()`.
+   *   sharedComputer: the visitor is on a shared or public computer. The connection ends when
+   *   the visitor chose on their phone (30 minutes to 8 hours) and is forgotten when the tab
+   *   closes. In a browser this skips the pop-up and shows the phone dialog straight away.
+   *   fallback (default true): if the pop-up is blocked, show a small built-in dialog to connect
+   *   with a phone instead (a QR code to scan, or a code from the visitor's hub). false: reject
+   *   with "popup_blocked", for sites that build their own screen with startPhoneConnect() and
+   *   connectWithCode().
+   * @param {{sharedComputer?: boolean, access?: object, fallback?: boolean}} [options]
    * @returns {Promise<{hub: string, scopes: string[], sharedComputer: boolean}>}
    */
-  connect(hubInput, { sharedComputer = false } = {}) {
+  connect(hubInput, { sharedComputer = false, access, fallback = true } = {}) {
     let hub;
     try {
       hub = normalizeHubUrl(hubInput ?? this.lastHub);
@@ -302,12 +528,16 @@ export class UseMyCloud extends EventTarget {
     }
     const win = this._win;
     if (!win) return Promise.reject(new CloudError('no_window', 'connect() only works in a browser.'));
+    const dialog = fallback && canShowDialog(win);
+    if (sharedComputer && dialog) return phoneDialog(this, hub, { sharedComputer, access, reason: 'shared' });
     const state = randomState();
     const query = new URLSearchParams({ origin: win.location.origin, scopes: this.scopes.join(','), state });
     if (this.encrypt) query.set('keys', '1');
     if (sharedComputer) query.set('shared', '1');
+    if (access) query.set('access', accessRequest(access, hub));
     const popup = win.open(`${hub}/connect?${query}`, 'usemycloud-connect', 'popup,width=480,height=700');
     if (!popup) {
+      if (dialog) return phoneDialog(this, hub, { sharedComputer, access, reason: 'blocked' });
       return Promise.reject(
         new CloudError('popup_blocked', 'Your browser blocked the sign-in window. Allow pop-ups for this site and try again.'),
       );
@@ -333,6 +563,10 @@ export class UseMyCloud extends EventTarget {
           if (data.shared) {
             session.shared = true;
             if (Number.isFinite(data.expiresAt)) session.expiresAt = data.expiresAt;
+          }
+          if (access && (data.access === 'granted' || data.access === 'not_granted')) {
+            session.access = { status: data.access, kid: typeof data.accessKid === 'string' ? data.accessKid : null };
+            if (data.access === 'granted' && typeof data.accessKey === 'string') session.access.key = data.accessKey;
           }
           if (this.encrypt) {
             let raw = null;
@@ -375,6 +609,175 @@ export class UseMyCloud extends EventTarget {
       }, 400);
       win.addEventListener('message', onMessage);
     });
+  }
+
+  /**
+   * Connect with a phone, by QR code: asks the hub for a request and returns what to show.
+   * The visitor scans the QR code, unlocks with their Cloud Key, taps the `check` number and
+   * allows the site; `done` then resolves like connect(). connect() shows all this for you
+   * when the pop-up is blocked; use this to build your own screen.
+   * @param {string} [hubInput] cloud name or hub address; defaults to lastHub
+   * @param {{sharedComputer?: boolean, access?: object, signal?: AbortSignal}} [options]
+   *   access: this page's access.json (a protected page), as for connect().
+   * @returns {Promise<{hub: string, url: string, qr: {size: number, path: string}, qrImage: string, check: string,
+   *   expiresAt: Date, done: Promise<{hub: string, scopes: string[], sharedComputer: boolean}>, cancel: () => void}>}
+   *   qr: the QR code as an SVG path in a size × size box (margin included), to draw inline: black
+   *   on white. qrImage: the same as an image URL on the hub. cancel() stops waiting (done rejects "cancelled").
+   */
+  async startPhoneConnect(hubInput, { sharedComputer = false, access, signal } = {}) {
+    const wanted = normalizeHubUrl(hubInput ?? this.lastHub);
+    const accessReq = accessRequest(access, wanted);
+    const keys = this.encrypt || accessReq ? await newConnectKey() : null;
+    const { hub, data } = await this._connectPost(wanted, 'start', this._connectBody(keys, sharedComputer, accessReq));
+    const ctrl = new AbortController();
+    if (signal) {
+      if (signal.aborted) ctrl.abort();
+      else signal.addEventListener('abort', () => ctrl.abort(), { once: true });
+    }
+    const done = this._pollConnect(hub, data, { keys, access: accessReq, signal: ctrl.signal });
+    done.catch(() => {}); // a page that never awaits done shouldn't see an unhandled rejection
+    const shape = data.qrShape;
+    return {
+      hub,
+      url: data.url,
+      qr: shape && Number.isInteger(shape.size) && typeof shape.path === 'string' ? { size: shape.size, path: shape.path } : null,
+      qrImage: data.qr,
+      check: data.check,
+      expiresAt: new Date(data.expiresAt * 1000),
+      done,
+      cancel: () => ctrl.abort(),
+    };
+  }
+
+  /**
+   * Connect with a code the visitor made in their hub ("Connect a site with a code", 6
+   * characters, good for 5 minutes). Resolves like connect() once they allow the site on
+   * their phone; onStatus("pending") fires when the code was right and the phone is asking.
+   * Rejects with CloudError "wrong_code", "too_many_attempts", "denied", "expired",
+   * "cancelled", "phone_connect_off" or "phone_connect_unsupported".
+   * @param {string} hubInput cloud name or hub address
+   * @param {string} code as shown on the phone (case, spaces and dashes don't matter)
+   * @param {{sharedComputer?: boolean, access?: object, signal?: AbortSignal, onStatus?: (status: string) => void}} [options]
+   */
+  async connectWithCode(hubInput, code, { sharedComputer = false, access, signal, onStatus } = {}) {
+    const wanted = normalizeHubUrl(hubInput ?? this.lastHub);
+    const accessReq = accessRequest(access, wanted);
+    const keys = this.encrypt || accessReq ? await newConnectKey() : null;
+    const { hub, data } = await this._connectPost(wanted, 'redeem', {
+      code: String(code ?? ''),
+      ...this._connectBody(keys, sharedComputer, accessReq),
+    });
+    if (onStatus) onStatus('pending');
+    return this._pollConnect(hub, data, { keys, access: accessReq, signal });
+  }
+
+  /** keys: the one-time key pair (an encrypting site or a protected page); accessReq: see accessRequest(). */
+  _connectBody(keys, sharedComputer, accessReq) {
+    return {
+      scopes: this.scopes,
+      ...(this.encrypt ? { keys: true } : {}),
+      ...(keys ? { epk: keys.epk } : {}),
+      ...(accessReq ? { access: accessReq } : {}),
+      ...(sharedComputer ? { shared: true } : {}),
+    };
+  }
+
+  /** POST /api/v1/connect/<action>, trying a cloud's older address if the new one isn't there. */
+  async _connectPost(hub, action, body) {
+    const post = (h) =>
+      this._fetch(`${h}/api/v1/connect/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    let res;
+    let used = hub;
+    try {
+      res = await post(hub);
+    } catch {
+      const older = olderHubAddress(hub);
+      if (older) {
+        try {
+          res = await post(older);
+          used = older;
+        } catch {
+          /* not there either */
+        }
+      }
+      if (!res) throw new CloudError('hub_not_found', 'Could not find a cloud at that address. Check the name and try again.');
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (res.status === 404 && (!data.error || data.error === 'not_found')) {
+        throw new CloudError('phone_connect_unsupported', 'This cloud needs an update to connect with a phone. Use the pop-up instead.', 404);
+      }
+      throw new CloudError(data.error || `http_${res.status}`, data.message || 'Could not connect to that cloud.', res.status);
+    }
+    return { hub: used, data };
+  }
+
+  /** Waits for the phone's answer, then saves the connection. */
+  async _pollConnect(hub, { id, secret, expiresAt }, { keys, access, signal }) {
+    // The hub says "expired" itself; this only stops a page that lost its connection.
+    const deadline = (Number(expiresAt) || Date.now() / 1000 + 300) * 1000 + 60_000;
+    for (;;) {
+      await pause(this._pollMs, signal);
+      let r;
+      try {
+        const res = await this._fetch(`${hub}/api/v1/connect/poll`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, secret }),
+        });
+        r = await res.json();
+      } catch {
+        if (Date.now() > deadline) throw new CloudError('expired', 'Nobody allowed the connection in time. Try again.');
+        continue; // a network blip: ask again
+      }
+      if (signal && signal.aborted) throw cancelled();
+      if (r.status === 'pending') continue;
+      if (r.status === 'denied') throw new CloudError('denied', 'The connection was not allowed on the phone (or a different number was tapped).');
+      if (r.status !== 'approved' || typeof r.token !== 'string') throw new CloudError('expired', 'Nobody allowed the connection in time. Try again.');
+
+      const scopes = Array.isArray(r.scopes) ? r.scopes.filter((s) => SCOPES.includes(s)) : this.scopes;
+      const session = { hub, token: r.token, scopes };
+      if (r.shared) {
+        session.shared = true;
+        if (Number.isFinite(r.expiresAt)) session.expiresAt = r.expiresAt;
+      }
+      if (this.encrypt) {
+        let raw = null;
+        try {
+          raw = await openSealedKey(keys.privateKey, r.sealed, this._origin(), id, 'site-key');
+        } catch {
+          /* missing, or sealed for something else */
+        }
+        if (!raw || raw.length !== 32) {
+          throw new CloudError('encryption_unavailable', 'Your cloud could not hand over this site’s key. Try again, or use the pop-up.');
+        }
+        session.key = toB64(raw);
+        session.keyId = r.keyId;
+      }
+      if (access) {
+        // A protected page: the phone set up the visitor's access key and opened the page's
+        // grant if it has one, sealing the content key to this page's one-time key.
+        const a = r.access;
+        if (a && (a.status === 'granted' || a.status === 'not_granted')) {
+          session.access = { status: a.status, kid: typeof a.kid === 'string' ? a.kid : null };
+          if (a.status === 'granted') {
+            try {
+              session.access.key = toB64(await openSealedKey(keys.privateKey, a.sealed, this._origin(), id, 'access-key'));
+            } catch {
+              session.access.status = 'not_granted';
+            }
+          }
+        } else {
+          session.access = { status: 'popup_needed', kid: null }; // no answer about access: the pop-up can still open it
+        }
+      }
+      this._save(session);
+      return { hub, scopes, sharedComputer: !!session.shared };
+    }
+  }
+
+  _origin() {
+    return (this._win && this._win.location && this._win.location.origin) || (globalThis.location && globalThis.location.origin) || '';
   }
 
   /**
@@ -808,4 +1211,261 @@ class CloudAi {
   async models() {
     return (await this._cloud.request('/api/v1/ai')).models;
   }
+}
+
+// ---------- the built-in "connect with your phone" dialog ----------
+// Shown by connect() when the pop-up is blocked (or on a shared computer). A shadow root
+// keeps the page's styles out. The hub sends the QR code as an SVG path, drawn inline here,
+// so no QR library is needed and no image has to load.
+
+function canShowDialog(win) {
+  try {
+    const body = win.document && win.document.body;
+    return !!(body && typeof body.attachShadow === 'function');
+  } catch {
+    return false;
+  }
+}
+
+const DIALOG_CSS = `
+:host{all:initial}
+.backdrop{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(15,13,30,.55);padding:16px;box-sizing:border-box;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#17142a}
+.card{background:#fff;border-radius:16px;box-shadow:0 20px 50px -10px rgba(0,0,0,.4);width:100%;max-width:440px;max-height:100%;overflow:auto;padding:20px 22px;box-sizing:border-box;outline:none}
+h2{font-size:1.25rem;margin:0 0 6px;font-weight:750}
+p{margin:6px 0}.muted{color:#565172;font-size:.9rem}
+.qr{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.qr-slot{width:168px;height:168px;background:#fff;border:1px solid #e4e1f1;border-radius:8px;flex:none;overflow:hidden}
+.qr-slot svg,.qr-slot img{display:block;width:100%;height:100%;image-rendering:pixelated}
+.qr ol{margin:0;padding-left:1.2em}.num{font-size:1.8rem;font-weight:800;letter-spacing:.05em;vertical-align:middle}
+hr{border:0;border-top:1px solid #e4e1f1;margin:14px 0}
+form{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+input{flex:1;min-width:140px;font:inherit;font-size:1.2rem;letter-spacing:.12em;text-transform:uppercase;padding:8px 10px;border:1px solid #c9c5de;border-radius:10px;color:inherit;background:#fff}
+button{font:inherit;font-weight:650;padding:8px 16px;border-radius:999px;border:1px solid #c9c5de;background:#fff;color:inherit;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+button.primary{background:#6d3df0;border-color:#6d3df0;color:#fff}
+button.link{border:0;background:none;color:#4a22c4;text-decoration:underline;padding:8px 4px}
+.foot{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:14px}
+.error{color:#c62828}
+[hidden]{display:none!important}
+@media (prefers-color-scheme:dark){.card{background:#1a1733;color:#ece9ff}.muted{color:#a39fc4}hr{border-color:#2b2750}
+input,button{background:#0f0d1e;border-color:#3a3566}button.primary{background:#7b55f5;border-color:#7b55f5}button.link{background:none;color:#c9b8ff}.error{color:#ef9a9a}}
+`;
+
+/**
+ * The QR code, drawn inline as SVG from the path the hub sent: nothing to load, so it shows
+ * whatever the page's Content-Security-Policy says. Older answers without it: the hub's image.
+ */
+function qrDrawing(doc, req) {
+  if (!req.qr || typeof doc.createElementNS !== 'function') {
+    const img = doc.createElement('img');
+    img.setAttribute('alt', '');
+    img.src = req.qrImage;
+    return img;
+  }
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = doc.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${req.qr.size} ${req.qr.size}`);
+  svg.setAttribute('shape-rendering', 'crispEdges');
+  svg.setAttribute('aria-hidden', 'true');
+  const bg = doc.createElementNS(NS, 'rect');
+  bg.setAttribute('width', String(req.qr.size));
+  bg.setAttribute('height', String(req.qr.size));
+  bg.setAttribute('fill', '#fff');
+  const dots = doc.createElementNS(NS, 'path');
+  dots.setAttribute('d', req.qr.path);
+  dots.setAttribute('fill', '#000');
+  svg.append(bg, dots);
+  return svg;
+}
+
+/** Resolves like connect(), or rejects "cancelled" if the visitor closes it. */
+function phoneDialog(cloud, hub, { sharedComputer, access, reason }) {
+  const win = cloud._win;
+  const doc = win.document;
+  const h = (tag, props = {}, ...kids) => {
+    const n = doc.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === 'class') n.className = v;
+      else n.setAttribute(k, v);
+    }
+    for (const kid of kids) if (kid !== null && kid !== undefined && kid !== false) n.append(kid);
+    return n;
+  };
+
+  return new Promise((resolve, reject) => {
+    const host = h('div', { 'data-usemycloud': 'connect' });
+    const root = host.attachShadow({ mode: 'open' });
+    try {
+      // A constructed style sheet also works under a strict style-src policy.
+      const sheet = new win.CSSStyleSheet();
+      sheet.replaceSync(DIALOG_CSS);
+      root.adoptedStyleSheets = [sheet];
+    } catch {
+      const style = h('style');
+      style.textContent = DIALOG_CSS;
+      root.append(style);
+    }
+
+    const qrSlot = h('div', { class: 'qr-slot', role: 'img', 'aria-label': 'QR code to scan with your phone' });
+    const num = h('span', { class: 'num' }, '…');
+    const qrStatus = h('p', { class: 'muted', role: 'status' }, 'Getting a code…');
+    const again = h('button', { type: 'button', hidden: '' }, 'New code');
+    const qrBox = h(
+      'div',
+      { class: 'qr' },
+      qrSlot,
+      h(
+        'div',
+        {},
+        h('ol', {}, h('li', {}, "Point your phone's camera at this code and open the link."), h('li', {}, 'Unlock with your Cloud Key.'), h('li', {}, 'Tap this number: ', num)),
+        qrStatus,
+        again,
+      ),
+    );
+    const input = h('input', {
+      name: 'code',
+      autocomplete: 'off',
+      autocapitalize: 'characters',
+      spellcheck: 'false',
+      maxlength: '9',
+      placeholder: 'K7Q-M4X',
+      'aria-label': 'Code from your cloud',
+    });
+    const go = h('button', { type: 'submit', class: 'primary' }, 'Connect');
+    const codeIntro = h('p', {}, 'No camera? Open your cloud on your phone, tap “Connect a site with a code”, and type the code here:');
+    const form = h('form', {}, input, go);
+    const codeStatus = h('p', { class: 'muted', role: 'status' });
+    const error = h('p', { class: 'error', role: 'alert', hidden: '' });
+    const popupBtn = h('button', { type: 'button', class: 'link' }, 'Use the pop-up instead');
+    const cancelBtn = h('button', { type: 'button' }, 'Cancel');
+    const card = h(
+      'div',
+      { class: 'card', tabindex: '-1' },
+      h('h2', { id: 'umc-title' }, 'Connect with your phone'),
+      h(
+        'p',
+        { class: 'muted' },
+        reason === 'blocked' ? 'Your browser blocked the sign-in window, so connect with your phone instead. ' : 'On a shared computer, connect with your phone. ',
+        'Your cloud: ',
+        h('strong', {}, hub.replace(/^https?:\/\//, '')),
+      ),
+      qrBox,
+      h('hr'),
+      codeIntro,
+      form,
+      codeStatus,
+      error,
+      h('div', { class: 'foot' }, popupBtn, cancelBtn),
+    );
+    const backdrop = h('div', { class: 'backdrop', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'umc-title' }, card);
+    root.append(backdrop);
+
+    let finished = false;
+    let qrCtrl = null; // the QR code request being waited on
+    let codeCtrl = null; // the typed code being waited on
+    const onKey = (e) => {
+      if (e.key === 'Escape') finish(reject, cancelled());
+    };
+    const finish = (fn, value) => {
+      if (finished) return;
+      finished = true;
+      if (qrCtrl) qrCtrl.abort();
+      if (codeCtrl) codeCtrl.abort();
+      doc.removeEventListener('keydown', onKey, true);
+      host.remove();
+      fn(value);
+    };
+    const showError = (msg) => {
+      error.textContent = msg || '';
+      error.hidden = !msg;
+    };
+
+    const startQr = async () => {
+      if (qrCtrl) qrCtrl.abort();
+      const mine = (qrCtrl = new AbortController());
+      again.hidden = true;
+      qrSlot.textContent = '';
+      num.textContent = '…';
+      qrStatus.className = 'muted';
+      qrStatus.textContent = 'Getting a code…';
+      let req;
+      try {
+        req = await cloud.startPhoneConnect(hub, { sharedComputer, access, signal: mine.signal });
+      } catch (err) {
+        if (finished || mine.signal.aborted) return;
+        if (err.code === 'phone_connect_unsupported' || err.code === 'phone_connect_off') {
+          // This cloud can't connect with a phone: the pop-up is the way.
+          qrBox.hidden = codeIntro.hidden = form.hidden = true;
+          popupBtn.className = 'primary';
+          showError(err.message);
+          return;
+        }
+        qrStatus.className = 'error';
+        qrStatus.textContent = err.message;
+        again.hidden = false;
+        return;
+      }
+      if (finished || mine.signal.aborted) return req.cancel();
+      qrSlot.append(qrDrawing(doc, req));
+      num.textContent = req.check;
+      qrStatus.textContent = 'Waiting for your phone…';
+      req.done.then(
+        (r) => finish(resolve, r),
+        (err) => {
+          if (finished || err.code === 'cancelled') return;
+          qrStatus.className = 'error';
+          qrStatus.textContent = err.code === 'expired' ? 'This code has expired.' : err.message;
+          again.hidden = false;
+        },
+      );
+    };
+
+    again.addEventListener('click', () => startQr());
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      showError('');
+      if (codeCtrl) codeCtrl.abort();
+      const mine = (codeCtrl = new AbortController());
+      go.disabled = true;
+      codeStatus.textContent = 'Checking the code…';
+      try {
+        const r = await cloud.connectWithCode(hub, input.value, {
+          sharedComputer,
+          access,
+          signal: mine.signal,
+          onStatus: () => {
+            codeStatus.textContent = 'Now tap Allow on your phone.';
+          },
+        });
+        finish(resolve, r);
+      } catch (err) {
+        if (finished || err.code === 'cancelled') return;
+        codeStatus.textContent = '';
+        showError(err.message);
+      } finally {
+        go.disabled = false;
+      }
+    });
+
+    popupBtn.addEventListener('click', () => {
+      showError('');
+      // While the pop-up is open, step aside; come back if it's blocked or closed.
+      backdrop.hidden = true;
+      cloud.connect(hub, { sharedComputer, access, fallback: false }).then(
+        (r) => finish(resolve, r),
+        (err) => {
+          if (finished) return;
+          backdrop.hidden = false;
+          showError(err.code === 'popup_blocked' ? 'Your browser blocked the pop-up too. Allow pop-ups for this site, or use your phone.' : err.message);
+        },
+      );
+    });
+
+    cancelBtn.addEventListener('click', () => finish(reject, cancelled()));
+    doc.addEventListener('keydown', onKey, true);
+    doc.body.append(host);
+    card.focus();
+    startQr();
+  });
 }
