@@ -1,7 +1,7 @@
 // Local dev server for one module: `npm run dev <name>` (or `npm run dev` for a picker).
-// Serves tools/modules/<name>/dev/index.html when it exists, else a bare page that loads
+// Serves runtime/modules/<name>/dev/index.html when it exists, else a bare page that loads
 // the module. Edits to src/ reload the page, so a module can be tried without a book.
-// This never writes to system-files; `npm run build` is still what produces the shipped file.
+// This never writes to runtime/system; `npm run build` is still what produces the shipped file.
 import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { createServer } from "vite"

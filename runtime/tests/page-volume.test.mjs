@@ -1,4 +1,4 @@
-// Tests for system-files/dev/page-volume.js, the shared volume the narration bar and tutor
+// Tests for runtime/system/page-volume.js, the shared volume the narration bar and tutor
 // lessons follow. jsdom is installed in tools/modules; without it these skip.
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
@@ -8,11 +8,11 @@ import { afterEach, beforeEach, describe, it } from "node:test"
 import { fileURLToPath } from "node:url"
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const SOURCE = readFileSync(path.resolve(here, "../../system-files/dev/page-volume.js"), "utf8")
+const SOURCE = readFileSync(path.resolve(here, "../system/page-volume.js"), "utf8")
 
 let JSDOM = null
 try {
-    JSDOM = createRequire(path.resolve(here, "../../modules/package.json"))("jsdom").JSDOM
+    JSDOM = createRequire(path.resolve(here, "../modules/package.json"))("jsdom").JSDOM
 } catch {
     // not installed
 }

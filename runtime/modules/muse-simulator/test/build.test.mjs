@@ -11,12 +11,12 @@ describe("generated bundle", () => {
         const files = await bundle("muse-simulator", false)
         const js = files.find((item) => item.path.endsWith("muse-simulator.js"))
         assert.equal(readFileSync(file, "utf8"), js.text,
-            "system-files/dev/muse-simulator.js is stale. Run `npm run build muse-simulator` in tools/modules.")
+            "runtime/system/muse-simulator.js is stale. Run `npm run build muse-simulator` in runtime/modules.")
         assert.equal(readFileSync(`${file}.map`, "utf8"), js.mapText,
-            "system-files/dev/muse-simulator.js.map is stale. Run `npm run build muse-simulator` in tools/modules.")
+            "runtime/system/muse-simulator.js.map is stale. Run `npm run build muse-simulator` in runtime/modules.")
     })
 
     it("starts with the do-not-edit banner", () => {
-        assert.match(readFileSync(file, "utf8").slice(0, 300), /GENERATED from tools\/modules\/muse-simulator\. Do not edit/)
+        assert.match(readFileSync(file, "utf8").slice(0, 300), /GENERATED from runtime\/modules\/muse-simulator\. Do not edit/)
     })
 })

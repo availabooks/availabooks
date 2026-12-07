@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { loadSystemFiles } from "./harness.mjs";
 
 const SYNCED_STORAGE = readFileSync(
-  path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../system-files/dev/synced-storage.js"),
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../system/synced-storage.js"),
   "utf8",
 );
 

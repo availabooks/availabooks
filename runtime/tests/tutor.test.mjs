@@ -7,7 +7,7 @@ const {
   TutorEngine, makeCoordinator, locateTime, startOf, stepDuration, formatTime, clipUrl, fallbackClipUrl,
   MIN_SCALE, MAX_SCALE, splitActArgs, precedingAudioId, ChapterWalk, orbitPoints, makeActionCtx,
   heightBelowHeader,
-} = require("../../system-files/dev/tutor.js");
+} = require("../system/tutor.js");
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 async function until(test, label = "condition") {

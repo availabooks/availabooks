@@ -2,15 +2,15 @@
 
 Source for system files that need a build. Each directory here is one script the reader
 loads. Vite bundles it, dependencies included, into
-[`../system-files/dev/<name>.js`](../system-files/dev/).
+[`../system/<name>.js`](../system/).
 
 `node_modules` lives once, in this directory. It is not installed inside each module, and
-it is not copied into `system-files`. Books load the single generated file.
+it is not copied into `runtime/system`. Books load the single generated file.
 
 ```sh
-cd tools/modules
+cd runtime/modules
 npm install        # once
-npm run build      # every module → system-files/dev/<name>.js (+ .map)
+npm run build      # every module → runtime/system/<name>.js (+ .map)
 npm test
 ```
 
@@ -26,22 +26,12 @@ Starts a Vite dev server on the module's real `src/` (no build, no book) and ope
 `<name>/dev/`. Edits hot-reload. It serves `<name>/dev/index.html` if the module has one
 (the muse-simulator one has a setup picker and a dark toggle), otherwise a bare page that
 just loads the module. Put the markup a chapter would contain in that file. Nothing is
-written to `system-files`; still run `npm run build` before committing.
+written to `runtime/system`; still run `npm run build` before committing.
 
-Add a module by creating `tools/modules/<name>/src/index.js`. The build picks up any
-direct child with that entry and writes `system-files/dev/<name>.js`. Dependencies go in
+Add a module by creating `runtime/modules/<name>/src/index.js`. The build picks up any
+direct child with that entry and writes `runtime/system/<name>.js`. Dependencies go in
 this directory's `package.json` (pinned).
 
-The generated file is committed. Book builds and the `dev` → `stable` promotion copy
-`system-files/` without running a build. Each module's `test/build.test.mjs` rebuilds in
-memory and fails if the committed file differs.
-
-Pushing `modules/` (or a hand edit under `system-files/dev/`) runs
-[Build modules](../.github/workflows/build-modules.yml). That workflow rebuilds every
-module, runs the tests, and commits `system-files/dev/` back to the same branch, including
-`main`, when the committed files were stale. On `main` it then asks
-[availabooks.org](https://github.com/availabooks/site) to redeploy. The site copies
-`system-files/dev/` and `system-files/stable/` as committed on `main`, so promoting to
-`stable/` publishes once the promotion is committed and pushed. To redeploy without a
-change, run [Deploy system files](../.github/workflows/deploy.yml) by hand. Both need the
-`SITE_DISPATCH_TOKEN` secret on `availabooks/book-tools`.
+The generated file is committed. Book builds copy `runtime/system/` without running a
+build. Each module's `test/build.test.mjs` rebuilds in memory and fails if the committed
+file differs, so CI catches a source change pushed without `npm run build`.

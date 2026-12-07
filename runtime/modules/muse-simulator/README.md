@@ -5,11 +5,11 @@ A tutor lesson sets the script Muse follows, then performs the moves. Two
 lessons can hand the same phone two different scripts.
 
 **This project is the source.** It builds to
-[`system-files/dev/muse-simulator.js`](../../system-files/dev/muse-simulator.js),
+[`runtime/system/muse-simulator.js`](../../system/muse-simulator.js),
 which is generated and committed. Edit here, never there.
 
 ```sh
-cd tools/modules
+cd runtime/modules
 npm install
 npm run build muse-simulator
 npm test
@@ -20,7 +20,7 @@ is how the tutor points, taps, and rewinds it. `src/tutor.js` registers that wit
 `availaTutor`. `src/setups.js` maps chapter names like `daily-watch` to catalog
 ids like `ch2-daily-watch`. `src/mount.js` finds `div.simulator` on the page.
 
-Authoring: see "Muse simulator" in `system-files/authoring-chapters.md`.
+Authoring: see "Muse simulator" in `runtime/authoring-chapters.md`.
 
 ## Tutor actions
 

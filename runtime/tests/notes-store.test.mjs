@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { loadSystemFiles } from "./harness.mjs";
 
 const NOTES_STORE = readFileSync(
-  path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../system-files/dev/notes-store.js"),
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../system/notes-store.js"),
   "utf8",
 );
 const plain = (value) => JSON.parse(JSON.stringify(value));

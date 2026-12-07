@@ -4,19 +4,19 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-// tools/author/shared/components.json tells AI authors (the authoring
+// runtime/components.json tells AI authors (the authoring
 // connector, `availabooks components`) which components a chapter can use.
 // These checks keep it in step with the files it describes, so a new file in
-// dev/ can't ship without someone deciding whether authors should see it.
+// system/ can't ship without someone deciding whether authors should see it.
 
-const systemFiles = fileURLToPath(new URL("../../system-files/", import.meta.url));
-const { components } = JSON.parse(fs.readFileSync(new URL("../../author/shared/components.json", import.meta.url), "utf8"));
-const guide = fs.readFileSync(path.join(systemFiles, "authoring-chapters.md"), "utf8");
+const runtime = fileURLToPath(new URL("../", import.meta.url));
+const { components } = JSON.parse(fs.readFileSync(path.join(runtime, "components.json"), "utf8"));
+const guide = fs.readFileSync(path.join(runtime, "authoring-chapters.md"), "utf8");
 const STATUSES = ["public", "automatic", "internal", "deprecated"];
 
 describe("components.json", () => {
-  it("lists every file in dev/ exactly once (source maps aside)", () => {
-    const files = fs.readdirSync(path.join(systemFiles, "dev")).filter((name) => !name.endsWith(".map")).map((name) => `dev/${name}`).sort();
+  it("lists every file in system/ exactly once (source maps aside)", () => {
+    const files = fs.readdirSync(path.join(runtime, "system")).filter((name) => !name.endsWith(".map")).sort();
     const listed = components.map((component) => component.file).sort();
     assert.deepEqual(listed, files);
   });
@@ -34,7 +34,7 @@ describe("components.json", () => {
       assert.ok("import" in component, `${component.id}: import (null when the build adds it)`);
       assert.ok(component.usage && component.example, `${component.id}: usage and example`);
       if (component.import) {
-        assert.ok(fs.existsSync(path.join(systemFiles, "dev", `${component.import}.js`)), `${component.id}: dev/${component.import}.js`);
+        assert.ok(fs.existsSync(path.join(runtime, "system", `${component.import}.js`)), `${component.id}: system/${component.import}.js`);
       }
     }
   });

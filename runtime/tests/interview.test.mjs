@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { describe, it } from "node:test";
 
 const require = createRequire(import.meta.url);
-const interview = require("../../system-files/dev/interview.js");
+const interview = require("../system/interview.js");
 
 const CONFIG = {
   interviewee: "Dale Pruitt, owner of a landscaping company",

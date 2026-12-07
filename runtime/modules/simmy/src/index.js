@@ -1,5 +1,5 @@
 // Simmy host: mounts the Excel simulator (<simmy-app> from the Availabooks CDN) into
-// chapter blocks. Source of tools/system-files/dev/simmy.js.
+// chapter blocks. Source of runtime/system/simmy.js.
 //
 // A chapter imports it with `_$_import: simmy` and places
 //

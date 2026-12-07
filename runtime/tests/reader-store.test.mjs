@@ -8,7 +8,7 @@ import { beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadSystemFiles } from "./harness.mjs";
 
-const STORE_FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../system-files/dev/reader-store.js");
+const STORE_FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../system/reader-store.js");
 
 const plain = (value) => JSON.parse(JSON.stringify(value));
 

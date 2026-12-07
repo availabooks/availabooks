@@ -1,4 +1,4 @@
-// Runs system-files/dev/audio-player.js (the chapter narration bar) in a page with a controllable
+// Runs runtime/system/audio-player.js (the chapter narration bar) in a page with a controllable
 // fake <audio>, so its play / pause / advance / fallback logic can be tested. The fake behaves like
 // iOS Safari: a clip does not load until play() is called, and play() must be asked for from the
 // reader's click. jsdom is installed in tools/modules; without it these skip.
@@ -10,13 +10,13 @@ import { afterEach, describe, it } from "node:test"
 import { fileURLToPath } from "node:url"
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const DEV = path.resolve(here, "../../system-files/dev")
+const DEV = path.resolve(here, "../system")
 const AUDIO_PLAYER = readFileSync(path.join(DEV, "audio-player.js"), "utf8")
 const PAGE_VOLUME = readFileSync(path.join(DEV, "page-volume.js"), "utf8")
 
 let JSDOM = null
 try {
-  JSDOM = createRequire(path.resolve(here, "../../modules/package.json"))("jsdom").JSDOM
+  JSDOM = createRequire(path.resolve(here, "../modules/package.json"))("jsdom").JSDOM
 } catch {
   // not installed
 }

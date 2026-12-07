@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 
 import { loadSystemFiles } from "./harness.mjs";
 
-const SAVE_STATUS = readFileSync(new URL("../../system-files/dev/save-status.js", import.meta.url), "utf8");
+const SAVE_STATUS = readFileSync(new URL("../system/save-status.js", import.meta.url), "utf8");
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Just enough element for save-status.js: children, listeners, a <dialog>. */

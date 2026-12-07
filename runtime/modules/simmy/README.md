@@ -5,7 +5,7 @@ Chapter host for the Availabooks Excel simulator. Loads
 `div.simmy` block. After Submit, missed tasks get a copyable AI prompt under the
 simulator.
 
-Built into [`system-files/dev/simmy.js`](../../system-files/dev/simmy.js):
+Built into [`runtime/system/simmy.js`](../../system/simmy.js):
 
 ```sh
 npm run build simmy

@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { describe, it } from "node:test";
 
 const require = createRequire(import.meta.url);
-const recap = require("../../system-files/dev/recap.js");
+const recap = require("../system/recap.js");
 
 const CONFIG = {
   bookTitle: "Introduction to JavaScript",

@@ -1,5 +1,5 @@
 // Muse simulator: a practice phone for Hire Your First Agent, driven by the
-// chapter tutor. Source of the system file tools/system-files/dev/muse-simulator.js.
+// chapter tutor. Source of the system file runtime/system/muse-simulator.js.
 //
 // A chapter imports it with `_$_import: muse-simulator` and places
 //

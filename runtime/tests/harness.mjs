@@ -1,4 +1,4 @@
-// Loads system-files/dev classic scripts into a Node vm context with a tiny
+// Loads runtime/system classic scripts into a Node vm context with a tiny
 // fake DOM, so their browser-facing logic can be tested without a browser
 // or any npm dependency. Only the DOM surface those scripts touch is faked.
 
@@ -10,9 +10,7 @@ import vm from "node:vm";
 const DEV_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
-  "..",
-  "system-files",
-  "dev",
+  "system",
 );
 
 /** Minimal element: children, text, classes, attributes, hidden/disabled. */
