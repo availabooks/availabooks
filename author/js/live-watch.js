@@ -1,30 +1,33 @@
-// After a book is published to availabooks.org: when the site will next look for it, and noticing
-// when it's live. availabooks.org's deploy workflow (.github/workflows/deploy-site.yml) checks every
-// 10 minutes at minute 3, 13, 23, ... and publishes /deploy.json, which records each book's site
-// commit. GitHub can start those checks a few minutes late, so the time is "around".
+// After a listed book is published (its published branch moved to a staged build): asking
+// availabooks.org to deploy it now, and noticing when it's live. publish.availabooks.org (the
+// repository's publisher/ Worker) starts the deploy when the book's published commit isn't live yet;
+// availabooks.org publishes /deploy.json, which records each book's published commit. If the request
+// fails, availabooks.org's 30-minute scheduled check still picks the book up.
 
 export const DEPLOY_JSON = "https://availabooks.org/deploy.json";
-/** The schedule's minutes: cron "3-59/10 * * * *" in deploy-site.yml. Change both together. */
-const CHECK_EVERY = 10;
-const CHECK_OFFSET = 3;
+export const PUBLISHER = "https://publish.availabooks.org/";
 
-/** The next scheduled check after `now` (cron minutes are the same in every time zone). */
-export function nextCheckAt(now = new Date()) {
-  const next = new Date(now);
-  next.setSeconds(0, 0);
-  do next.setMinutes(next.getMinutes() + 1);
-  while (next.getMinutes() % CHECK_EVERY !== CHECK_OFFSET);
-  return next;
+/**
+ * Asks availabooks.org to deploy a just-published book.
+ * @returns {Promise<"deploying" | "live" | "not-listed" | "not-published" | "unreachable">}
+ */
+export async function requestDeploy(repository, fetchImpl = fetch) {
+  try {
+    const response = await fetchImpl(PUBLISHER, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ repository }),
+    });
+    const body = await response.json().catch(() => ({}));
+    return body.status || "unreachable";
+  } catch {
+    return "unreachable";
+  }
 }
 
-/** "12:13 PM", in the author's own clock. */
-export function clockTime(date) {
-  return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
-
-/** Whether availabooks.org's deploy.json shows this book at this site commit. */
+/** Whether availabooks.org's deploy.json shows this book at this published commit. */
 export function isLive(deploy, slug, siteCommit) {
-  return deploy?.books?.[slug]?.site === siteCommit;
+  return deploy?.books?.[slug]?.published === siteCommit;
 }
 
 /**

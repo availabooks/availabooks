@@ -8,7 +8,6 @@
 export const SKILL_DIR = ".claude/skills/availabooks";
 export const WORKFLOW_DIR = ".github/workflows";
 export const PAGES_WORKFLOW = "pages.yml";
-export const AVAILABOOKS_WORKFLOW = "availabooks.yml";
 
 const BLOCK = /<!-- availabooks:start[^]*?<!-- availabooks:end -->/;
 const MARKER = /^# availabooks-workflow: (\S+) (\d+)\s*$/m;

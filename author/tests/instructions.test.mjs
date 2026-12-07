@@ -29,7 +29,7 @@ test("the bundle has the skill, its references, the block, the starter book and 
   assert.ok(bundle.skill["SKILL.md"].startsWith("---\nname: availabooks\n"));
   assert.ok(bundle.skill["references/components.md"]);
   assert.ok(bundle.skill["references/images-and-figures.md"]);
-  for (const name of ["pages.yml", "availabooks.yml"]) assert.ok(workflowMarker(bundle.workflows[name]), name);
+  for (const name of ["pages.yml"]) assert.ok(workflowMarker(bundle.workflows[name]), name);
   assert.match(bundle.agentsBlock, /^<!-- availabooks:start/);
   assert.deepEqual(Object.keys(bundle.newBook).sort(), ["AGENTS.md", "CLAUDE.md", "chapters/01-coming-soon.md", "config.json"]);
 });

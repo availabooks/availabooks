@@ -1,17 +1,16 @@
 // Availabooks Author Tools: the page. Signs in to GitHub, lists the author's
-// books, and for one book previews any branch, publishes, keeps its AI
+// books, and for one book previews any branch, stages and publishes, keeps its AI
 // instructions current, and manages its narration (js/audio/panel.js).
 
-import { createGitHub, MANUSCRIPT_BRANCH, SITE_BRANCH, AUDIO_BRANCH } from "./github.js";
+import { createGitHub, MANUSCRIPT_BRANCH, PUBLISHED_BRANCH, SITE_BRANCH, AUDIO_BRANCH } from "./github.js";
 import { createVault, vaultMessage } from "./vault.js";
 import { createAudioPanel } from "./audio/panel.js";
 import { loadBookSource } from "./book-source.js";
 import { fetchCatalog, fetchTemplate, loadAudio, pagesUrl, publishTarget, runBuild, startServiceWorker, storePreview } from "./preview/host.js";
-import { lastPublished, mergeIntoManuscript, publish, PublishError, withNarrationOn } from "./publish.js";
+import { buildInfo, mergeIntoManuscript, publishStaged, PublishError, stage, withNarrationOn } from "./publish.js";
 import { stepList } from "./steps.js";
-import { clockTime, nextCheckAt, watchLive } from "./live-watch.js";
+import { requestDeploy, watchLive } from "./live-watch.js";
 import {
-  AVAILABOOKS_WORKFLOW,
   PAGES_WORKFLOW,
   installedVersion,
   instructionsChanges,
@@ -27,7 +26,7 @@ const LAST_BRANCH_KEY = "author-tools.lastBranch"; // JSON: repo -> branch
 const OFFER_DISMISSED_KEY = "author-tools.cloudOfferDismissed";
 const REPO_NAME = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 // Branches that hold builds or narration, never a draft of the book.
-const NOT_DRAFTS = new Set([SITE_BRANCH, AUDIO_BRANCH, "gh-pages"]);
+const NOT_DRAFTS = new Set([SITE_BRANCH, PUBLISHED_BRANCH, AUDIO_BRANCH, "gh-pages"]);
 
 const $ = (id) => document.getElementById(id);
 
@@ -369,12 +368,13 @@ async function openRepo(repo, { tab, branch } = {}) {
     $("preview-card").hidden = true;
     $("check-box").hidden = true;
     $("preview-status").textContent = "Build the branch to see it as readers will.";
+    $("stage-status").textContent = "";
     $("publish-status").textContent = "";
-    for (const id of ["preview-steps", "publish-steps"]) {
+    for (const id of ["preview-steps", "stage-steps", "publish-steps"]) {
       $(id).innerHTML = "";
       $(id).hidden = true;
     }
-    $("publish-problems").hidden = true;
+    $("stage-problems").hidden = true;
     $("instr-result").textContent = "";
   }
   if (tab) showTab(tab);
@@ -433,9 +433,12 @@ async function renderTarget() {
   if (state.repo !== repo) return;
   state.target = where;
   $("repo-target").textContent = where.target === "availabooks" ? "availabooks.org" : where.known ? "GitHub Pages" : "GitHub Pages?";
-  $("repo-target").title = where.known ? "Where Publish puts this book" : "availabooks.org's catalog couldn't be read; Publish checks again";
+  $("repo-target").title = where.known ? "Where readers find this book" : "availabooks.org's catalog couldn't be read; Stage checks again";
   $("repo-target").className = `pill ${where.target === "availabooks" ? "pill-on" : ""}`;
   $("repo-site-link").href = where.url;
+  // A listed book's GitHub Pages copy is its staged copy; any other book's is the book.
+  $("repo-staged").hidden = where.target !== "availabooks";
+  $("repo-staged-link").href = pagesUrl(repo);
   renderPublishExplain();
 }
 
@@ -450,18 +453,18 @@ async function checkSetup() {
   ]);
   if (state.repo !== repo) return;
   if (!manuscript.commitSha) {
-    notes.push({ text: `This repository has no ${MANUSCRIPT_BRANCH} branch. Merging and publishing both use ${MANUSCRIPT_BRANCH}, so make one first (ask your AI assistant, or create it on GitHub from your main branch).` });
+    notes.push({ text: `This repository has no ${MANUSCRIPT_BRANCH} branch. Merging and staging both use ${MANUSCRIPT_BRANCH}, so make one first (ask your AI assistant, or create it on GitHub from your main branch).` });
   } else {
     const readText = (path) => state.gh.blobText(repo, manuscript.files[path].sha);
     const version = await installedVersion(manuscript.files, readText);
     if (!version) notes.push({ text: "This book doesn't have the instructions AI assistants follow yet.", tab: "instructions", action: "Add them" });
     else if (version !== bundle.version) notes.push({ text: `The book's AI instructions are out of date (version ${version}; current is ${bundle.version}).`, tab: "instructions", action: "Update them" });
   }
-  if (state.target?.target === "pages") {
-    if (pages === null) notes.push({ text: "GitHub Pages is off for this repository. Publishing turns it on." });
+  if (state.target) {
+    if (pages === null) notes.push({ text: "GitHub Pages is off for this repository. Staging turns it on." });
     else if (pages && pages.build_type !== "workflow") {
       notes.push({
-        text: "GitHub Pages deploys from a branch here, so the published book would have no search. Switch it to GitHub Actions.",
+        text: "GitHub Pages deploys from a branch here, so the book there would have no search. Switch it to GitHub Actions.",
         fix: async () => {
           await state.gh.enablePages(repo);
           log(`Set ${repo}'s Pages to deploy with GitHub Actions.`, "ok");
@@ -529,6 +532,7 @@ for (const button of document.querySelectorAll(".tabs [data-tab]")) {
 function busy(on) {
   state.busy = on;
   $("preview-build").disabled = on;
+  $("stage-go").disabled = on;
   $("publish-go").disabled = on;
   $("merge-go").disabled = on;
   $("instr-update").disabled = on;
@@ -613,16 +617,26 @@ function renderCheck(box, summary, list, report, source) {
 // ---------------------------------------------------------------------------
 
 function renderPublishExplain() {
-  const where = state.target?.target === "availabooks"
-    ? "availabooks.org (with search) at its next check, every 10 minutes"
-    : "the book's GitHub Pages site (with search) a few minutes later";
+  const listed = state.target?.target === "availabooks";
+  $("stage-explain").textContent =
+    `Builds ${MANUSCRIPT_BRANCH} as it is now, saves the build to the ${SITE_BRANCH} branch, and puts it on the book's ` +
+    `GitHub Pages (with search) a minute or two later, at ${pagesUrl(state.repo)}. ` +
+    (listed
+      ? "That's a staged copy to review and share; readers on availabooks.org don't see it until you publish it below. "
+      : "That's where readers find this book. ") +
+    `To stage an assistant's work, merge its branch into ${MANUSCRIPT_BRANCH} first.`;
+  $("publish-card").hidden = !listed;
   $("publish-explain").textContent =
-    `Builds ${MANUSCRIPT_BRANCH} as it is now, saves the build to the ${SITE_BRANCH} branch, and starts the workflow that ` +
-    `puts it on ${where}. To publish an assistant's work, merge its branch into ` +
-    `${MANUSCRIPT_BRANCH} first.`;
+    `Puts the staged copy on availabooks.org (${state.target?.url || ""}), exactly as it is: nothing is built again. ` +
+    "It's usually live 2 to 3 minutes later.";
 }
 
-/** The Publish tab: what the chosen branch would merge, and what's unpublished. */
+/** When a build was made from which manuscript commit, for the Stage and Publish cards. */
+function describeBuild(info) {
+  return `${MANUSCRIPT_BRANCH} ${info.commit ? info.commit.slice(0, 7) : "?"}, built ${info.builtAt ? new Date(info.builtAt).toLocaleString() : "at an unknown time"}`;
+}
+
+/** The Publish tab: what the chosen branch would merge, what's staged, and what's published. */
 async function renderPublishTab() {
   const { repo, branch } = state;
   renderPublishExplain();
@@ -634,11 +648,14 @@ async function renderPublishTab() {
     $("merge-files").innerHTML = "";
     $("merge-go").disabled = true;
   }
+  $("stage-state").textContent = "";
   $("publish-state").textContent = "";
   $("narration-off").hidden = true;
-  const [comparison, published, head, offClips] = await Promise.all([
+  const listed = state.target?.target === "availabooks";
+  const [comparison, staged, published, head, offClips] = await Promise.all([
     showMerge ? state.gh.compare(repo, MANUSCRIPT_BRANCH, branch).catch((err) => ({ error: err.message })) : null,
-    lastPublished(state.gh, repo).catch(() => null),
+    buildInfo(state.gh, repo, SITE_BRANCH).catch(() => null),
+    listed ? buildInfo(state.gh, repo, PUBLISHED_BRANCH).catch(() => null) : null,
     state.gh.headSha(repo, MANUSCRIPT_BRANCH).catch(() => null),
     clipsWithNarrationOff(repo).catch(() => 0),
   ]);
@@ -647,7 +664,7 @@ async function renderPublishTab() {
   if (offClips) {
     $("narration-off-text").textContent =
       `The audio branch has ${offClips} narration clip(s), but narration is off for this book ("audioEnabled" in ` +
-      `${MANUSCRIPT_BRANCH}'s config.json), so the published book has no player. Turn it on, then publish.`;
+      `${MANUSCRIPT_BRANCH}'s config.json), so the book has no player. Turn it on, then stage it.`;
     $("narration-on-status").textContent = "";
     $("narration-off").hidden = false;
   }
@@ -669,15 +686,23 @@ async function renderPublishTab() {
   }
 
   if (!head) {
-    $("publish-state").textContent = `This repository has no ${MANUSCRIPT_BRANCH} branch yet.`;
-  } else if (!published?.commit) {
-    $("publish-state").textContent = "Not published yet.";
-  } else if (published.commit === head) {
-    $("publish-state").textContent = `The published book is up to date with ${MANUSCRIPT_BRANCH} (${head.slice(0, 7)}, built ${new Date(published.builtAt).toLocaleString()}).`;
+    $("stage-state").textContent = `This repository has no ${MANUSCRIPT_BRANCH} branch yet.`;
+  } else if (!staged) {
+    $("stage-state").textContent = "Nothing staged yet.";
+  } else if (staged.commit === head) {
+    $("stage-state").textContent = `The staged copy is up to date with ${MANUSCRIPT_BRANCH} (${describeBuild(staged)}).`;
   } else {
-    $("publish-state").textContent =
-      `${MANUSCRIPT_BRANCH} has changed since the book was last published (published ${published.commit.slice(0, 7)} ` +
-      `on ${new Date(published.builtAt).toLocaleString()}; ${MANUSCRIPT_BRANCH} is now ${head.slice(0, 7)}).`;
+    $("stage-state").textContent =
+      `${MANUSCRIPT_BRANCH} has changed since it was last staged (staged: ${describeBuild(staged)}; ${MANUSCRIPT_BRANCH} is now ${head.slice(0, 7)}).`;
+  }
+
+  if (listed) {
+    const upToDate = Boolean(staged && published && staged.sha === published.sha);
+    if (!staged) $("publish-state").textContent = "Stage the book first; Publish puts the staged copy on availabooks.org.";
+    else if (!published) $("publish-state").textContent = "Not published on availabooks.org yet.";
+    else if (upToDate) $("publish-state").textContent = `availabooks.org has the staged copy (${describeBuild(published)}).`;
+    else $("publish-state").textContent = `availabooks.org has an earlier build (${describeBuild(published)}). The staged copy is newer: ${describeBuild(staged)}.`;
+    $("publish-go").disabled = state.busy || !staged || upToDate;
   }
 }
 
@@ -739,60 +764,39 @@ $("merge-go").addEventListener("click", async () => {
   }
 });
 
-/** Stops watching for the last publish to go live on availabooks.org, if it still is. */
-let stopLiveWatch = () => {};
-
-$("publish-go").addEventListener("click", async () => {
+$("stage-go").addEventListener("click", async () => {
   if (state.busy) return;
   const { repo } = state;
-  const steps = stepList($("publish-steps"));
-  const { progress } = steps;
-  stopLiveWatch();
-  $("publish-status").textContent = "";
+  const steps = stepList($("stage-steps"));
+  $("stage-status").textContent = "";
   busy(true);
-  $("publish-problems").hidden = true;
+  $("stage-problems").hidden = true;
   try {
-    const result = await publish({
+    const result = await stage({
       gh: state.gh,
       repo,
       bundle: await loadBundle(),
-      ignoreProblems: $("publish-anyway").checked,
-      progress,
+      ignoreProblems: $("stage-anyway").checked,
+      progress: steps.progress,
     });
     steps.done();
-    const saved = `Saved the build of ${MANUSCRIPT_BRANCH} ${result.commit.slice(0, 7)} (${result.uploaded} changed file(s)). `;
-    if (result.target === "availabooks") {
-      $("publish-status").textContent =
-        saved +
-        `availabooks.org checks for new builds every 10 minutes; the next check is around ${clockTime(nextCheckAt())}, ` +
-        `and the book is usually live a few minutes after it. This page will say when it's live at ${result.url} (keep it open, or just check later).`;
-      stopLiveWatch = watchLive({
-        slug: result.slug,
-        siteCommit: result.siteCommit,
-        onLive: () => {
-          // The author may have opened another book meanwhile; the log still says so.
-          if (state.repo === repo) $("publish-status").textContent = `${saved}Live on availabooks.org now: ${result.url}`;
-          log(`${repo} is live at ${result.url}.`, "ok");
-        },
-        onGiveUp: () =>
-          log(
-            `${repo} isn't live on availabooks.org after 45 minutes. GitHub sometimes delays its scheduled checks; if it still isn't there later, ask AvailaBooks to look at the Deploy availabooks.org workflow.`,
-            "err",
-          ),
-      });
-    } else {
-      $("publish-status").textContent = `${saved}The workflow is putting it online at ${result.url}; it usually takes a few minutes.`;
-    }
-    log(`Published ${repo} from ${MANUSCRIPT_BRANCH} ${result.commit.slice(0, 7)}.`, "ok");
+    const saved = `Staged ${MANUSCRIPT_BRANCH} ${result.commit.slice(0, 7)} (${result.uploaded} changed file(s)). `;
+    $("stage-status").textContent =
+      saved +
+      (result.stagedUrl
+        ? `GitHub is putting it on ${result.stagedUrl}; it usually takes a minute or two (the runs below show when it's done). `
+        : "") +
+      (result.listed ? "Publish it below when it looks right." : "");
+    log(`Staged ${repo} from ${MANUSCRIPT_BRANCH} ${result.commit.slice(0, 7)}${result.stagedUrl ? ` at ${result.stagedUrl}` : ""}.`, "ok");
     for (const warning of result.warnings) log(`Warning: ${warning}`);
     setTimeout(() => renderRuns(), 4000);
   } catch (err) {
     steps.fail(err.message);
-    log(`Publishing failed: ${err.message}`, "err");
+    log(`Staging failed: ${err.message}`, "err");
     if (err instanceof PublishError && err.report) {
-      const box = $("publish-problems");
+      const box = $("stage-problems");
       box.hidden = false;
-      const list = $("publish-problem-list");
+      const list = $("stage-problem-list");
       list.innerHTML = "";
       for (const problem of err.report.problems.filter((p) => p.severity === "error")) {
         const li = document.createElement("li");
@@ -807,9 +811,57 @@ $("publish-go").addEventListener("click", async () => {
   }
 });
 
+/** Stops watching for the last publish to go live on availabooks.org, if it still is. */
+let stopLiveWatch = () => {};
+
+$("publish-go").addEventListener("click", async () => {
+  if (state.busy) return;
+  const { repo } = state;
+  const steps = stepList($("publish-steps"));
+  const { progress } = steps;
+  stopLiveWatch();
+  $("publish-status").textContent = "";
+  busy(true);
+  try {
+    const result = await publishStaged({ gh: state.gh, repo, progress });
+    progress("Asking availabooks.org to deploy it…");
+    const deploy = await requestDeploy(repo);
+    steps.done();
+    const what = `Published the staged copy (${describeBuild(result)}). `;
+    $("publish-status").textContent =
+      what +
+      (deploy === "deploying" || deploy === "live"
+        ? "availabooks.org is deploying it now; it's usually live in 2 to 3 minutes. "
+        : "availabooks.org will pick it up at its next check, within 30 minutes. ") +
+      `This page will say when it's live at ${result.url} (keep it open, or just check later).`;
+    if (deploy !== "deploying" && deploy !== "live") log(`availabooks.org's publisher answered "${deploy}"; the scheduled check will deploy the book instead.`);
+    log(`Published ${repo} (${describeBuild(result)}).`, "ok");
+    stopLiveWatch = watchLive({
+      slug: result.slug,
+      siteCommit: result.siteCommit,
+      onLive: () => {
+        // The author may have opened another book meanwhile; the log still says so.
+        if (state.repo === repo) $("publish-status").textContent = `${what}Live on availabooks.org now: ${result.url}`;
+        log(`${repo} is live at ${result.url}.`, "ok");
+      },
+      onGiveUp: () =>
+        log(
+          `${repo} isn't live on availabooks.org after 45 minutes. If it still isn't there later, ask AvailaBooks to look at the Deploy availabooks.org workflow.`,
+          "err",
+        ),
+    });
+  } catch (err) {
+    steps.fail(err.message);
+    log(`Publishing failed: ${err.message}`, "err");
+  } finally {
+    busy(false);
+    if (state.repo === repo) renderPublishTab().catch(() => {});
+  }
+});
+
 async function renderRuns() {
   const repo = state.repo;
-  const workflow = state.target?.target === "availabooks" ? AVAILABOOKS_WORKFLOW : PAGES_WORKFLOW;
+  const workflow = PAGES_WORKFLOW;
   const list = $("runs-list");
   let runs = [];
   try {
@@ -822,7 +874,7 @@ async function renderRuns() {
   if (!runs.length) {
     const li = document.createElement("li");
     li.className = "muted";
-    li.textContent = "No runs yet. Publishing starts one.";
+    li.textContent = "No runs yet. Staging starts one.";
     list.appendChild(li);
   }
   for (const run of runs) {
@@ -879,7 +931,7 @@ async function renderInstructions() {
   }
   const readText = (path) => state.gh.blobText(repo, files[path].sha);
   const [version, changes] = await Promise.all([installedVersion(files, readText), instructionsChanges(bundle, files, readText)]);
-  const workflow = state.target?.target === "availabooks" ? AVAILABOOKS_WORKFLOW : PAGES_WORKFLOW;
+  const workflow = PAGES_WORKFLOW;
   const workflowNow = await workflowState(bundle, workflow, files, readText);
   if (state.repo !== repo) return;
   $("instr-status").textContent = !changes
@@ -888,7 +940,7 @@ async function renderInstructions() {
       ? `Version ${version} is installed; this page has version ${bundle.version}.`
       : "Not installed yet.";
   if (workflowNow === "custom") {
-    $("instr-status").textContent += ` Note: .github/workflows/${workflow} wasn't made by Author Tools, so publishing won't replace it.`;
+    $("instr-status").textContent += ` Note: .github/workflows/${workflow} wasn't made by Author Tools, so staging won't replace it.`;
   }
   if (changes) {
     for (const path of Object.keys(changes.putText)) addFileLine(path, files[path] ? "changes" : "new");
@@ -1030,8 +1082,8 @@ $("new-book-form").addEventListener("submit", async (event) => {
       await state.gh.enablePages(repo);
       steps.done();
     } catch (err) {
-      steps.warn(`Not yet (${err.message}). Publishing tries again.`);
-      log(`Couldn't turn on GitHub Pages yet (${err.message}). Publishing tries again.`, "err");
+      steps.warn(`Not yet (${err.message}). Staging tries again.`);
+      log(`Couldn't turn on GitHub Pages yet (${err.message}). Staging tries again.`, "err");
     }
 
     form.hidden = true;

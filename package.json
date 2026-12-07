@@ -6,7 +6,8 @@
     "runtime/modules",
     "build",
     "author",
-    "site"
+    "site",
+    "publisher"
   ],
   "scripts": {
     "test": "npm test --workspaces",

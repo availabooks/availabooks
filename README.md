@@ -10,6 +10,7 @@ app at **https://author.availabooks.org** and the deployer for **https://availab
 | `build/` | The book build library (package `availabooks-build`): book files in, site files out, in browsers and Node |
 | `author/` | The author app, author.availabooks.org. See `author/README.md` |
 | `site/` | Deploys availabooks.org. See `site/README.md` |
+| `publisher/` | publish.availabooks.org, a small Cloudflare Worker Author Tools calls after an author publishes a listed book; it starts the availabooks.org deploy. See `site/README.md` |
 | `instructions/` | What AI assistants follow when writing a book: the skill, the managed block of each book's `AGENTS.md`, a new book's starter files, and the workflows installed in book repos |
 | `extension/` | The VoiceWave Narration Chrome extension |
 | `docs/` | Design docs: `author.md`, `site.md`, `reader-state.md` |
@@ -37,20 +38,15 @@ npm run serve          # the author app at http://localhost:8080/
 | --- | --- | --- |
 | `test.yml` | pushes to other branches, pull requests | every workspace's tests |
 | `deploy-author.yml` | pushes to `main` touching `author/`, `build/`, `instructions/` or the page template | tests, then publishes author.availabooks.org to this repo's GitHub Pages |
-| `deploy-site.yml` | every 10 minutes, deploying only if a listed book's `site` or `audio` branch changed; pushes touching `site/` or `runtime/` | tests, assembles and deploys availabooks.org, then copies narration to R2. Its `keepalive` job commits once after 50 quiet days so GitHub doesn't pause the schedule |
+| `deploy-site.yml` | when publish.availabooks.org starts it (an author published a book) and every 30 minutes as a backup, deploying only if a listed book's `published` or `audio` branch changed; pushes touching `site/` or `runtime/` | tests, assembles and deploys availabooks.org, then copies narration to R2. Its `keepalive` job commits once after 50 quiet days so GitHub doesn't pause the schedule |
 | `sync-docs.yml` | pushes changing `docs/*.md` | copies the design docs to theGove/ed-tech-design (`projects/availabooks/`) |
 
 Secrets: `CLOUDFLARE_API_TOKEN` (deploy-site; see `site/README.md`), `ED_TECH_DESIGN_DEPLOY_KEY` (sync-docs), and
-optionally `BOOKS_TOKEN` if a listed book repo is private.
+optionally `BOOKS_TOKEN` if a listed book repo is private. The publisher Worker has its own `GITHUB_TOKEN` secret,
+set with wrangler (`site/README.md`).
 
-## Moving in
+## Leftovers from the move
 
-Not finished yet:
-
-- author.availabooks.org is still served by availabooks/author-tools until its custom domain moves to this repo's
-  GitHub Pages.
-- availabooks.org is still deployed by availabooks/site. The deploy here starts once Interpretation and Fithian are
-  published from the new Author Tools, so they have a `site` branch.
-- Books still have the old `availabooks.yml` (or `publish.yml`) that sends `book-published` to availabooks/site with a
-  `SITE_DISPATCH_TOKEN` secret. Their next Publish from the new app replaces `availabooks.yml` with one that needs no
-  secret; then remove `publish.yml` and the secret.
+- Books published before staging existed still have `.github/workflows/availabooks.yml`, which did nothing but
+  record a publish. Nothing runs it now; delete it from a book's `manuscript` whenever convenient.
+- availabooks/book-ci is still to be retired.

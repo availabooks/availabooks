@@ -5,17 +5,20 @@
 // branch ref moved), so many files land in one commit. A branch that moves
 // under us is never overwritten: commitToBranch rebuilds its commit on top of
 // the new head and tries again. The exception is replaceBranch, used for the
-// `site` branch, which only ever holds the latest build.
+// `site` branch, which only ever holds the latest staged build, and setBranch, which points
+// `published` at a staged build.
 //
 // Branches a book repository has:
 //   manuscript  the book's source (the default branch); AI assistants and
 //               authors work on other branches and merge in
-//   site        the latest published build (written by Publish)
+//   site        the latest staged build (written by Stage; on the book's GitHub Pages)
+//   published   the staged build availabooks.org serves, for a listed book (moved by Publish)
 //   audio       narration clips: flat <id>.mp3 plus clips.json
 
 const API = "https://api.github.com";
 export const AUDIO_BRANCH = "audio";
 export const SITE_BRANCH = "site";
+export const PUBLISHED_BRANCH = "published";
 export const MANUSCRIPT_BRANCH = "manuscript";
 export const CLIPS_FILE = "clips.json";
 export const CLIP_NAME = /^([0-9a-z]{4,12}(?:-[0-9]+)?)\.mp3$/;
@@ -290,6 +293,15 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
     return { commitSha: made.sha, treeSha: tree.sha };
   }
 
+  /** Points a branch at a commit, making the branch if it doesn't exist; it may move anywhere. */
+  async function setBranch(fullName, branch, sha) {
+    if (await headSha(fullName, branch)) {
+      await call("PATCH", `/repos/${fullName}/git/refs/heads/${encodeURIComponent(branch)}`, { sha, force: true });
+    } else {
+      await call("POST", `/repos/${fullName}/git/refs`, { ref: `refs/heads/${branch}`, sha });
+    }
+  }
+
   /**
    * How `head` relates to `base`.
    * @returns {Promise<{ status: string, aheadBy: number, behindBy: number, files: string[] }>}
@@ -479,6 +491,7 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
     createBlobs,
     commitToBranch,
     replaceBranch,
+    setBranch,
     compare,
     merge,
     deleteBranch,

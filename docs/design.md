@@ -20,8 +20,9 @@ as of Dec 7, 2026.
 | --- | --- | --- |
 | author.availabooks.org | The author app (`author/`) | This repo's GitHub Pages |
 | availabooks.org | Every listed book, the reader's system files (`/dev/`, `/stable/`), the catalog | One assets-only Cloudflare Worker on the availabooks@gmail.com account, Workers Free plan |
+| publish.availabooks.org | Starts the availabooks.org deploy when an author publishes (`publisher/`) | A small Worker script on the same account |
 | audio.availabooks.org | Narration clips | R2 bucket `availabooks-audio`, a copy of each book repo's `audio` branch |
-| `<owner>.github.io/<book>/` | A book published to its own GitHub Pages | The book repo |
+| `<owner>.github.io/<book>/` | A book's staged copy: the book itself if it isn't listed, a copy to review and share if it is | The book repo's GitHub Pages |
 
 Readers' notes and settings live in their own Google Drive (through Teather) or their own useMyCloud hub; AvailaBooks
 keeps none of it.
@@ -32,8 +33,9 @@ keeps none of it.
 | --- | --- |
 | `runtime/` | What every book page loads: the template, styles, `system.js`, the reader store, notes, narration and the practice components. `system/` is served as `/dev/`; `stable/` is a frozen copy of the last stable files from availabooks/book-tools; `modules/` holds the sources Vite bundles into `system/` |
 | `build/` | The book build library: book files in, site files out, with pandoc.wasm. Runs in the author's browser and in Node |
-| `author/` | The author app: preview any branch, merge into `manuscript`, publish, keep the book's AI instructions current, narrate ([author.md](author.md)) |
-| `site/` | Assembles and deploys availabooks.org from the listed books' `site` branches ([site.md](site.md)) |
+| `author/` | The author app: preview any branch, merge into `manuscript`, stage and publish, keep the book's AI instructions current, narrate ([author.md](author.md)) |
+| `site/` | Assembles and deploys availabooks.org from the listed books' `published` branches ([site.md](site.md)) |
+| `publisher/` | publish.availabooks.org: starts that deploy when an author publishes |
 | `instructions/` | What AI assistants follow when writing a book, installed into book repos, and the workflows Publish installs |
 | `extension/` | The VoiceWave Narration Chrome extension |
 
@@ -41,11 +43,13 @@ keeps none of it.
 
 1. The author's assistant pushes work to a branch of the book repo. In the author app the author previews it (the
    same build as publishing, in the browser) and merges it into `manuscript`.
-2. **Publish** builds `manuscript` and replaces the book's `site` branch with the result, with a `build.json` saying
-   what it was built from and for. A book not in the catalog then deploys to its own GitHub Pages.
-3. For a book listed in `site/catalog.json`, availabooks.org's deploy workflow notices the new `site` commit at its
-   next 10-minute check, copies the branch, adds a Pagefind index, deploys, and copies new narration to R2. The author
-   app says when the next check is and when the book is live.
+2. **Stage** builds `manuscript`, replaces the book's `site` branch with the result (with a `build.json` saying what
+   it was built from), and deploys it to the book's GitHub Pages. For a book not in `site/catalog.json`, that's where
+   readers find it. For a listed book it's a staged copy, at an address the author can share for review.
+3. **Publish**, for a listed book, points its `published` branch at the staged commit and asks
+   publish.availabooks.org to deploy. availabooks.org's deploy workflow copies each listed book's `published`
+   branch, adds a Pagefind index, deploys, and copies new narration to R2, usually 2 to 3 minutes later; the author
+   app says when the book is live. A check every 30 minutes is the backup.
 
 ## Design choices
 
@@ -54,11 +58,13 @@ keeps none of it.
   builders. Books stay in their own repos because authors own them.
 - **One build.** The browser build is the preview and what readers get; nothing rebuilds a book later.
 - **Static, free at any size.** availabooks.org is static files with no Worker script, so reading costs no Worker
-  requests on Cloudflare's Free plan. Nothing a reader does needs an AvailaBooks server.
+  requests on Cloudflare's Free plan (the publisher runs only when an author publishes). Nothing a reader does needs an AvailaBooks server.
+- **Stage, then publish.** A listed book's staged copy on its own GitHub Pages is what the author reviews and shares;
+  Publish builds nothing, so availabooks.org gets exactly that copy. A book that only lives on GitHub Pages just stages.
 - **The catalog is the gate, and book repos hold no AvailaBooks secrets.** Listing a book is a pull request to
-  `site/catalog.json`. availabooks.org polls the listed books' public `site` branches instead of being told to deploy:
-  GitHub's `repository_dispatch` needs a token with Contents: write here, which would have let anyone with write access
-  to any listed book push to the runtime and the author app.
+  `site/catalog.json`. GitHub's `repository_dispatch` would need a token with Contents: write here, which would let
+  anyone with write access to any listed book push to the runtime and the author app. Instead Author Tools calls
+  publish.availabooks.org, whose token can only start the deploy, and the deploy only copies listed books.
 - **No grading.** Practice is checked in the browser and kept in the reader's own storage.
 
 ## How it fits the other projects
@@ -76,18 +82,7 @@ keeps none of it.
 
 | Date | What changed |
 | --- | --- |
-| 7 Dec 2026 | Repo created from availabooks/author-tools and availabooks/site (with history) and book-tools' runtime. author.availabooks.org and availabooks.org deploy from here; availabooks.org publishes `site` branches on a 10-minute schedule. Book betas (a `beta` branch built by book-tools for GitHub Pages) dropped: the author app's preview and a quick publish do that job |
-
-## Planned
-
-- **Shareable drafts of a listed book** (wanted Dec 2026, not started). An author of a book destined for
-  availabooks.org needs an address on GitHub to share before it's published there; today Preview works only in their
-  own browser, and the old `beta` branch is gone. Sketch: an Author Tools action that builds a chosen branch with
-  `target: "pages"` (narration from the `audio` branch) into a separate branch, say `draft-site`, and deploys it to
-  the book repo's GitHub Pages with the existing `pages.yml` flow, so `<owner>.github.io/<book>/` shows the draft.
-  The build should mark the pages as a draft (a banner, `noindex`) and link to the published copy. availabooks.org
-  ignores it, since it only copies `site`. To settle: one draft per book or one per branch, and whether the deploy
-  workflow takes the branch as an input or a second workflow file.
+| 7 Dec 2026 | Repo created from availabooks/author-tools and availabooks/site (with history) and book-tools' runtime. author.availabooks.org and availabooks.org deploy from here. Book betas (a `beta` branch built by book-tools for GitHub Pages) dropped. Publishing split into Stage (the book's GitHub Pages, a shareable staged copy) and Publish (availabooks.org, from a `published` branch, deployed at once through publish.availabooks.org); this also covers the planned shareable drafts |
 
 ## Open questions
 

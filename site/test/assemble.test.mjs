@@ -4,10 +4,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { checkBuildInfo, editionFolders, fetchBook } from "../scripts/assemble.mjs";
+import { branchHeads, checkBuildInfo, editionFolders, fetchBook, useSharedNarration } from "../scripts/assemble.mjs";
 
 const book = { slug: "demo", repository: "availabooks/demo" };
-const goodInfo = { slug: "demo", target: "availabooks", catalog: { title: "Demo", chapters: 1 } };
+const goodInfo = { slug: "demo", target: "pages", catalog: { title: "Demo", chapters: 1 } };
 
 function git(cwd, ...args) {
   const result = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { cwd, encoding: "utf8" });
@@ -15,24 +15,31 @@ function git(cwd, ...args) {
   return result.stdout.trim();
 }
 
-/** A local repository standing in for a book repo, with a manuscript branch and optionally a site branch. */
-function bookRepo({ site = true, info = goodInfo } = {}) {
+/**
+ * A local repository standing in for a book repo, with a manuscript branch and optionally a
+ * published branch holding a staged build (its own audio/ folder and clip-base meta included).
+ */
+function bookRepo({ published = true, info = goodInfo } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "site-book-"));
   git(dir, "init", "--quiet", "--initial-branch", "manuscript");
   fs.writeFileSync(path.join(dir, "config.json"), "{}");
   git(dir, "add", "-A");
   git(dir, "commit", "--quiet", "-m", "manuscript");
-  if (site) {
-    git(dir, "checkout", "--quiet", "--orphan", "site");
+  if (published) {
+    git(dir, "checkout", "--quiet", "--orphan", "published");
     git(dir, "rm", "--quiet", "-r", "--cached", ".");
     fs.rmSync(path.join(dir, "config.json"));
     fs.writeFileSync(path.join(dir, "build.json"), JSON.stringify(info));
     fs.writeFileSync(path.join(dir, "book.json"), "{}");
-    const page = (title, text) => `<!DOCTYPE html><html lang="en"><head><title>${title}</title></head><body data-pagefind-body><h1>${title}</h1><p>${text}</p></body></html>`;
+    const page = (title, text) =>
+      `<!DOCTYPE html><html lang="en"><head><title>${title}</title><meta name="availabooks-clip-base" content="audio/">\n</head>` +
+      `<body data-pagefind-body><h1>${title}</h1><p>${text}</p></body></html>`;
     fs.writeFileSync(path.join(dir, "index.html"), page("Contents", "The table of contents."));
     fs.writeFileSync(path.join(dir, "1.html"), page("Chapter one", "Interpretation of living history."));
+    fs.mkdirSync(path.join(dir, "audio"));
+    fs.writeFileSync(path.join(dir, "audio", "abcd.mp3"), "clip");
     git(dir, "add", "-A");
-    git(dir, "commit", "--quiet", "-m", "site");
+    git(dir, "commit", "--quiet", "-m", "staged build");
   }
   return dir;
 }
@@ -42,7 +49,7 @@ function folders() {
   return { workDir: path.join(root, "work"), cacheDir: path.join(root, "cache") };
 }
 
-test("fetchBook copies the site branch, adds a search index and returns the catalog details", () => {
+test("fetchBook copies the published branch, adds a search index and returns the catalog details", () => {
   const repo = bookRepo();
   const { dir, details } = fetchBook(book, { ...folders(), url: repo });
   assert.deepEqual(details, goodInfo.catalog);
@@ -50,9 +57,11 @@ test("fetchBook copies the site branch, adds a search index and returns the cata
   assert.ok(fs.existsSync(path.join(site, "1.html")));
   assert.ok(fs.existsSync(path.join(site, "pagefind", "pagefind.js")), "search index");
   assert.ok(!fs.existsSync(path.join(site, ".git")));
+  assert.ok(!fs.existsSync(path.join(site, "audio")), "narration comes from R2 instead");
+  assert.doesNotMatch(fs.readFileSync(path.join(site, "1.html"), "utf8"), /availabooks-clip-base/);
 });
 
-test("fetchBook reuses the cached copy while the site branch hasn't moved, and copies again when it has", () => {
+test("fetchBook reuses the cached copy while the published branch hasn't moved, and copies again when it has", () => {
   const repo = bookRepo();
   const options = { ...folders(), url: repo };
   const first = fetchBook(book, options);
@@ -68,20 +77,32 @@ test("fetchBook reuses the cached copy while the site branch hasn't moved, and c
   assert.ok(!fs.existsSync(first.dir), "the old copy is dropped");
 });
 
-test("fetchBook says how to fix a listed book with no site branch", () => {
-  assert.throws(() => fetchBook(book, { ...folders(), url: bookRepo({ site: false }) }), /no site branch yet\. Publish it once from Author Tools/);
+test("fetchBook leaves out a listed book that isn't published yet", () => {
+  assert.equal(fetchBook(book, { ...folders(), url: bookRepo({ published: false }) }), null);
 });
 
-test("fetchBook refuses a site branch built for GitHub Pages", () => {
-  const repo = bookRepo({ info: { ...goodInfo, target: "pages" } });
-  assert.throws(() => fetchBook(book, { ...folders(), url: repo }), /built for GitHub Pages/);
+test("fetchBook refuses a build for another slug", () => {
+  const repo = bookRepo({ info: { ...goodInfo, slug: "other" } });
+  assert.throws(() => fetchBook(book, { ...folders(), url: repo }), /built as 'other'/);
 });
 
-test("checkBuildInfo wants an availabooks.org build under the listed slug, with a title", () => {
+test("checkBuildInfo takes a staged or older availabooks.org build under the listed slug, with a title", () => {
   assert.deepEqual(checkBuildInfo(goodInfo, book), goodInfo.catalog);
+  assert.deepEqual(checkBuildInfo({ ...goodInfo, target: "availabooks" }, book), goodInfo.catalog);
+  assert.throws(() => checkBuildInfo({ ...goodInfo, target: "elsewhere" }, book), /target 'elsewhere'/);
   assert.throws(() => checkBuildInfo(null, book), /no build\.json/);
-  assert.throws(() => checkBuildInfo({ ...goodInfo, slug: "other" }, book), /availabooks\.org\/other\/.*lists it as 'demo'/);
+  assert.throws(() => checkBuildInfo({ ...goodInfo, slug: "other" }, book), /built as 'other'.*lists it as 'demo'/);
   assert.throws(() => checkBuildInfo({ ...goodInfo, catalog: {} }, book), /no catalog title/);
+});
+
+test("useSharedNarration drops a staged build's audio folder and clip-base meta", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "site-narration-"));
+  fs.mkdirSync(path.join(dir, "audio"));
+  fs.mkdirSync(path.join(dir, "full"));
+  fs.writeFileSync(path.join(dir, "full", "1.html"), '<head><meta name="availabooks-clip-base" content="../audio/">\n</head>');
+  useSharedNarration(dir);
+  assert.ok(!fs.existsSync(path.join(dir, "audio")));
+  assert.equal(fs.readFileSync(path.join(dir, "full", "1.html"), "utf8"), "<head></head>");
 });
 
 test("editionFolders finds each folder with a book.json, outside pagefind", () => {
@@ -93,19 +114,18 @@ test("editionFolders finds each folder with a book.json, outside pagefind", () =
   assert.deepEqual(editionFolders(dir).map((folder) => path.basename(folder)).sort(), ["full", "short"]);
 });
 
-test("branchHeads reads the site and audio commits, null for a branch the repo lacks", async () => {
-  const { branchHeads } = await import("../scripts/assemble.mjs");
-  const withSite = bookRepo();
-  const heads = branchHeads(withSite);
-  assert.equal(heads.site, git(withSite, "rev-parse", "site"));
+test("branchHeads reads the published and audio commits, null for a branch the repo lacks", () => {
+  const repo = bookRepo();
+  const heads = branchHeads(repo);
+  assert.equal(heads.published, git(repo, "rev-parse", "published"));
   assert.equal(heads.audio, null);
-  assert.deepEqual(branchHeads(bookRepo({ site: false })), { site: null, audio: null });
+  assert.deepEqual(branchHeads(bookRepo({ published: false })), { published: null, audio: null });
 });
 
 test("sameFingerprint ignores key order and sees any changed commit", async () => {
   const { sameFingerprint } = await import("../scripts/changed.mjs");
-  const a = { deployer: { site: "1", runtime: "2", pagefind: "1.5.2" }, books: { demo: { repository: "a/b", site: "3", audio: null } } };
-  const reordered = { books: { demo: { audio: null, site: "3", repository: "a/b" } }, deployer: { pagefind: "1.5.2", runtime: "2", site: "1" } };
+  const a = { deployer: { site: "1", runtime: "2", pagefind: "1.5.2" }, books: { demo: { repository: "a/b", published: "3", audio: null } } };
+  const reordered = { books: { demo: { audio: null, published: "3", repository: "a/b" } }, deployer: { pagefind: "1.5.2", runtime: "2", site: "1" } };
   assert.ok(sameFingerprint(a, reordered));
   assert.ok(!sameFingerprint(a, { ...a, books: { demo: { ...a.books.demo, audio: "4" } } }));
   assert.ok(!sameFingerprint(a, null));

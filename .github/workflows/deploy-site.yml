@@ -1,16 +1,21 @@
 name: Deploy availabooks.org
 
-# Every 10 minutes (at minute 3, 13, 23, ...) it checks whether anything availabooks.org serves has changed (a listed book's `site`
-# or `audio` branch, or this repository's site/ or runtime/) and deploys only if so. Book repos therefore
-# hold no AvailaBooks secrets: publishing is just Author Tools updating the book's `site` branch.
-# Pushes that change the deployer or the runtime deploy straight away, and anyone with access can run it
-# by hand (both always deploy).
+# When an author publishes a listed book in Author Tools (points its `published` branch at the staged
+# build), Author Tools calls publish.availabooks.org (publisher/), which starts this with check: true.
+# A checked run compares what availabooks.org would serve (each listed book's `published` and `audio` commits, this repository's site/ and runtime/) with the live /deploy.json and deploys
+# only if something changed. The schedule runs the same check every 30 minutes, as a backup and to carry
+# new narration to R2. Book repos hold no AvailaBooks secrets. Pushes that change the deployer or the
+# runtime, and runs started by hand without check, always deploy.
 on:
   schedule:
-    # Minutes 3, 13, 23, ...: GitHub delays scheduled runs most at the top of the hour. Author Tools
-    # tells an author when the next check is (author/js/live-watch.js), so change both together.
-    - cron: "3-59/10 * * * *"
+    # Off the top of the hour, where GitHub delays scheduled runs most.
+    - cron: "7,37 * * * *"
   workflow_dispatch:
+    inputs:
+      check:
+        description: "Deploy only if something changed since the live deploy"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -56,11 +61,12 @@ jobs:
         run: npm ci
         working-directory: .
 
-      # On the schedule, compare with the live site's deploy.json and stop here if nothing changed.
+      # On the schedule or a checked run, compare with the live site's deploy.json and stop here if
+      # nothing changed.
       - name: Anything to deploy?
         id: check
         run: |
-          if [ "${{ github.event_name }}" = "schedule" ]; then
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.check }}" = "true" ]; then
             node scripts/changed.mjs
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -107,7 +113,7 @@ jobs:
 
   # GitHub pauses scheduled workflows in a public repository after 60 days without a commit. Book
   # publishes happen in the book repos, so this one can be quiet that long; when it has been for 50
-  # days, this commits the date to .github/keepalive to keep the schedule running.
+  # days, this commits the date to .github/keepalive to keep the backup schedule running.
   keepalive:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest

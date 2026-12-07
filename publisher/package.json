@@ -1,0 +1,13 @@
+{
+  "name": "availabooks-publisher",
+  "private": true,
+  "type": "module",
+  "description": "publish.availabooks.org: starts the availabooks.org deploy when Author Tools publishes a listed book.",
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.171.0"
+  }
+}

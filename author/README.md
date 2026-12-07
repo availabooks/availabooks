@@ -14,18 +14,21 @@ The GitHub token stays in the browser, or in the author's own UseMyCloud hub (`j
 2. **Preview** downloads that branch's source and builds the whole book in a Web Worker with pandoc.wasm and the build
    library in the repository's `build/`. The built pages are served to an iframe by a service worker (`sw.js`). The check panel lists
    broken links, figure references, images and so on, with links to the lines.
-3. **Merge into manuscript** merges the branch into `manuscript`, a separate step on the Publish tab.
-4. **Publish** builds `manuscript` the same way, and replaces the `site` branch
-   with the build (one commit, no history; unchanged pages, images and narration clips reuse their blobs). Then it
-   starts the book repository's workflow:
-   - `pages.yml` (any book): adds the Pagefind search index and deploys to the repository's GitHub Pages.
-   - `availabooks.yml` (books listed in `site/catalog.json`): only records the publish. availabooks.org checks listed
-     books' `site` branches every 10 minutes, then copies and indexes a changed one. No secret needed.
+3. **Merge into manuscript** merges the branch into `manuscript`, a separate step on the Stage & publish tab.
+4. **Stage** builds `manuscript` the same way, for GitHub Pages (narration served from the site's own `audio/`),
+   and replaces the `site` branch with the build (one commit, no history; unchanged pages, images and narration
+   clips reuse their blobs). Then it starts the book's `pages.yml`, which adds the Pagefind search index and deploys
+   to the repository's GitHub Pages. Stage installs `pages.yml` on `manuscript` if it's missing; it runs on
+   `workflow_dispatch` from `manuscript`, because the `site` branch has no workflow files. For a book not in
+   `site/catalog.json`, that's where readers find it.
+5. **Publish** (books listed in `site/catalog.json` only) points the book's `published` branch at the staged
+   commit, so availabooks.org serves exactly what the author reviewed on GitHub Pages, and asks
+   publish.availabooks.org to deploy it (`js/live-watch.js`). The page then watches availabooks.org's
+   `deploy.json` and says when the book is live. If the request fails, availabooks.org's 30-minute check picks it up.
 
-   Publish installs the workflow on `manuscript` if it's missing. Both run on `workflow_dispatch` from `manuscript`,
-   because the `site` branch has no workflow files.
-
-The build is the only build: the preview is exactly what gets published, and no CI runs pandoc.
+The build is the only build: the preview is exactly what gets staged and published, and no CI runs pandoc. A private
+book repository has no GitHub Pages on GitHub's Free plan, so a listed private book has no staged copy, but can still
+be published.
 
 ## What's here
 

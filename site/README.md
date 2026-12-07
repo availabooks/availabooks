@@ -16,26 +16,31 @@ audio.availabooks.org/audio/<slug>/<id>.mp3
 
 ## Publishing
 
-- **Books:** an author publishes from [Author Tools](https://author.availabooks.org). Publish builds the book's
-  `manuscript` branch in their browser, replaces the book repo's `site` branch with the build (with a `build.json`
-  saying what it was built from and for). Every 10 minutes (at minute 3, 13, 23, ...) this repo's deploy workflow checks each listed book's `site`
-  and `audio` branches against the live site's `deploy.json` (`scripts/changed.mjs`) and deploys if anything changed,
-  so a book is usually live within 15 minutes. The deploy copies every listed book's `site` branch and adds a Pagefind
-  search index; nothing here builds a book, so what readers get is exactly the author's preview. Book repos hold no
-  AvailaBooks secrets.
+- **Books:** in [Author Tools](https://author.availabooks.org) an author first **stages** a book: it builds the
+  book's `manuscript` branch in their browser, replaces the book repo's `site` branch with the build (with a
+  `build.json` saying what it was built from), and deploys it to the book's GitHub Pages, a copy to review and share.
+  **Publish** then points the book's `published` branch at that staged commit and calls publish.availabooks.org
+  (`../publisher/`), which starts this repo's deploy workflow with `check: true`. The deploy copies every listed
+  book's `published` branch, drops its `audio/` folder (narration comes from R2), adds a Pagefind search index, and
+  is usually live 2 to 3 minutes after Publish. Nothing here builds a book, so what readers get is exactly what the
+  author staged. Book repos hold no AvailaBooks secrets.
+- **The backup check:** every 30 minutes (at minutes 7 and 37) the same workflow compares each listed book's
+  `published` and `audio` branches with the live site's `deploy.json` (`scripts/changed.mjs`) and deploys if
+  anything changed, in case the publisher couldn't be reached or GitHub dropped the run.
 - **Listing a new book:** open a pull request adding `{ "slug": "<slug>", "repository": "availabooks/<repo>" }` to
-  `catalog.json`. Then the author publishes it from Author Tools, which builds it for availabooks.org under that slug.
-  The title, authors and chapter count come from the `site` branch's `build.json`. A listed book with no `site`
-  branch, or one built for GitHub Pages or another slug, stops the deploy with a message saying to publish it again.
+  `catalog.json`. Then the author stages and publishes it from Author Tools, which builds it under that slug. The
+  title, authors and chapter count come from the `published` branch's `build.json`. A listed book with no
+  `published` branch is left off the site until it's published; one built under another slug stops the deploy with a
+  message saying to stage and publish it again.
 - **Taking a book down:** remove it from `catalog.json`.
 - **System files:** `/dev/` is `runtime/system/` in this repository and `/stable/` is `runtime/stable/`, a frozen copy
   of book-tools' last stable files. Pushing a change to either deploys.
 
-Every deploy assembles the whole site, but a book whose `site` commit hasn't changed reuses its cached copy.
+Every deploy assembles the whole site, but a book whose `published` commit hasn't changed reuses its cached copy.
 
 - **Narration:** after each deploy, `scripts/audio.mjs` copies new clips from every listed book's `audio` branch into
-  the R2 bucket `availabooks-audio` (served at `audio.availabooks.org`) and deletes clips the branch dropped. Pushing
-  to a book's `audio` branch doesn't deploy by itself; the next publish, or running the workflow by hand, copies it.
+  the R2 bucket `availabooks-audio` (served at `audio.availabooks.org`) and deletes clips the branch dropped. The
+  backup check also deploys when a book's `audio` branch changes, so new clips reach R2 within 30 minutes.
 
 ## Running it yourself
 
@@ -61,8 +66,22 @@ Repository secrets:
 
 ### Book repos
 
-Nothing to set up: a book only needs its line in `catalog.json` and a `site` branch published from Author Tools.
-Publish installs `.github/workflows/availabooks.yml` in the book, which only notes the publish in its Actions tab.
+Nothing to set up: a book only needs its line in `catalog.json` and a `published` branch, which Publish in Author
+Tools makes. Stage installs `.github/workflows/pages.yml`, which puts the staged copy on the book's GitHub Pages.
+
+### publish.availabooks.org
+
+`../publisher/` is a Cloudflare Worker on the same account, at publish.availabooks.org. Author Tools posts
+`{ "repository": "owner/name" }` to it after a publish; it checks the book is listed and its `published` commit
+isn't live yet, then starts `deploy-site.yml` with `check: true`. It holds one secret, `GITHUB_TOKEN`: a
+fine-grained token (resource owner `availabooks`, only `availabooks/availabooks`, **Actions: Read and write**) that
+can start workflow runs and nothing else. To set it or deploy the Worker:
+
+```bash
+cd publisher
+npx wrangler secret put GITHUB_TOKEN   # paste the token
+npm run deploy                         # needs `wrangler login` as availabooks@gmail.com
+```
 
 ### The schedule
 

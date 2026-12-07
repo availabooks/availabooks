@@ -31,11 +31,12 @@
         <p>
           You need nothing installed. Your book lives in a GitHub repository. You write it together with an AI assistant
           that works on that repository in your browser, such as Claude Code on the web. This page, Author Tools, shows
-          you the book as readers will see it and publishes it.
+          you the book as readers will see it, stages it and publishes it.
         </p>
         <p>
-          Publishing is free on GitHub Pages, at <code>https://&lt;you&gt;.github.io/&lt;book&gt;/</code>. A book
-          approved for availabooks.org publishes there instead, from the same button.
+          Books are free to put on GitHub Pages, at <code>https://&lt;you&gt;.github.io/&lt;book&gt;/</code>. A book
+          approved for availabooks.org is staged there first, as a copy you can review and share, and goes on
+          availabooks.org when you publish it.
         </p>
       </section>
 
@@ -58,7 +59,7 @@
           <li>In Author Tools, press <b>New book</b>, give the title and your name, and press <b>Make the book</b>.</li>
           <li>
             This makes a repository with a starter chapter, the instructions every AI assistant follows when it works on an
-            Availabooks book, and the workflow that publishes it.
+            Availabooks book, and the workflow that puts it on GitHub Pages.
           </li>
         </ol>
         <p class="hint">Already have a book repository? Open it in Author Tools and use the <b>AI instructions</b> tab to add the instructions.</p>
@@ -79,7 +80,7 @@
             After that, ask for whatever you want: write a chapter from your notes, add a quiz, tighten a section, add a figure.
             Upload images to the session, or add them to the repository's <code>images/</code> folder on GitHub.
           </li>
-          <li>The assistant saves its work to its own branch of the repository. Nothing goes online until you publish.</li>
+          <li>The assistant saves its work to its own branch of the repository. Nothing goes online until you stage it.</li>
         </ol>
         <p class="hint">
           Any assistant that can work on a GitHub repository can do this: the book's <code>AGENTS.md</code> tells it where the
@@ -88,19 +89,24 @@
       </section>
 
       <section class="card">
-        <h2>4. Preview and publish</h2>
+        <h2>4. Preview, stage and publish</h2>
         <ol>
           <li>In Author Tools, open the book and pick the assistant's branch from the <b>Branch</b> list.</li>
           <li>
-            Press <b>Build preview</b>. The book is built in your browser and shown exactly as it will be published. The check
+            Press <b>Build preview</b>. The book is built in your browser and shown exactly as readers will see it. The check
             above the preview lists anything broken, with a link to the line; ask the assistant to fix it.
           </li>
           <li>
-            When you're happy, open <b>Publish</b> and press <b>Merge into manuscript</b>. That adds the branch's work to the
-            book's main branch, <code>manuscript</code>. You can merge several branches before publishing.
+            When you're happy, open <b>Stage &amp; publish</b> and press <b>Merge into manuscript</b>. That adds the branch's
+            work to the book's main branch, <code>manuscript</code>. You can merge several branches before staging.
           </li>
           <li>
-            Then press <b>Publish</b>, which builds <code>manuscript</code> and puts it online a few minutes later, with search.
+            Then press <b>Stage</b>, which builds <code>manuscript</code> and puts it on the book's GitHub Pages a minute or
+            two later, with search. For a book on GitHub Pages only, that's it: readers find it there.
+          </li>
+          <li>
+            For a book on availabooks.org, the GitHub Pages copy is a staged copy: look it over, or share its address for
+            review. When it's right, press <b>Publish</b>, which puts that same copy on availabooks.org 2 to 3 minutes later.
           </li>
           <li>Start your next assistant session from <code>manuscript</code>, so it begins with everything you've merged.</li>
         </ol>
@@ -110,8 +116,8 @@
         <h2>Narration</h2>
         <p>
           Books can read themselves aloud. Narration is recorded with the VoiceWave Narration browser extension and saved
-          through the <b>Audio</b> tab, to the book's <code>audio</code> branch. Publishing again puts the new recordings in
-          the book.
+          through the <b>Audio</b> tab, to the book's <code>audio</code> branch. Staging again puts the new recordings in
+          the book (and, for a book on availabooks.org, publishing that).
         </p>
       </section>
     </main>

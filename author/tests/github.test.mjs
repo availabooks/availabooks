@@ -199,3 +199,16 @@ test("replaceBranch makes the site branch hold exactly the new build, with no hi
   assert.deepEqual(fake.commits.get(head).parents, []);
   assert.equal(fake.commits.get(head).message, "Build 2");
 });
+
+test("setBranch makes a branch at a commit, then moves it", async () => {
+  const fake = fakeGitHub();
+  const gh = createGitHub("token", { fetch: fake.fetch });
+  const a = await gh.createTextBlob("o/r", "<p>one</p>");
+  const b = await gh.createTextBlob("o/r", "<p>two</p>");
+  const first = await gh.replaceBranch("o/r", "site", { "index.html": a }, "Build 1");
+  await gh.setBranch("o/r", "published", first.commitSha);
+  assert.equal(fake.refs.get("heads/published"), first.commitSha);
+  const second = await gh.replaceBranch("o/r", "site", { "index.html": b }, "Build 2");
+  await gh.setBranch("o/r", "published", second.commitSha);
+  assert.equal(fake.refs.get("heads/published"), second.commitSha);
+});

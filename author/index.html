@@ -167,6 +167,7 @@
                   <p class="muted">
                     <span id="repo-target" class="pill"></span>
                     <a id="repo-site-link" target="_blank" rel="noopener">published book</a> ·
+                    <span id="repo-staged" hidden><a id="repo-staged-link" target="_blank" rel="noopener">staged copy</a> ·</span>
                     <a id="repo-github-link" target="_blank" rel="noopener">on GitHub</a>
                   </p>
                 </div>
@@ -178,7 +179,7 @@
               <ul id="setup-notes" class="setup-notes"></ul>
               <nav class="tabs" role="tablist">
                 <button role="tab" data-tab="preview" class="active">Preview</button>
-                <button role="tab" data-tab="publish">Publish</button>
+                <button role="tab" data-tab="publish">Stage &amp; publish</button>
                 <button role="tab" data-tab="instructions">AI instructions</button>
                 <button role="tab" data-tab="audio">Audio</button>
               </nav>
@@ -216,25 +217,33 @@
                 <p id="merge-status" class="hint"></p>
               </div>
               <div class="card">
-                <h3>Publish manuscript</h3>
-                <p id="publish-explain"></p>
-                <p id="publish-state"></p>
+                <h3>Stage manuscript</h3>
+                <p id="stage-explain"></p>
+                <p id="stage-state"></p>
                 <div id="narration-off" class="warn-note" hidden>
                   <p id="narration-off-text"></p>
                   <button id="narration-on">Turn narration on</button>
                   <span id="narration-on-status" class="hint"></span>
                 </div>
-                <label class="check"><input id="publish-anyway" type="checkbox" /> Publish even if the check finds problems</label>
+                <label class="check"><input id="stage-anyway" type="checkbox" /> Stage even if the check finds problems</label>
+                <div><button id="stage-go" class="primary">Stage</button></div>
+                <ul id="stage-steps" class="steps" aria-live="polite" hidden></ul>
+                <p id="stage-status" class="hint"></p>
+                <div id="stage-problems" hidden>
+                  <ul id="stage-problem-list" class="check-list"></ul>
+                </div>
+              </div>
+              <div class="card" id="publish-card" hidden>
+                <h3>Publish to availabooks.org</h3>
+                <p id="publish-explain"></p>
+                <p id="publish-state"></p>
                 <div><button id="publish-go" class="primary">Publish</button></div>
                 <ul id="publish-steps" class="steps" aria-live="polite" hidden></ul>
                 <p id="publish-status" class="hint"></p>
-                <div id="publish-problems" hidden>
-                  <ul id="publish-problem-list" class="check-list"></ul>
-                </div>
               </div>
               <div class="card">
                 <div class="row-between">
-                  <h3>Recent publishing runs</h3>
+                  <h3>Recent GitHub Pages runs</h3>
                   <button id="runs-refresh">Refresh</button>
                 </div>
                 <ul id="runs-list" class="runs-list"></ul>
@@ -279,7 +288,7 @@
                     <li><b>VoiceWave</b> (<code>space.voicewave.ai</code>, logged in): the extension makes each clip there.</li>
                     <li><b>This page</b>, signed in: each clip comes here and is committed to the book's <code>audio</code> branch.</li>
                   </ol>
-                  <p>Keep all three open while a book is being narrated. Publishing again puts the new clips in the book.</p>
+                  <p>Keep all three open while a book is being narrated. Staging again puts the new clips in the book (and on availabooks.org, publishing that).</p>
                 </details>
               </div>
 

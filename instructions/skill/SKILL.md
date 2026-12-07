@@ -8,7 +8,7 @@ description: How to write and edit an Availabooks book (Pandoc-markdown chapters
 This repository is one book. Its chapters are **Pandoc markdown with a small set of
 house conventions**, and the author turns them into the finished, interactive book
 with **Author Tools** (https://author.availabooks.org), a web app that previews,
-checks and publishes it. You write; the author previews and publishes.
+checks, stages and publishes it. You write; the author previews and publishes.
 
 Before writing or editing anything, read the book's own `AGENTS.md` in the
 repository root. Where it and this guide disagree, `AGENTS.md` wins for this book.
@@ -18,18 +18,21 @@ repository root. Where it and this guide disagree, `AGENTS.md` wins for this boo
 - **Branches.** `manuscript` is the book's main branch. Do your work on your own
   branch (Claude Code on the web makes one for each session) and push it. The
   author opens that branch in Author Tools to preview it, merges it into
-  `manuscript` there, and publishes `manuscript`.
-- **Pushing publishes nothing.** Only the author's Publish button in Author Tools
-  builds the book and puts it online. A push, even to `manuscript`, changes only
-  the source.
+  `manuscript` there, and stages `manuscript`: Author Tools builds it and puts it
+  on the book's GitHub Pages. For a book on availabooks.org that's a staged copy
+  the author can review and share, and Publish then puts it on availabooks.org.
+- **Pushing publishes nothing.** Only the author's Stage and Publish buttons in
+  Author Tools build the book and put it online. A push, even to `manuscript`,
+  changes only the source.
 - **Don't touch these** unless the author asks you to, by name:
-  - the `site` branch (the built book, which Publish replaces each time);
+  - the `site` branch (the staged build, which Stage replaces each time) and the
+    `published` branch (the build on availabooks.org, which Publish moves);
   - the `audio` branch (recorded narration, managed in Author Tools' Audio tab);
   - merging into `manuscript`, which the author does in Author Tools;
   - `.claude/skills/availabooks/` (this guide, which Author Tools keeps current;
     a change here is overwritten by the next update, so put book-specific rules in
     `AGENTS.md`);
-  - `.github/workflows/` (installed by Author Tools to publish the book).
+  - `.github/workflows/` (installed by Author Tools to put the book on GitHub Pages).
 - **You can't build the book here.** The build runs in the author's browser. So
   check your own work against the list below before you finish, and then tell the
   author what you changed and that they can preview the branch in Author Tools,
