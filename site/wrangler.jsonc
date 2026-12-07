@@ -1,0 +1,15 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	// availabooks.org: assets only. With no script, requests never invoke a Worker, so they are free and
+	// don't count toward the Workers Free plan's 100,000 requests a day. dist/ is built by scripts/assemble.mjs.
+	"name": "availabooks-site",
+	"compatibility_date": "2026-11-01",
+	"assets": {
+		"directory": "./dist",
+		"html_handling": "auto-trailing-slash",
+		"not_found_handling": "404-page"
+	},
+	"routes": [
+		{ "pattern": "availabooks.org", "custom_domain": true }
+	]
+}
