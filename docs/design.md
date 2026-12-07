@@ -73,7 +73,7 @@ keeps none of it.
   **[useMyCloud](https://github.com/availabooks/useMyCloud/blob/main/docs/design.md)** are where readers keep their
   data (`runtime/system/reader-store.js`); the author app can keep an author's GitHub token, encrypted, in their
   useMyCloud hub.
-- **[AvailaBooks and PrivaCourse](https://github.com/theGove/ed-tech-design/blob/master/availabooks-privacourse-integration.md)**
+- **[AvailaBooks and PrivaCourse](https://github.com/technology-learning-company/ed-tech-design/blob/master/availabooks-privacourse-integration.md)**
   covers licensing books to courseware providers, who run assessments on their own copies.
 - **availabooks/app** (accounts and courses) is being retired once the grading project has what it needs;
   **availabooks/book-tools** is replaced by this repo and archived.

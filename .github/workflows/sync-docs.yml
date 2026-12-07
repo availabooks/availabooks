@@ -1,4 +1,4 @@
-# Copies this project's design docs (docs/*.md) into theGove/ed-tech-design, at projects/<PROJECT>/.
+# Copies this project's design docs (docs/*.md) into technology-learning-company/ed-tech-design, at projects/<PROJECT>/.
 # Install as .github/workflows/sync-docs.yml and set PROJECT below. See JOINING.md in ed-tech-design.
 # Needs the secret ED_TECH_DESIGN_DEPLOY_KEY: the private half of a deploy key with write access to ed-tech-design.
 name: Sync design docs
@@ -33,7 +33,7 @@ jobs:
       - name: Check out ed-tech-design
         uses: actions/checkout@v4
         with:
-          repository: theGove/ed-tech-design
+          repository: technology-learning-company/ed-tech-design
           ssh-key: ${{ secrets.ED_TECH_DESIGN_DEPLOY_KEY }}
           path: design
 
