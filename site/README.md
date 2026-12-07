@@ -16,6 +16,10 @@ audio.availabooks.org/audio/<slug>/<id>.mp3
 
 ## Publishing
 
+> **Changing soon.** It's decided that availabooks.org will publish each book's `site` branch, built by
+> [Author Tools](https://author.availabooks.org), instead of building `manuscript` here. This section describes the code
+> as it is today; `docs/design.md` (Publishing a book) has the plan.
+
 - **Books:** a book goes live when it's listed in `catalog.json` and its repo's `manuscript` branch changes. Each book
   repo has a small workflow that asks this repo to deploy (see "Book repos" below). Anyone who can push to a book's
   `manuscript` branch can publish it.
