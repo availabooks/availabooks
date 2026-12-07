@@ -15,12 +15,13 @@ The GitHub token stays in the browser, or in the author's own UseMyCloud hub (`j
    library in the repository's `build/`. The built pages are served to an iframe by a service worker (`sw.js`). The check panel lists
    broken links, figure references, images and so on, with links to the lines.
 3. **Merge into manuscript** merges the branch into `manuscript`, a separate step on the Stage & publish tab.
-4. **Stage** builds `manuscript` the same way, for GitHub Pages (narration served from the site's own `audio/`),
-   and replaces the `site` branch with the build (one commit, no history; unchanged pages, images and narration
+4. **Stage** builds `manuscript` the same way and replaces the `site` branch with the build (one commit, no history; unchanged pages, images and narration
    clips reuse their blobs). Then it starts the book's `pages.yml`, which adds the Pagefind search index and deploys
    to the repository's GitHub Pages. Stage installs `pages.yml` on `manuscript` if it's missing; it runs on
    `workflow_dispatch` from `manuscript`, because the `site` branch has no workflow files. For a book not in
-   `site/catalog.json`, that's where readers find it.
+   `site/catalog.json`, that's where readers find it, and the build serves its narration from its own `audio/`
+   folder. A listed book's build plays narration from audio.availabooks.org instead (every availabooks.org deploy
+   copies the `audio` branch there), so its staged copy stays small and is the same build availabooks.org serves.
 5. **Publish** (books listed in `site/catalog.json` only) points the book's `published` branch at the staged
    commit, so availabooks.org serves exactly what the author reviewed on GitHub Pages, and asks
    publish.availabooks.org to deploy it (`js/live-watch.js`). The page then watches availabooks.org's

@@ -176,15 +176,20 @@ export class PublishError extends Error {
  *   copy, or null when it couldn't be put there.
  */
 export async function stage({ gh, repo, bundle, ignoreProblems = false, progress = () => {} }) {
-  // 1. Build manuscript as it is now, for GitHub Pages (narration from the site's own audio/).
+  // 1. Build manuscript as it is now. A listed book's narration plays from audio.availabooks.org,
+  // which every availabooks.org deploy fills from the audio branch, so its staged copy carries no
+  // clips: it stays small (a narrated book's clips can be hundreds of MB, more than GitHub Pages'
+  // deploy takes) and is the very build availabooks.org serves. Any other book serves its clips
+  // from its own audio/ folder.
   const source = await loadBookSource(gh, repo, MANUSCRIPT_BRANCH, { progress });
   const config = JSON.parse(source.texts["config.json"]);
   const where = await publishTarget(repo, config, { strict: true });
   const listed = where.target === "availabooks";
+  const target = listed ? "availabooks" : "pages";
   progress("Reading the page template and narration…");
   const [template, audio] = await Promise.all([fetchTemplate(config), loadAudio(gh, repo)]);
   progress("Building and checking the book…");
-  const result = await runBuild({ source, template, slug: where.slug, target: "pages", clips: audio.clips }, (text) =>
+  const result = await runBuild({ source, template, slug: where.slug, target, clips: audio.clips }, (text) =>
     progress(text, { detail: true }),
   );
   if (result.buildError) throw new PublishError(`The book didn't build: ${result.buildError}`, { report: result.report });
@@ -197,7 +202,7 @@ export async function stage({ gh, repo, bundle, ignoreProblems = false, progress
   const warnings = [...result.site.warnings];
   const current = await gh.branchFiles(repo, SITE_BRANCH);
   const existing = new Set(Object.values(current.files).map((file) => file.sha));
-  const plan = planSite(result.site, source, audio, existing);
+  const plan = planSite(result.site, source, listed ? null : audio, existing);
   if (plan.missing.length) throw new PublishError(`These files went missing while staging: ${plan.missing.slice(0, 5).join(", ")}. Try again.`);
   let pagesOk = true;
   if (plan.bytes > PAGES_LIMIT_BYTES) {
