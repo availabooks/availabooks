@@ -104,6 +104,32 @@ export function withNarrationOn(text) {
 `;
 }
 
+/**
+ * Starts the book's publishing workflow. GitHub answers 404 for a workflow that isn't on the
+ * repository's default branch (or that it hasn't noticed yet, just after it was added). For GitHub
+ * Pages that workflow does the deploying, so that's an error; for availabooks.org it only records
+ * the publish (availabooks.org picks up the site branch on its own), so it's a warning.
+ * @returns {Promise<string | null>} a warning, or null when the workflow started
+ */
+export async function startPublishWorkflow(gh, repo, workflow, target) {
+  try {
+    await gh.dispatchWorkflow(repo, workflow, MANUSCRIPT_BRANCH);
+    return null;
+  } catch (err) {
+    if (err.status !== 404) throw err;
+    const info = await gh.repo(repo).catch(() => null);
+    const defaultBranch = info?.default_branch;
+    const why =
+      defaultBranch && defaultBranch !== MANUSCRIPT_BRANCH
+        ? `GitHub only starts workflows on the repository's default branch, which is ${defaultBranch}, not ${MANUSCRIPT_BRANCH}. Make ${MANUSCRIPT_BRANCH} the default branch (the repository's Settings > General > Default branch).`
+        : `GitHub hasn't noticed ${workflow} yet, which can take a minute after it's added.`;
+    if (target === "pages") {
+      throw new PublishError(`The build is saved in the ${SITE_BRANCH} branch, but the workflow that puts it on GitHub Pages couldn't start. ${why} Then publish again.`);
+    }
+    return `${workflow} couldn't start, so the book's Actions tab won't show this publish. ${why} That doesn't affect availabooks.org, which picks up the ${SITE_BRANCH} branch on its own.`;
+  }
+}
+
 export class PublishError extends Error {
   constructor(message, details = {}) {
     super(message);
@@ -162,7 +188,7 @@ export async function publish({ gh, repo, bundle, ignoreProblems = false, progre
   if (install) progress(`Installed ${workflow} in ${MANUSCRIPT_BRANCH}.`);
   if (where.target === "pages") await gh.enablePages(repo);
   progress("Starting the publishing workflow…");
-  await gh.dispatchWorkflow(repo, workflow, MANUSCRIPT_BRANCH);
+  const workflowWarning = await startPublishWorkflow(gh, repo, workflow, where.target);
 
   return {
     target: where.target,
@@ -172,7 +198,7 @@ export async function publish({ gh, repo, bundle, ignoreProblems = false, progre
     workflow,
     uploaded: plan.upload.length,
     report: result.report,
-    warnings: result.site.warnings,
+    warnings: workflowWarning ? [...result.site.warnings, workflowWarning] : result.site.warnings,
     missingClips: result.site.missingClips,
   };
 }

@@ -4,7 +4,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { gitBlobSha, planSite, withNarrationOn } from "../js/publish.js";
+import { gitBlobSha, planSite, PublishError, startPublishWorkflow, withNarrationOn } from "../js/publish.js";
+import { GitHubError } from "../js/github.js";
 
 test("gitBlobSha matches git hash-object", () => {
   for (const text of ["", "hello\n", "<p>héllo — wörld</p>\n".repeat(50)]) {
@@ -48,4 +49,37 @@ test("withNarrationOn adds audioEnabled and keeps the rest; null when it's alrea
   assert.ok(on.endsWith("}\n"));
   assert.equal(withNarrationOn(on), null);
   assert.ok(withNarrationOn('{"audioEnabled": false}'));
+});
+
+function dispatchFake({ status = null, defaultBranch = "manuscript" } = {}) {
+  return {
+    async dispatchWorkflow() {
+      if (status) throw new GitHubError("GitHub: Not Found", status);
+    },
+    async repo() {
+      return { default_branch: defaultBranch };
+    },
+  };
+}
+
+test("startPublishWorkflow: started is no warning", async () => {
+  assert.equal(await startPublishWorkflow(dispatchFake(), "a/b", "availabooks.yml", "availabooks"), null);
+});
+
+test("startPublishWorkflow: a workflow GitHub can't find only warns for availabooks.org, naming the default branch", async () => {
+  const warning = await startPublishWorkflow(dispatchFake({ status: 404, defaultBranch: "draft" }), "a/b", "availabooks.yml", "availabooks");
+  assert.match(warning, /default branch, which is draft, not manuscript/);
+  assert.match(warning, /doesn't affect availabooks\.org/);
+});
+
+test("startPublishWorkflow: for GitHub Pages it's an error saying what to do", async () => {
+  await assert.rejects(
+    startPublishWorkflow(dispatchFake({ status: 404, defaultBranch: "draft" }), "a/b", "pages.yml", "pages"),
+    (err) => err instanceof PublishError && /saved in the site branch/.test(err.message) && /Make manuscript the default branch/.test(err.message),
+  );
+  await assert.rejects(startPublishWorkflow(dispatchFake({ status: 404 }), "a/b", "pages.yml", "pages"), /hasn't noticed pages\.yml yet/);
+});
+
+test("startPublishWorkflow: other errors still stop the publish", async () => {
+  await assert.rejects(startPublishWorkflow(dispatchFake({ status: 403 }), "a/b", "availabooks.yml", "availabooks"), /Not Found/);
 });
