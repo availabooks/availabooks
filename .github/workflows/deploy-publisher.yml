@@ -1,0 +1,61 @@
+name: Deploy publish.availabooks.org
+
+# The Worker Author Tools calls after an author publishes a listed book; it starts "Deploy
+# availabooks.org" (publisher/src/index.js). Deploys on a push that changes publisher/, or by hand,
+# then sets the Worker's GITHUB_TOKEN from the repository secret PUBLISHER_GITHUB_TOKEN: a
+# fine-grained token, resource owner availabooks, only availabooks/availabooks, Actions: Read and
+# write. Run it by hand after changing that secret.
+on:
+  push:
+    branches: [main]
+    paths:
+      - publisher/**
+      - .github/workflows/deploy-publisher.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-publisher
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: publisher
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: "56ae4ee353abdf6d3abb11acc10c1041"
+      PUBLISHER_GITHUB_TOKEN: ${{ secrets.PUBLISHER_GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install
+        run: npm ci
+        working-directory: .
+
+      - name: Test
+        run: npm test
+
+      - name: Deploy
+        run: npx wrangler deploy
+
+      - name: Set the GitHub token
+        if: env.PUBLISHER_GITHUB_TOKEN != ''
+        run: printf '%s' "$PUBLISHER_GITHUB_TOKEN" | npx wrangler secret put GITHUB_TOKEN
+
+      - name: No GitHub token yet
+        if: env.PUBLISHER_GITHUB_TOKEN == ''
+        run: echo "::warning::PUBLISHER_GITHUB_TOKEN isn't set, so the publisher can't start deploys yet. Add the repository secret, then run this workflow by hand."

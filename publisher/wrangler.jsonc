@@ -2,8 +2,11 @@
 	"$schema": "../node_modules/wrangler/config-schema.json",
 	// publish.availabooks.org: Author Tools calls it after publishing a listed book, and it starts the
 	// availabooks.org deploy (src/index.js). Separate from the site's Worker, which has no script, so
-	// reading books stays free. Secret: GITHUB_TOKEN (wrangler secret put GITHUB_TOKEN).
+	// reading books stays free. Deployed by .github/workflows/deploy-publisher.yml, which also sets its
+	// one secret, GITHUB_TOKEN, from the repository secret PUBLISHER_GITHUB_TOKEN.
 	"name": "availabooks-publisher",
+	// availabooks@gmail.com's account, so a wrangler logged in to another account can't deploy it there.
+	"account_id": "56ae4ee353abdf6d3abb11acc10c1041",
 	"main": "src/index.js",
 	"compatibility_date": "2026-11-01",
 	"workers_dev": false,

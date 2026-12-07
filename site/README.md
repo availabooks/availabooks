@@ -63,6 +63,7 @@ Repository secrets:
 |---|---|
 | `CLOUDFLARE_API_TOKEN` | Cloudflare API token on availabooks@gmail.com's account with **Workers Scripts: Edit**, **Workers R2 Storage: Edit** (for narration) and **Workers Routes / Custom Domains** for availabooks.org (the "Edit Cloudflare Workers" template has all three) |
 | `BOOKS_TOKEN` | GitHub token that can **read** every book repo (a fine-grained token for the `availabooks` org with Contents: Read). Public book repos don't need it |
+| `PUBLISHER_GITHUB_TOKEN` | For publish.availabooks.org: a fine-grained token, resource owner `availabooks`, only `availabooks/availabooks`, **Actions: Read and write**. See below |
 
 ### Book repos
 
@@ -75,13 +76,9 @@ Tools makes. Stage installs `.github/workflows/pages.yml`, which puts the staged
 `{ "repository": "owner/name" }` to it after a publish; it checks the book is listed and its `published` commit
 isn't live yet, then starts `deploy-site.yml` with `check: true`. It holds one secret, `GITHUB_TOKEN`: a
 fine-grained token (resource owner `availabooks`, only `availabooks/availabooks`, **Actions: Read and write**) that
-can start workflow runs and nothing else. To set it or deploy the Worker:
-
-```bash
-cd publisher
-npx wrangler secret put GITHUB_TOKEN   # paste the token
-npm run deploy                         # needs `wrangler login` as availabooks@gmail.com
-```
+can start workflow runs and nothing else. `.github/workflows/deploy-publisher.yml` deploys the Worker when
+`publisher/` changes and sets `GITHUB_TOKEN` from the repository secret `PUBLISHER_GITHUB_TOKEN`; after replacing
+that secret (fine-grained tokens expire), run the workflow by hand.
 
 ### The schedule
 

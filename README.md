@@ -39,11 +39,12 @@ npm run serve          # the author app at http://localhost:8080/
 | `test.yml` | pushes to other branches, pull requests | every workspace's tests |
 | `deploy-author.yml` | pushes to `main` touching `author/`, `build/`, `instructions/` or the page template | tests, then publishes author.availabooks.org to this repo's GitHub Pages |
 | `deploy-site.yml` | when publish.availabooks.org starts it (an author published a book) and every 30 minutes as a backup, deploying only if a listed book's `published` or `audio` branch changed; pushes touching `site/` or `runtime/` | tests, assembles and deploys availabooks.org, then copies narration to R2. Its `keepalive` job commits once after 50 quiet days so GitHub doesn't pause the schedule |
+| `deploy-publisher.yml` | pushes touching `publisher/`, or by hand | tests and deploys publish.availabooks.org, and sets its GitHub token from `PUBLISHER_GITHUB_TOKEN` |
 | `sync-docs.yml` | pushes changing `docs/*.md` | copies the design docs to theGove/ed-tech-design (`projects/availabooks/`) |
 
 Secrets: `CLOUDFLARE_API_TOKEN` (deploy-site; see `site/README.md`), `ED_TECH_DESIGN_DEPLOY_KEY` (sync-docs), and
-optionally `BOOKS_TOKEN` if a listed book repo is private. The publisher Worker has its own `GITHUB_TOKEN` secret,
-set with wrangler (`site/README.md`).
+`PUBLISHER_GITHUB_TOKEN` (deploy-publisher; see `site/README.md`), and optionally `BOOKS_TOKEN` if a listed book
+repo is private.
 
 ## Leftovers from the move
 
