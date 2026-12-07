@@ -889,6 +889,14 @@ async function renderRuns() {
     li.appendChild(link);
     list.appendChild(li);
   }
+  if (runs[0]?.status === "completed" && runs[0].conclusion === "failure") {
+    const li = document.createElement("li");
+    li.className = "muted";
+    li.textContent =
+      "The latest run failed, so GitHub Pages still has the copy from before. Open the run to see why; " +
+      "often re-running it (Re-run jobs, then Re-run failed jobs) or staging again is enough.";
+    list.appendChild(li);
+  }
   // Keep watching while a run is going.
   if (runs.some((run) => run.status !== "completed") && state.tab === "publish") {
     setTimeout(() => {

@@ -1,15 +1,16 @@
 # Publishes this book to GitHub Pages: https://<owner>.github.io/<repository>/
 #
 # The Availabooks author tools (https://author.availabooks.org) build the book
-# in the browser, commit the finished site to the `site` branch, and then start
-# this workflow. It adds the search index (Pagefind) and deploys. Nothing here
-# builds the book, so it takes about a minute.
+# in the browser when the author presses Stage, commit the finished site to the
+# `site` branch, and then start this workflow. It adds the search index
+# (Pagefind) and deploys. Nothing here builds the book, so it takes a minute or
+# two. For a book on availabooks.org this is its staged copy.
 #
 # Needs Settings > Pages > Build and deployment > Source: "GitHub Actions" (the
 # author tools set this when they create a book or set up publishing).
 #
 # Written by the author tools; they replace it when publishing changes.
-# availabooks-workflow: pages 1
+# availabooks-workflow: pages 2
 name: Publish to GitHub Pages
 
 on:
@@ -31,7 +32,7 @@ jobs:
     timeout-minutes: 15
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment-retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -61,5 +62,16 @@ jobs:
         with:
           path: site
 
+      # Right after a large upload, GitHub sometimes can't find the artifact yet
+      # ("No artifacts named github-pages were found"). Wait and try once more.
       - id: deployment
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+
+      - name: Wait before trying the deploy again
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 60
+
+      - id: deployment-retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v5
