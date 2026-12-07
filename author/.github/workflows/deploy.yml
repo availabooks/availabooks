@@ -1,11 +1,17 @@
 # Publishes Author Tools to GitHub Pages (author.availabooks.org, see CNAME)
-# on every push to main. pandoc.wasm and the bundles in gen/ aren't committed,
-# so they're made here. Needs Settings > Pages > Source: "GitHub Actions".
+# on every push to main, except pushes that change only design docs. pandoc.wasm
+# and the bundles in gen/ aren't committed, so they're made here. Needs
+# Settings > Pages > Source: "GitHub Actions".
 name: Deploy Author Tools
 
 on:
   push:
     branches: [main]
+    # Design docs and the docs sync don't change the site, so they don't redeploy it.
+    paths-ignore:
+      - "docs/**"
+      - "AGENTS.md"
+      - ".github/workflows/sync-docs.yml"
   workflow_dispatch:
 
 permissions:
