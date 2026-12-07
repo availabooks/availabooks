@@ -70,13 +70,13 @@ keeps none of it.
 - **[AvailaBooks and PrivaCourse](https://github.com/theGove/ed-tech-design/blob/master/availabooks-privacourse-integration.md)**
   covers licensing books to courseware providers, who run assessments on their own copies.
 - **availabooks/app** (accounts and courses) is being retired once the grading project has what it needs;
-  **availabooks/book-tools** still builds book betas on GitHub Pages and is otherwise replaced by this repo.
+  **availabooks/book-tools** is replaced by this repo and archived.
 
 ## Status and history
 
 | Date | What changed |
 | --- | --- |
-| 7 Dec 2026 | Repo created from availabooks/author-tools and availabooks/site (with history) and book-tools' runtime. author.availabooks.org and availabooks.org deploy from here; availabooks.org publishes `site` branches on a 10-minute schedule |
+| 7 Dec 2026 | Repo created from availabooks/author-tools and availabooks/site (with history) and book-tools' runtime. author.availabooks.org and availabooks.org deploy from here; availabooks.org publishes `site` branches on a 10-minute schedule. Book betas (a `beta` branch built by book-tools for GitHub Pages) dropped: the author app's preview and a quick publish do that job |
 
 ## Open questions
 
@@ -86,5 +86,3 @@ keeps none of it.
   wrap a licensed copy without AvailaBooks storing grades?
 - **Licensing metadata.** Authors, revenue split and license terms in each book's `config.json`, and a `licensing.md`
   saying what a course provider receives.
-- **Betas.** Move book betas (a `beta` branch on GitHub Pages) from book-tools' builder to the author app, so
-  book-tools can be archived.

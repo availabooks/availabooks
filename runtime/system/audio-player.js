@@ -23,7 +23,7 @@
     if (!Array.isArray(clips) || clips.length === 0) { return }
 
     // Clips live in R2 at audio.availabooks.org, a copy of each book repo's
-    // `audio` branch (github.com/availabooks/site, scripts/audio.mjs). A plain
+    // `audio` branch (github.com/availabooks/availabooks, site/scripts/audio.mjs). A plain
     // <audio> element needs no CORS, so every page loads them from there. A
     // clip that is not there yet can still play from the same path on this
     // page, which is how a local preview hears a line before it is copied.
@@ -35,9 +35,9 @@
     const clipBaseMeta = document.querySelector('meta[name="availabooks-clip-base"]')
     const pagesClipBase = clipBaseMeta ? new URL(clipBaseMeta.getAttribute("content") || "audio/", document.baseURI).href : ""
 
-    // A book on availabooks.org names its beta's copy of the clips (the book
-    // repo's GitHub Pages site), for a clip audio.availabooks.org lacks: one
-    // recorded after the last publish, or a copy that failed.
+    // A page may name another copy of the clips (book-tools' builder named the
+    // book's GitHub Pages beta), for a clip audio.availabooks.org lacks. The
+    // current build doesn't, so this only serves pages built before it.
     const clipFallbackMeta = document.querySelector('meta[name="availabooks-clip-fallback"]')
     const fallbackClipBase = clipFallbackMeta ? clipFallbackMeta.getAttribute("content") || "" : ""
 

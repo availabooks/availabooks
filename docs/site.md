@@ -86,7 +86,7 @@ Listing a new book is still a pull request adding it to `catalog.json`; taking o
   `availabooks/book-tools`). The platform app (`availabooks/app`,
   app.availabooks.com) handles accounts and courses. These haven't joined the family yet.
 - **[Teather](https://github.com/availabooks/teather/blob/main/docs/design.md).** availabooks.org is a registered
-  Teather site (with AvailaBooks' GitHub Pages betas), so the reader can save readers' notes and settings in their own
+  Teather site (as are books on GitHub Pages, at availabooks.github.io), so the reader can save readers' notes and settings in their own
   Google Drive.
 - **[Free Study Tools](https://github.com/theGove/ed-tech-design/blob/master/free-study-tools.md)** plans study features
   for the reader on students' useMyCloud hubs, with Teather as the second free option.
