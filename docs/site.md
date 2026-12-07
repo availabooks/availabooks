@@ -86,6 +86,11 @@ Listed books: Interpretation (`availabooks/interpretation`) and Fithian's Journa
 
 ## Open questions
 
+- **Build from `manuscript` or copy `site`?** [Author Tools](https://github.com/availabooks/author-tools/blob/main/docs/design.md)
+  now builds each book in the browser, publishes the result to the book's `site` branch, and its `availabooks.yml`
+  workflow expects availabooks.org to copy and index that branch. `assemble.mjs` still builds `manuscript` with
+  book-tools' `availabooks ci-build`, so a listed book is built twice, by two builders, and the published copy may
+  differ from the author's preview.
 - **Running it locally needs book-tools at `../tools`** (or `--tools <path>`). The default assumes a sibling checkout;
   should it be a dependency instead, or fetched by the script?
 - **Growth.** Past roughly 190 typical books the site nears Cloudflare's 20,000-file limit per deploy. What then: fewer
