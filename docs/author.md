@@ -7,7 +7,7 @@ author writes with their own AI assistant (such as Claude Code on the web), whic
 In Author Tools the author previews any branch, merges and publishes, keeps the book's AI instructions current, and
 records narration. It replaces the VS Code extension (`book-tools/author/vscode`) and the audio manager.
 
-Code: this repo (GitHub: `availabooks/author-tools`). Its [README](https://github.com/availabooks/author-tools/blob/main/README.md)
+Code: `author/` in availabooks/availabooks (see [design.md](design.md) for the whole repo). Its [README](https://github.com/availabooks/availabooks/blob/main/author/README.md)
 covers the publish flow step by step, the files, the AI instructions and how to work on it; `build/index.js` describes
 the build library. This doc covers what the app is for, the choices behind it, how it fits the other projects, and
 what is still open. Status as of December 2026.
@@ -62,7 +62,7 @@ what is still open. Status as of December 2026.
 
 ## How it fits the other projects
 
-- **[availabooks.org](https://github.com/availabooks/site/blob/main/docs/design.md)** (`availabooks/site`). For listed
+- **[availabooks.org](site.md)** (`site/` in this repo). For listed
   books, availabooks.org notices the new `site` branch within about 15 minutes (it checks every 10) and publishes the book's `site` branch: the build made here (decided December 2026; see One build for
   every copy).
 - **[useMyCloud](https://github.com/availabooks/useMyCloud/blob/main/docs/design.md).** `js/vault.js` uses the

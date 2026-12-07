@@ -6,7 +6,7 @@ This repo builds and deploys **availabooks.org**, the public home of AvailaBooks
 book, the reader's system files and the catalog home page. Each book lives in its own GitHub repo; this repo gathers
 them into one static site on Cloudflare. A reader pays nothing, and so does AvailaBooks, however many people read.
 
-Code: this repo (GitHub: `availabooks/site`). Its [README](https://github.com/availabooks/site/blob/main/README.md)
+Code: `site/` in availabooks/availabooks (see [design.md](design.md) for the whole repo). Its [README](https://github.com/availabooks/availabooks/blob/main/site/README.md)
 covers publishing, running it yourself, GitHub secrets and limits, as the code works today. This doc covers what the
 site is for, the choices behind it, where it is heading, how it fits the other projects, and what is still open.
 Status as of December 2026.
@@ -37,7 +37,7 @@ availabooks@gmail.com Cloudflare account. Builds run on GitHub Actions.
 ## Publishing a book
 
 **Decided (December 2026): availabooks.org publishes each book's `site` branch.** The book is built once, by
-[Author Tools](https://github.com/availabooks/author-tools/blob/main/docs/design.md), in the author's browser; that
+[Author Tools](author.md), in the author's browser; that
 same build is the author's preview and what readers get. This repo copies it rather than building the book again.
 
 How it works once the change is made:
@@ -79,7 +79,7 @@ Listing a new book is still a pull request adding it to `catalog.json`; taking o
 
 ## How it fits the other projects
 
-- **[Author Tools](https://github.com/availabooks/author-tools/blob/main/docs/design.md)** (`availabooks/author-tools`,
+- **[Author Tools](author.md)** (`author/` in this repo,
   author.availabooks.org) builds and publishes each book to its `site` branch, which this repo picks up. It also
   replaces audio-manager (`availabooks/audio-manager`) for narration.
 - **The rest of AvailaBooks.** The reader's system files are `runtime/` in the same repository (they used to come from
