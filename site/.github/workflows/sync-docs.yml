@@ -1,0 +1,74 @@
+# Copies this project's design docs (docs/*.md) into theGove/ed-tech-design, at projects/<PROJECT>/.
+# Install as .github/workflows/sync-docs.yml and set PROJECT below. See JOINING.md in ed-tech-design.
+# Needs the secret ED_TECH_DESIGN_DEPLOY_KEY: the private half of a deploy key with write access to ed-tech-design.
+name: Sync design docs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/*.md"
+      - ".github/workflows/sync-docs.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: sync-docs
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PROJECT: availabooks-site # this project's name in ed-tech-design: lowercase letters, digits and dashes
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out this project
+        uses: actions/checkout@v4
+        with:
+          path: project
+
+      - name: Check out ed-tech-design
+        uses: actions/checkout@v4
+        with:
+          repository: theGove/ed-tech-design
+          ssh-key: ${{ secrets.ED_TECH_DESIGN_DEPLOY_KEY }}
+          path: design
+
+      - name: Copy docs
+        run: |
+          set -euo pipefail
+          case "$PROJECT" in
+            "" | CHANGE-ME | *[!a-z0-9-]*) echo "Set PROJECT in sync-docs.yml to this project's name." >&2; exit 1 ;;
+          esac
+          dest="design/projects/$PROJECT"
+          rm -rf "$dest"
+          mkdir -p "$dest"
+          shopt -s nullglob
+          files=(project/docs/*.md)
+          if [ ${#files[@]} -gt 0 ]; then cp "${files[@]}" "$dest/"; fi
+          printf '{\n  "repo": "%s",\n  "commit": "%s",\n  "syncedAt": "%s"\n}\n' \
+            "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$dest/.source.json"
+
+      - name: Commit and push
+        working-directory: design
+        run: |
+          set -euo pipefail
+          git add -A "projects/$PROJECT"
+          if git diff --cached --quiet -- "projects/$PROJECT" ":(exclude)projects/$PROJECT/.source.json"; then
+            echo "Docs unchanged; nothing to sync."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Sync $PROJECT docs from $GITHUB_REPOSITORY@${GITHUB_SHA::7}"
+          for attempt in 1 2 3 4 5; do
+            if git push -q; then exit 0; fi
+            echo "Push rejected (attempt $attempt); another project synced first. Rebasing and retrying."
+            sleep $((attempt * 3))
+            git pull -q --rebase
+          done
+          echo "Could not push after 5 attempts." >&2
+          exit 1
