@@ -39,9 +39,8 @@ export class GitHubError extends Error {
  */
 export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...args) } = {}) {
   async function call(method, path, body, { accept, allow404 = false, allow = [] } = {}) {
-    let response;
-    try {
-      response = await fetchImpl(path.startsWith("http") ? path : `${API}${path}`, {
+    const request = () =>
+      fetchImpl(path.startsWith("http") ? path : `${API}${path}`, {
         method,
         headers: {
           Accept: accept === "raw" ? "application/vnd.github.raw" : accept || "application/vnd.github+json",
@@ -52,8 +51,19 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
         body: body ? JSON.stringify(body) : undefined,
         cache: "no-store",
       });
-    } catch (err) {
-      throw new GitHubError(`Couldn't reach GitHub: ${err.message}`, 0);
+    let response;
+    try {
+      response = await request();
+    } catch {
+      // No answer at all: a dropped connection, or a GitHub error page without CORS headers (a
+      // timeout, say), which the browser hides. Once more after a moment; every call here is safe
+      // to repeat (blobs, trees and commits are named by their content).
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      try {
+        response = await request();
+      } catch (err) {
+        throw new GitHubError(`Couldn't reach GitHub: ${err.message} (${method} ${path.replace(API, "")})`, 0);
+      }
     }
     if (allow404 && response.status === 404) return null;
     if (allow.includes(response.status)) return { status: response.status, body: await response.json().catch(() => null) };
