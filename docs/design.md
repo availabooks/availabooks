@@ -78,6 +78,17 @@ keeps none of it.
 | --- | --- |
 | 7 Dec 2026 | Repo created from availabooks/author-tools and availabooks/site (with history) and book-tools' runtime. author.availabooks.org and availabooks.org deploy from here; availabooks.org publishes `site` branches on a 10-minute schedule. Book betas (a `beta` branch built by book-tools for GitHub Pages) dropped: the author app's preview and a quick publish do that job |
 
+## Planned
+
+- **Shareable drafts of a listed book** (wanted Dec 2026, not started). An author of a book destined for
+  availabooks.org needs an address on GitHub to share before it's published there; today Preview works only in their
+  own browser, and the old `beta` branch is gone. Sketch: an Author Tools action that builds a chosen branch with
+  `target: "pages"` (narration from the `audio` branch) into a separate branch, say `draft-site`, and deploys it to
+  the book repo's GitHub Pages with the existing `pages.yml` flow, so `<owner>.github.io/<book>/` shows the draft.
+  The build should mark the pages as a draft (a banner, `noindex`) and link to the published copy. availabooks.org
+  ignores it, since it only copies `site`. To settle: one draft per book or one per branch, and whether the deploy
+  workflow takes the branch as an input or a second workflow file.
+
 ## Open questions
 
 - **Self-contained books.** Copy a fixed version of `runtime/` into each `site` branch, so one build works on
