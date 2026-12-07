@@ -46,8 +46,10 @@ what is still open. Status as of December 2026.
 
 - **Nothing to install.** Authors need a browser, a GitHub account and an AI assistant. The VS Code extension and the
   separate audio manager were retired in favour of this one page.
-- **One build.** The build that makes the preview is the build that's published, so the preview is exact and no CI
-  runs pandoc for a book's own Pages. Golden tests compare it with the old pandoc + pandoc-crossref builder's output.
+- **One build for every copy.** The build that makes the preview is the build that's published, to the book's own
+  GitHub Pages and to availabooks.org alike, so the preview is exact and no CI runs pandoc. The `site` branch is the
+  hand-off: Author Tools writes it, and every host copies it. Golden tests compare the build with the old pandoc +
+  pandoc-crossref builder's output.
 - **The author's AI does the writing.** Author Tools doesn't edit prose; it keeps the house guide and each book's
   `AGENTS.md` block current (versioned, so books show "out of date" and update with one commit), and checks and
   publishes what the assistant wrote.
@@ -61,8 +63,9 @@ what is still open. Status as of December 2026.
 ## How it fits the other projects
 
 - **[availabooks.org](https://github.com/availabooks/site/blob/main/docs/design.md)** (`availabooks/site`). For listed
-  books, Publish asks availabooks.org to redeploy, using the `SITE_DISPATCH_TOKEN` secret in the book repo. See the first
-  open question.
+  books, Publish asks availabooks.org to redeploy, using the `SITE_DISPATCH_TOKEN` secret in the book repo, and
+  availabooks.org publishes the book's `site` branch: the build made here (decided December 2026; see One build for
+  every copy).
 - **[useMyCloud](https://github.com/availabooks/useMyCloud/blob/main/docs/design.md).** `js/vault.js` uses the
   useMyCloud client SDK (vendored in `js/vendor/usemycloud.js`, version 0.5.0) with `encrypt: true`, so the author's
   GitHub token follows them to any browser while their hub stores only ciphertext. The grant is tied to the origin
@@ -78,13 +81,15 @@ what is still open. Status as of December 2026.
 | Date | What changed |
 | --- | --- |
 | 5 Dec 2026 | Author Tools: preview, publish and narrate books in the browser; New book chooses the owner; merging separated from publishing; voice recorded per narration clip; useMyCloud SDK 0.5.0 (connect with a phone) |
-| 7 Dec | Joined the project family; deploys skip doc-only changes |
+| 7 Dec | Joined the project family; deploys skip doc-only changes. Decided: the `site` branch is what every host publishes |
+
+## Still to do elsewhere
+
+- **availabooks.org must switch to the `site` branch.** Decided December 2026, not built yet: its `assemble.mjs` still
+  clones each book's `manuscript` branch and builds it with book-tools' `availabooks ci-build`. Until it switches, a
+  listed book is built twice and readers may see a copy that differs from the preview. The work is listed in
+  availabooks.org's design doc (Publishing a book). Nothing changes in Author Tools.
 
 ## Open questions
 
-- **Which branch does availabooks.org build from?** Author Tools publishes a finished `site` branch and its
-  `availabooks.yml` expects availabooks.org to copy and index that branch. availabooks.org's `scripts/assemble.mjs`
-  still clones each book's `manuscript` branch and builds it with book-tools' `availabooks ci-build`. Until one side
-  changes, a listed book is built twice, by two different builders, and the published copy may differ from the
-  preview.
 - **Retiring the old paths.** When do the VS Code extension in book-tools and the audio manager stop being supported?
