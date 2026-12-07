@@ -1,0 +1,373 @@
+{
+  "$comment": "The reader-facing components a chapter can use, for AI authors (the authoring connector's list_components/get_component and `availabooks components`). Only developers add entries. Every file in system-files/dev/ must be listed, and 'file' is relative to system-files/ (tests/author/components.test.mjs checks): status public = an author puts it in a chapter on purpose; automatic = loaded for them (config may switch it); internal = not for chapters; deprecated = still works, use replacedBy. Full formats stay in authoring-chapters.md; 'guide' names the section.",
+  "components": [
+    {
+      "id": "a-quiz",
+      "status": "public",
+      "title": "Inline quiz",
+      "file": "dev/a-quiz.js",
+      "summary": "A multiple-choice quiz in the chapter that checks each answer as the reader goes.",
+      "import": "a-quiz",
+      "usage": "A fenced code block with the info string a-quiz. One question per '1. ...' line; choices 'a) ...', with '*' before the correct one; an optional '> ...' line is the explanation shown after answering.",
+      "example": "```a-quiz {randomize=\"true\"}\n1. What score do you need to pass?\na) 60%\n*b) 75%\n> You need 75% to pass.\n```",
+      "attributes": {
+        "randomize": "Optional. Present: questions come in random order."
+      },
+      "notes": [
+        "Practice only: answers are checked as the reader goes, and nothing is graded or saved. The old submit, assessment-id and origin attributes are ignored."
+      ],
+      "source": "books/andylabs/chapters/01-becoming-an-electrician.md"
+    },
+    {
+      "id": "andy",
+      "status": "public",
+      "title": "Circuit lab (Andy Labs)",
+      "file": "dev/andy.js",
+      "summary": "Interactive electrical wiring labs, in a chapter or as a graded assignment.",
+      "import": "andy",
+      "usage": "In a chapter: a Pandoc div with class circuit-lab whose body is the lab's YAML. As an assignment: assessments JSON with assessmentType \"andy\" and either lab (inline YAML) or schema (a lab catalog id), plus text and tasks (one task gives the points).",
+      "example": "::: {.circuit-lab height=\"800\"}\ntitle: Doorbell Demo Lab\npassMessage: Pass\nwires:\n  - { from: buttonFront.sig, to: chime.front, color: red }\n:::",
+      "attributes": {
+        "height": "Optional. The lab's height in pixels.",
+        "YAML keys": "Read by the Andy library (andy.cotc.workers.dev). Copy the shape of an existing lab; the full format isn't documented here."
+      },
+      "requires": [
+        "The Andy library at andy.cotc.workers.dev.",
+        "Assignments: a signed-in reader in a course."
+      ],
+      "source": "books/andylabs/chapters/01-becoming-an-electrician.md; assessments/andy/single-pole-lamp.json"
+    },
+    {
+      "id": "appsscript",
+      "status": "public",
+      "title": "Spreadsheets for Apps Script examples",
+      "file": "dev/appsscript.js",
+      "summary": "Editable Google Sheets look-alike tables, so Apps Script examples in code editors can read and change cells on the page.",
+      "import": "appsscript",
+      "usage": "A fenced code block with class spreadsheet whose body is JSON describing the sheet. Code in monaco code blocks with environment appsscript or appsscriptsheets runs against the nearest sheet above it. Import it together with monaco.",
+      "example": "```{.spreadsheet}\n{\"sheetName\": \"Members\", \"rows\": 16, \"columns\": 8, \"data\": [{\"range\": \"A1:B2\", \"values\": [[\"First Name\", \"Hours\"], [\"Maya\", 24]]}], \"formats\": [{\"range\": \"A1:B1\", \"fontWeight\": \"bold\"}]}\n```",
+      "attributes": {
+        "sheetName": "The sheet's name (for getSheetByName).",
+        "rows, columns": "The grid's size.",
+        "data": "A list of { range, values }.",
+        "formats": "A list of { range, fontWeight | numberFormat | ... }."
+      },
+      "requires": [
+        "monaco, in the same _$_import line: _$_import: monaco, appsscript"
+      ],
+      "source": "books/js/chapters/custom-functions.md"
+    },
+    {
+      "id": "conversation",
+      "status": "public",
+      "title": "Conversation practice",
+      "file": "dev/conversation.js",
+      "summary": "A spoken role-play the reader runs with their own AI assistant, then pastes back a scored results card.",
+      "import": "conversation",
+      "usage": "A Pandoc div with class conversation and a unique id, with optional child divs scene, speech, evaluate and notes. The guide section has the full format.",
+      "example": "::: {.conversation #minutemen place=\"A farm in rural Connecticut\" date=\"May 30, 1775\" ai-role=\"Josiah, a neighbor\" learner-role=\"A young man not yet decided\"}\n::: scene\nTwo neighbors argue over enlisting.\n:::\n::: evaluate\n- **Historical argument**: what to look for.\n:::\n:::",
+      "attributes": {
+        "#id": "Required and unique in the book; saved results are keyed by it, so never rename it after publishing.",
+        "language, place, date, ai-role, learner-role": "Optional; they go into the prompt.",
+        "ends": "Optional. What the reader says to end; default 'end scene'."
+      },
+      "requires": [
+        "The reader's own AI assistant (ChatGPT, Claude, Gemini, ...)."
+      ],
+      "notes": [
+        "The guide says new scenarios are better on conversations.availabooks.org; the in-book block still works."
+      ],
+      "guide": "Conversation practice",
+      "source": "tools/system-files/authoring-chapters.md"
+    },
+    {
+      "id": "interview",
+      "status": "public",
+      "title": "Interview practice",
+      "file": "dev/interview.js",
+      "summary": "The reader interviews a character their own AI assistant plays, then pastes back a debrief card scoring their interviewing.",
+      "import": "interview",
+      "usage": "In the chapter, an empty Pandoc div with class interview and the interview's id. The full block (situation, interviewee, reveal, record, ...) goes in interviews/<id>.md, which is published to EPIC with the book. The guide section has the full format.",
+      "example": "::: {.interview #napkin-deal}\n:::",
+      "attributes": {
+        "#id": "Required and unique; names interviews/<id>.md. Never rename it after publishing.",
+        "interviewee, learner-role, place, date": "On the full block in interviews/<id>.md."
+      },
+      "requires": [
+        "interviews/<id>.md holding the full block.",
+        "The reader's own AI assistant."
+      ],
+      "guide": "Interview practice",
+      "source": "books/blaw/chapters/06-contract-formation.md; books/blaw/interviews/napkin-deal.md"
+    },
+    {
+      "id": "monaco",
+      "status": "public",
+      "title": "Code editor",
+      "file": "dev/monaco.js",
+      "summary": "Turns code blocks into editable code editors, most with a Run button and the output below.",
+      "import": "monaco",
+      "usage": "A fenced code block with class code and an optional environment. Environments: browser (default, runs in the page), javascript, nodejs, html, appsscript, appsscriptsheets, officescriptexcel, officescriptword, jade, none (no Run button), message (plain text). Give it an #id when a tutor lesson should drive it.",
+      "example": "```{.code environment=\"nodejs\"}\nconsole.log(\"hi\")\n```",
+      "attributes": {
+        "environment": "Optional. Default browser.",
+        "#id": "Optional. Lets a tutor lesson (target=\"#id\") or a chapter-walk act refer to it."
+      },
+      "requires": [
+        "Monaco from cdn.jsdelivr.net."
+      ],
+      "guide": "Tutor lessons",
+      "source": "books/js/chapters/first-code.md"
+    },
+    {
+      "id": "muse-simulator",
+      "status": "public",
+      "title": "Muse simulator",
+      "file": "dev/muse-simulator.js",
+      "summary": "A practice Muse phone in the chapter that readers can tap around in, which a tutor lesson can drive step by step.",
+      "import": "muse-simulator",
+      "usage": "A Pandoc div with class simulator, an id and a setup, holding an italic fallback line; usually followed by a tutor lesson targeting it. The guide section has the setups and actions.",
+      "example": "::: {.simulator #simulator-data-controls setup=\"data-controls\"}\n*The interactive simulator appears here.*\n:::",
+      "attributes": {
+        "#id": "How a tutor lesson finds the phone.",
+        "setup": "A scenario name or catalog id (see the guide).",
+        "guide": "Optional. \"external\" hides the built-in note."
+      },
+      "requires": [
+        "Tutor lessons are added by the build when the chapter has a ::: {.tutor} block."
+      ],
+      "guide": "Muse simulator",
+      "source": "books/muse/chapters/01-getting-started-with-muse.md"
+    },
+    {
+      "id": "recap",
+      "status": "public",
+      "title": "RECAP spoken review",
+      "file": "dev/recap.js",
+      "summary": "A spoken end-of-section review (Reflect, Explain, Check, Apply, Progress) the reader runs with their own AI, with a saved results card.",
+      "import": "recap",
+      "usage": "A Pandoc div with class recap and a unique id, with an optional (recommended) child div focus that only the AI sees.",
+      "example": "::: {.recap #offer-and-acceptance-recap scope=\"section\" questions=\"5\"}\n::: focus\nMake sure they can tell an offer from an invitation to negotiate.\n:::\n:::",
+      "attributes": {
+        "#id": "Required and unique; never rename it after publishing.",
+        "questions": "Optional. How many Check questions; default 6, at most 12.",
+        "scope": "Optional. section, subsection, or left out for the whole chapter."
+      },
+      "requires": [
+        "The reader's own AI assistant."
+      ],
+      "guide": "RECAP",
+      "source": "tools/system-files/authoring-chapters.md",
+      "notes": [
+        "knowledge-check is its old name: _$_import: knowledge-check and ::: {.knowledge-check} still work."
+      ]
+    },
+    {
+      "id": "simmy",
+      "status": "public",
+      "title": "Excel simulator (Simmy)",
+      "file": "dev/simmy.js",
+      "summary": "An embedded Excel practice simulator that grades tasks and gives a copyable AI prompt for the ones the reader missed.",
+      "import": "simmy",
+      "usage": "A Pandoc div with class simmy, an id and a src pointing at a published Simmy module, holding an italic fallback line.",
+      "example": "::: {.simmy #ch02-practice src=\"https://simmy-modules.cotc.workers.dev/ch02-managing-workbooks/config.yaml\"}\n*The interactive Excel simulator appears here.*\n:::",
+      "attributes": {
+        "src": "Required. A module's config.yaml URL on simmy-modules.cotc.workers.dev.",
+        "mode": "Optional. movie or kiosk.",
+        "ribbon": "Optional. open or collapsed.",
+        "fit-screen": "Optional. \"true\"."
+      },
+      "requires": [
+        "A Simmy module already published (modules are made in the simmy repository, not in the book)."
+      ],
+      "guide": "Excel simulator (Simmy)",
+      "source": "books/excelcert/chapters/02-managing-workbooks-and-worksheets.md"
+    },
+    {
+      "id": "tutor",
+      "status": "public",
+      "title": "Tutor lesson",
+      "file": "dev/tutor.js",
+      "summary": "A narrated, hands-on lesson where a cursor drives a tool on the page (a code editor, the Muse simulator) while a voice explains.",
+      "import": null,
+      "usage": "A Pandoc div with class tutor whose body is a YAML list of steps, each with a say and/or one action, right after the tool it drives (or with target=\"#id\"). Don't list tutor in _$_import: the build adds it. The guide section lists every action.",
+      "example": "::: {.tutor}\n- type: { text: \"console.log(\\\"Hello from JavaScript\\\")\" }\n  say: \"Let's start with one statement.\"\n- run: {}\n  say: \"Press Run. The greeting appears under the editor.\"\n:::",
+      "attributes": {
+        "target": "Optional. The tool's selector, e.g. \"#first-editor\"; default is the block just before.",
+        "steps": "say, wait, and the tool's actions (monaco: type, point, select, replace, run, pickFunction, reset; Muse: see its guide section)."
+      },
+      "requires": [
+        "A tool that supports lessons: monaco or muse-simulator.",
+        "Narration is made when the book is published."
+      ],
+      "guide": "Tutor lessons",
+      "source": "books/js/chapters/first-code.md"
+    },
+    {
+      "id": "websql",
+      "status": "public",
+      "title": "SQL query box",
+      "file": "dev/websql.js",
+      "summary": "Runnable SQL query boxes backed by a PostgreSQL database in the reader's browser.",
+      "import": "websql",
+      "usage": "A fenced code block with the language sql and class websql.",
+      "example": "```sql {.websql .data-art}\nSELECT name\nFROM   museum;\n```",
+      "attributes": {
+        ".data-art": "Optional. Appears to pick the artist/work/museum sample database. Copy existing chapters of the SQL book for other databases."
+      },
+      "requires": [
+        "The query engine loads from pglite.blogspot.com."
+      ],
+      "notes": [
+        "The engine's code isn't in this repository, so options beyond what existing chapters use are unknown."
+      ],
+      "source": "books/sql/chapters/04-retrieving-data.md"
+    },
+    {
+      "id": "learner-profile",
+      "status": "automatic",
+      "title": "Learner profile",
+      "file": "dev/learner-profile.js",
+      "summary": "A copyable 'what I know so far' profile for the reader's AI, built from the skills taught up to that point.",
+      "import": null,
+      "usage": "Added to every chapter when the book has skills.yaml. Authors may also place empty ::: {.learner-profile} placeholders, and tag teaching content with skill-id classes from skills.yaml (::: {.k7m} or [text]{.k7m}).",
+      "example": "::: {.learner-profile .d18}\n:::",
+      "config": "skills.yaml in the book",
+      "source": "books/js/chapters/apps-script.md"
+    },
+    {
+      "id": "audio-player",
+      "status": "automatic",
+      "title": "Narration bar",
+      "file": "dev/audio-player.js",
+      "summary": "Reads the chapter aloud paragraph by paragraph, highlighting as it goes.",
+      "config": "config.json audioEnabled: true, then narration clips (availabooks audio generate)"
+    },
+    {
+      "id": "feedback",
+      "status": "automatic",
+      "title": "Reader feedback",
+      "file": "dev/feedback.js",
+      "summary": "Readers highlight text and right-click to send the author feedback about it.",
+      "config": "On unless config.json has feedbackEnabled: false"
+    },
+    {
+      "id": "annotations",
+      "status": "automatic",
+      "title": "Highlights and notes",
+      "file": "dev/annotations.js",
+      "summary": "Signed-in readers highlight text and attach notes, kept in their own account (notes-store.js).",
+      "config": "On unless config.json has annotationsEnabled: false"
+    },
+    {
+      "id": "comprehension-prompt",
+      "status": "automatic",
+      "title": "Comprehension prompt",
+      "file": "dev/comprehension-prompt.js",
+      "summary": "A button at the end of each chapter that copies a 'quiz me on this chapter' prompt for the reader's AI.",
+      "config": "Off unless config.json has comprehensionPromptEnabled: true"
+    },
+    {
+      "id": "system",
+      "status": "automatic",
+      "title": "Book shell",
+      "file": "dev/system.js",
+      "summary": "Menu, table of contents, search, the Save your progress menu and chapter navigation on every page."
+    },
+    {
+      "id": "reader-store",
+      "status": "automatic",
+      "title": "Reader store",
+      "file": "dev/reader-store.js",
+      "summary": "Where a signed-in reader's data lives: their Google Drive (through Teather) or their own useMyCloud. AvailaBooks keeps none of it."
+    },
+    {
+      "id": "notes-store",
+      "status": "automatic",
+      "title": "Notes store",
+      "file": "dev/notes-store.js",
+      "summary": "Saves highlights and notes as files in the reader's own account, through the reader store."
+    },
+    {
+      "id": "synced-storage",
+      "status": "automatic",
+      "title": "Synced reader state",
+      "file": "dev/synced-storage.js",
+      "summary": "Saves reader settings and results, in this browser, or in the reader's own account once they sign in."
+    },
+    {
+      "id": "save-status",
+      "status": "automatic",
+      "title": "Save status",
+      "file": "dev/save-status.js",
+      "summary": "Shows signed-in readers when their changes are on the way to their account, and waits for them before following a link."
+    },
+    {
+      "id": "page-volume",
+      "status": "automatic",
+      "title": "Page volume",
+      "file": "dev/page-volume.js",
+      "summary": "One volume and mute setting for every sound on the page."
+    },
+    {
+      "id": "css",
+      "status": "automatic",
+      "title": "Book stylesheet",
+      "file": "dev/css.css",
+      "summary": "Styles chapters, callout boxes and components.",
+      "guide": "Callout boxes"
+    },
+    {
+      "id": "assessment",
+      "status": "internal",
+      "title": "Practice exercise host",
+      "file": "dev/assessment.js",
+      "summary": "Runs practice exercise pages from a book's assessments/*.json (the Upload, Download and Check my work toolbar, and loading the engine named by assessmentType). Nothing is graded: the reader's drafts and checks are kept in their own storage (on the device, and in their Google Drive or useMyCloud when signed in). The in-chapter ::: {.assessment-sql} block links to an exercise and lists the reader's past checks.",
+      "notes": [
+        "Create assignments with new_assessment (connector) or availabooks assessment new."
+      ]
+    },
+    {
+      "id": "sql",
+      "status": "internal",
+      "title": "SQL practice engine",
+      "file": "dev/sql.js",
+      "summary": "Runs exercises with assessmentType \"sql\": one query box per task, checked in the browser against answer keys, with feedback per task. Drafts and the last 10 checks are kept for the reader."
+    },
+    {
+      "id": "sql-grader",
+      "status": "internal",
+      "title": "SQL grader",
+      "file": "dev/sql-grader.js",
+      "summary": "The SQL parser and grader sql.js uses."
+    },
+    {
+      "id": "atlas",
+      "status": "internal",
+      "title": "Excel result page",
+      "file": "dev/atlas.js",
+      "summary": "Draws the result of an Excel (ee-atlas) assignment on the app's result page."
+    },
+    {
+      "id": "annotations-anchor",
+      "status": "internal",
+      "title": "Annotation anchoring",
+      "file": "dev/annotations-anchor.js",
+      "summary": "Finds highlights and notes again after the chapter text changes."
+    },
+    {
+      "id": "qrcode",
+      "status": "internal",
+      "title": "QR code library",
+      "file": "dev/qrcode.js",
+      "summary": "Third-party QR code generator for 'open on your phone' codes."
+    },
+    {
+      "id": "template",
+      "status": "internal",
+      "title": "Page template",
+      "file": "dev/template.html",
+      "summary": "The HTML shell every chapter is built into."
+    }
+  ]
+}

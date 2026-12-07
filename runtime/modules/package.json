@@ -1,0 +1,16 @@
+{
+  "name": "availabooks-system-modules",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Source for system files. Vite bundles each module into ../system-files/dev/.",
+  "scripts": {
+    "dev": "node scripts/dev.js",
+    "build": "node scripts/build.js",
+    "test": "node --test \"*/test/*.test.mjs\""
+  },
+  "devDependencies": {
+    "jsdom": "29.1.1",
+    "vite": "8.1.4"
+  }
+}

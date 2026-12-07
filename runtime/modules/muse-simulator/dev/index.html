@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>muse-simulator (dev)</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 420px; margin: 1rem auto; padding: 0 16px; }
+  label { font-size: 14px; }
+</style>
+</head>
+<body>
+<p>
+  <label>Setup
+    <select id="setup"></select>
+  </label>
+  <label><input type="checkbox" id="dark"> dark</label>
+</p>
+<div id="host"></div>
+<script type="module">
+  // Real source, not the built file. The picker rebuilds the block the way a chapter would.
+  import { SETUP_ALIASES } from "/muse-simulator/src/setups.js"
+  import { mountBlock } from "/muse-simulator/src/mount.js"
+  import "/muse-simulator/src/index.js"
+  import { defineSpacesDemo, SPACES_DEMO_ID } from "/muse-simulator/dev/spaces-demo.js"
+
+  const sel = document.getElementById("setup")
+  const dark = document.getElementById("dark")
+  const host = document.getElementById("host")
+  defineSpacesDemo()
+  const ids = [...new Set(Object.keys(SETUP_ALIASES)), SPACES_DEMO_ID]
+  sel.innerHTML = ids.map((n) => `<option>${n}</option>`).join("")
+  const params = new URLSearchParams(location.search)
+  sel.value = params.get("setup") || ids[0]
+  dark.checked = params.get("theme") === "dark"
+
+  function render() {
+    host.innerHTML = ""
+    const block = document.createElement("div")
+    block.className = "simulator"
+    block.setAttribute("setup", sel.value)
+    if (dark.checked) block.setAttribute("theme", "dark")
+    host.append(block)
+    mountBlock(block)
+    history.replaceState(null, "", `?setup=${sel.value}${dark.checked ? "&theme=dark" : ""}`)
+  }
+  sel.onchange = dark.onchange = render
+  render()
+</script>
+</body>
+</html>

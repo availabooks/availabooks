@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Family trip</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; background: #fff; color: #1a1a1a; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.sub { margin: 0 0 14px; color: #666; font-size: 14px; }
+  .day { border: 1px solid #e3e3e8; border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; }
+  .day h2 { font-size: 15px; margin: 0 0 6px; }
+  label { display: flex; gap: 8px; align-items: center; font-size: 14px; padding: 3px 0; }
+  .done { text-decoration: line-through; color: #999; }
+  #count { font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Family trip: Lake weekend</h1>
+<p class="sub">A pretend app Muse "built". <span id="count">0</span> of 5 done.</p>
+<div class="day"><h2>Friday</h2>
+  <label><input type="checkbox"> Leave by 4 PM</label>
+  <label><input type="checkbox"> Dinner at the diner</label></div>
+<div class="day"><h2>Saturday</h2>
+  <label><input type="checkbox"> Canoe rental, 10 AM</label>
+  <label><input type="checkbox"> Picnic lunch</label>
+  <label><input type="checkbox"> Campfire</label></div>
+<script>
+  const boxes = [...document.querySelectorAll("input")]
+  boxes.forEach(b => b.addEventListener("change", () => {
+    b.parentElement.classList.toggle("done", b.checked)
+    document.getElementById("count").textContent = boxes.filter(x => x.checked).length
+  }))
+</script>
+</body>
+</html>
