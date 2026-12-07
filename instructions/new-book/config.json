@@ -1,0 +1,18 @@
+{
+  "title": "{{title}}",
+  "authors": [
+    "{{author}}"
+  ],
+  "appSlug": "{{slug}}",
+  "versions": {
+    "default": {
+      "chapters": [
+        {
+          "id": "coming-soon",
+          "title": "Coming Soon",
+          "filename": "1.html"
+        }
+      ]
+    }
+  }
+}

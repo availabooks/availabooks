@@ -1,0 +1,7 @@
+{
+  "title": "A small assessment",
+  "text": "Answer the <b>question</b>.",
+  "assessmentType": "sql",
+  "schema": "demo",
+  "tasks": [{ "text": "Select one.", "start": "", "key": ["SELECT 1"], "lines": 3, "points": 10 }]
+}

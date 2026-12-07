@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- The VoiceWave Narration extension finds this page by this tag. -->
+    <meta name="availabooks-audio-manager" content="1" />
+    <title>Availabooks Author Tools</title>
+    <link rel="stylesheet" href="css/app.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <h1>Availabooks Author Tools</h1>
+        <span class="subtitle">Preview, publish and narrate your book · <a href="start.html">Getting started</a></span>
+      </div>
+      <div class="topbar-right">
+        <span id="ext-status" class="pill pill-off" title="The VoiceWave Narration extension sends narration clips to this page">Extension not connected</span>
+        <span id="user-box" hidden>
+          <img id="user-avatar" alt="" />
+          <span id="user-login"></span>
+          <span id="token-source" class="pill pill-off"></span>
+          <details id="sign-out-menu">
+            <summary class="link-btn">Sign out</summary>
+            <div class="menu">
+              <button id="sign-out">Sign out on this device</button>
+              <button id="sign-out-forget" hidden>Sign out and delete the token from my cloud</button>
+            </div>
+          </details>
+        </span>
+      </div>
+    </header>
+
+    <main>
+      <section id="sign-in" class="card narrow" hidden>
+        <h2>Sign in</h2>
+
+        <div id="cloud-sign-in" class="cloud-box">
+          <h3>Use the token saved in your cloud</h3>
+          <p class="hint">
+            If you saved your token in your own <a href="https://usemycloud.org" target="_blank" rel="noopener">UseMyCloud</a>
+            hub, connect it and you're signed in. The token is saved encrypted in your own cloud; only this page can unlock it.
+          </p>
+          <form id="cloud-form">
+            <input id="cloud-hub" placeholder="Your cloud name" autocomplete="off" />
+            <button type="submit">Connect my cloud</button>
+          </form>
+          <p id="cloud-error" class="error"></p>
+        </div>
+
+        <h3>Or paste a GitHub token</h3>
+        <p id="cloud-replace-note" class="warn-note" hidden></p>
+        <p>
+          Your book lives in a GitHub repository, and this page works on it directly. It runs entirely in your browser: the
+          token is sent only to GitHub.
+        </p>
+        <ol>
+          <li>
+            Make a
+            <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained token</a>.
+            Set <b>Resource owner</b> to the account that owns your books, choose <b>All repositories</b> (so New book works) or
+            just your book repositories, and give it these <b>Repository permissions</b>:
+            <ul class="perms">
+              <li><b>Contents: Read and write</b>: to read your chapters and save builds and narration.</li>
+              <li><b>Workflows: Read and write</b>: to install the workflow that puts your book online.</li>
+              <li><b>Actions: Read and write</b>: to start that workflow and show how it went.</li>
+              <li><b>Pages: Read and write</b>: to turn on GitHub Pages for your book.</li>
+              <li><b>Administration: Read and write</b>: only to make new book repositories.</li>
+            </ul>
+          </li>
+          <li>Paste it here.</li>
+        </ol>
+        <form id="sign-in-form">
+          <input id="token-input" type="password" autocomplete="off" placeholder="github_pat_…" required />
+          <label class="check"><input id="remember-token" type="checkbox" checked /> Remember on this device</label>
+          <button type="submit" class="primary">Sign in</button>
+        </form>
+        <p id="sign-in-error" class="error"></p>
+        <p class="hint">
+          A classic token with the <code>repo</code> and <code>workflow</code> scopes works too. An organization may need to
+          approve a fine-grained token before it works.
+        </p>
+      </section>
+
+      <div id="cloud-offer" class="card offer" hidden>
+        <p>
+          <b>Save this token to your own cloud</b> so you don't have to paste it again on another computer or browser. It's
+          encrypted before it leaves this page.
+        </p>
+        <form id="cloud-offer-form">
+          <input id="cloud-offer-hub" placeholder="Your cloud name" autocomplete="off" />
+          <button type="submit" class="primary">Connect &amp; save</button>
+          <button type="button" id="cloud-offer-dismiss">Not now</button>
+          <a href="https://usemycloud.org" target="_blank" rel="noopener" class="hint">What's UseMyCloud?</a>
+        </form>
+        <p id="cloud-offer-error" class="error"></p>
+      </div>
+
+      <div id="workspace" hidden>
+        <aside class="card repo-picker">
+          <div class="row-between">
+            <h2>Books</h2>
+            <button id="new-book-open" class="primary small-btn">New book</button>
+          </div>
+          <input id="repo-filter" type="search" placeholder="Filter repositories" />
+          <label class="check small"><input id="books-only" type="checkbox" checked /> Only repositories with a <code>config.json</code></label>
+          <ul id="repo-list"></ul>
+          <p id="repo-status" class="hint"></p>
+          <form id="repo-manual">
+            <input id="repo-manual-input" placeholder="owner/repo" />
+            <button type="submit">Open</button>
+          </form>
+        </aside>
+
+        <section class="repo-view">
+          <div id="repo-empty" class="card">
+            <h2>Pick a book</h2>
+            <p>Choose a book on the left, or make a new one.</p>
+            <p class="hint">
+              New to this? <a href="start.html">Getting started</a> walks through writing a book with an AI assistant and
+              publishing it from here.
+            </p>
+          </div>
+
+          <div id="new-book" class="card" hidden>
+            <h2>New book</h2>
+            <p>
+              Makes a GitHub repository for the book, under your account or an organization, with a starter chapter, the instructions AI assistants
+              follow, and the workflow that publishes it to GitHub Pages.
+            </p>
+            <form id="new-book-form" class="stack">
+              <label>Title <input id="nb-title" required placeholder="An Introduction to …" /></label>
+              <label>Your name, as the author <input id="nb-author" required /></label>
+              <label>Owner <select id="nb-owner"></select></label>
+              <label>Repository name <input id="nb-repo" required pattern="[A-Za-z0-9._-]+" /></label>
+              <label class="check"><input id="nb-private" type="checkbox" /> Private repository</label>
+              <p class="hint">
+                A fine-grained token can only make repositories for the owner it was made for (its <b>Resource owner</b>),
+                and only when it has access to <b>All repositories</b>. A private repository still publishes a public book on GitHub Pages, but needs a paid GitHub plan for Pages.
+              </p>
+              <div>
+                <button type="submit" class="primary">Make the book</button>
+                <button type="button" id="nb-cancel">Cancel</button>
+              </div>
+            </form>
+            <ul id="nb-steps" class="steps" aria-live="polite"></ul>
+            <p id="nb-status" class="hint"></p>
+            <div id="nb-done" hidden>
+              <h3>Your book is ready</h3>
+              <ol>
+                <li>
+                  Open <a href="https://claude.ai/code" target="_blank" rel="noopener">Claude Code on the web</a>, connect GitHub if
+                  it asks, and start a session on <b id="nb-done-repo"></b>.
+                </li>
+                <li>Say <i>"Let's plan the book."</i> The assistant interviews you and drafts a chapter list.</li>
+                <li>When it has pushed its work, come back here, pick its branch and press <b>Build preview</b>.</li>
+              </ol>
+              <button id="nb-done-open" class="primary">Open the book here</button>
+            </div>
+          </div>
+
+          <div id="repo-panel" hidden>
+            <div class="card">
+              <div class="repo-head">
+                <div>
+                  <h2 id="repo-title"></h2>
+                  <p class="muted">
+                    <span id="repo-target" class="pill"></span>
+                    <a id="repo-site-link" target="_blank" rel="noopener">published book</a> ·
+                    <a id="repo-github-link" target="_blank" rel="noopener">on GitHub</a>
+                  </p>
+                </div>
+                <div class="repo-links">
+                  <label>Branch <select id="branch-select"></select></label>
+                  <button id="repo-refresh">Refresh</button>
+                </div>
+              </div>
+              <ul id="setup-notes" class="setup-notes"></ul>
+              <nav class="tabs" role="tablist">
+                <button role="tab" data-tab="preview" class="active">Preview</button>
+                <button role="tab" data-tab="publish">Publish</button>
+                <button role="tab" data-tab="instructions">AI instructions</button>
+                <button role="tab" data-tab="audio">Audio</button>
+              </nav>
+            </div>
+
+            <!-- Preview -->
+            <div class="tab-panel" data-panel="preview">
+              <div class="card">
+                <div class="row-between">
+                  <p id="preview-status" class="hint">Build the branch to see it as readers will.</p>
+                  <button id="preview-build" class="primary">Build preview</button>
+                </div>
+                <ul id="preview-steps" class="steps" aria-live="polite" hidden></ul>
+                <details id="check-box" hidden>
+                  <summary id="check-summary"></summary>
+                  <ul id="check-list" class="check-list"></ul>
+                </details>
+              </div>
+              <div class="card preview-card" id="preview-card" hidden>
+                <div class="row-between">
+                  <span class="hint">Preview of <b id="preview-branch"></b> at <code id="preview-commit"></code></span>
+                  <a id="preview-open" target="_blank" rel="noopener">Open in a new tab</a>
+                </div>
+                <iframe id="preview-frame" title="Book preview"></iframe>
+              </div>
+            </div>
+
+            <!-- Publish -->
+            <div class="tab-panel" data-panel="publish" hidden>
+              <div class="card" id="merge-card" hidden>
+                <h3>Merge <span id="merge-branch-name"></span> into manuscript</h3>
+                <p id="merge-summary"></p>
+                <ul id="merge-files" class="file-list"></ul>
+                <div><button id="merge-go" class="primary">Merge into manuscript</button></div>
+                <p id="merge-status" class="hint"></p>
+              </div>
+              <div class="card">
+                <h3>Publish manuscript</h3>
+                <p id="publish-explain"></p>
+                <p id="publish-state"></p>
+                <div id="narration-off" class="warn-note" hidden>
+                  <p id="narration-off-text"></p>
+                  <button id="narration-on">Turn narration on</button>
+                  <span id="narration-on-status" class="hint"></span>
+                </div>
+                <label class="check"><input id="publish-anyway" type="checkbox" /> Publish even if the check finds problems</label>
+                <div><button id="publish-go" class="primary">Publish</button></div>
+                <ul id="publish-steps" class="steps" aria-live="polite" hidden></ul>
+                <p id="publish-status" class="hint"></p>
+                <div id="publish-problems" hidden>
+                  <ul id="publish-problem-list" class="check-list"></ul>
+                </div>
+              </div>
+              <div class="card">
+                <div class="row-between">
+                  <h3>Recent publishing runs</h3>
+                  <button id="runs-refresh">Refresh</button>
+                </div>
+                <ul id="runs-list" class="runs-list"></ul>
+              </div>
+            </div>
+
+            <!-- AI instructions -->
+            <div class="tab-panel" data-panel="instructions" hidden>
+              <div class="card">
+                <h3>Instructions for AI assistants</h3>
+                <p>
+                  The book carries the house rules for writing it, in <code>.claude/skills/availabooks/</code>, and its
+                  <code>AGENTS.md</code> tells every assistant (Claude, Codex, Copilot, Cursor and others) to read them. Your
+                  own rules for this book go in <code>AGENTS.md</code>, outside the part this page manages.
+                </p>
+                <p id="instr-status"></p>
+                <ul id="instr-files" class="file-list"></ul>
+                <button id="instr-update" class="primary" hidden>Update the instructions</button>
+                <p id="instr-result" class="hint"></p>
+              </div>
+            </div>
+
+            <!-- Audio -->
+            <div class="tab-panel" data-panel="audio" hidden>
+              <div class="card">
+                <div class="row-between">
+                  <div>
+                    <h3>Narration</h3>
+                    <p id="repo-summary" class="muted"></p>
+                    <p id="narration-voices" class="muted"></p>
+                    <p id="open-book-status" class="hint"></p>
+                  </div>
+                  <div class="repo-links">
+                    <button id="open-book" class="primary" title="Open the published book in another tab for narration">Open the book</button>
+                    <a id="repo-branch-link" target="_blank" rel="noopener">audio branch</a>
+                  </div>
+                </div>
+                <details>
+                  <summary>How narration works</summary>
+                  <ol>
+                    <li><b>The published book</b>: the VoiceWave Narration extension reads every chapter's text from it.</li>
+                    <li><b>VoiceWave</b> (<code>space.voicewave.ai</code>, logged in): the extension makes each clip there.</li>
+                    <li><b>This page</b>, signed in: each clip comes here and is committed to the book's <code>audio</code> branch.</li>
+                  </ol>
+                  <p>Keep all three open while a book is being narrated. Publishing again puts the new clips in the book.</p>
+                </details>
+              </div>
+
+              <div class="card">
+                <h3>Upload clips</h3>
+                <div id="dropzone" tabindex="0">
+                  <p><b>Drop MP3 files here</b> or <label class="link-btn" for="file-input">choose files</label></p>
+                  <p class="hint">Each file is saved under its name, which must be a clip id from the book, such as <code>k3f9a2.mp3</code>. A clip that already exists is replaced.</p>
+                  <input id="file-input" type="file" accept=".mp3,audio/mpeg" multiple hidden />
+                </div>
+                <div id="rename-box" hidden>
+                  <p>
+                    <b id="rename-file"></b> isn't named like a clip id. Save it as
+                    <input id="rename-id" placeholder="clip id" size="14" />.mp3
+                    <button id="rename-ok" class="primary">Save</button>
+                    <button id="rename-skip">Skip</button>
+                  </p>
+                </div>
+                <p id="upload-status" class="hint"></p>
+              </div>
+
+              <div class="card" id="pending-card">
+                <div class="row-between">
+                  <h3>Waiting to commit <span id="pending-count" class="muted"></span></h3>
+                  <div>
+                    <button id="commit-now" class="primary">Commit now</button>
+                  </div>
+                </div>
+                <p id="commit-status" class="hint"></p>
+                <ul id="pending-list" class="clip-list"></ul>
+              </div>
+
+              <div class="card">
+                <div class="row-between">
+                  <h3>Clips on the audio branch <span id="clip-count" class="muted"></span></h3>
+                  <div class="clip-tools">
+                    <input id="clip-filter" type="search" placeholder="Filter by id" />
+                    <button id="delete-selected" class="danger" disabled>Delete selected</button>
+                  </div>
+                </div>
+                <ul id="clip-list" class="clip-list"></ul>
+                <button id="clip-more" hidden>Show more</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section class="card log-card">
+        <h3>Activity</h3>
+        <ol id="log"></ol>
+      </section>
+    </main>
+
+    <script type="module" src="js/app.js"></script>
+  </body>
+</html>

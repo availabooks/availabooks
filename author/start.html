@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Getting started · Availabooks Author Tools</title>
+    <link rel="stylesheet" href="css/app.css" />
+    <style>
+      .guide {
+        max-width: 46rem;
+        margin: 0 auto;
+      }
+      .guide li {
+        margin: 0.35rem 0;
+      }
+      .guide h2 {
+        margin-top: 0.5rem;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <h1>Availabooks Author Tools</h1>
+        <span class="subtitle"><a href="./">Open Author Tools</a></span>
+      </div>
+    </header>
+    <main class="guide">
+      <section class="card">
+        <h2>Writing a book with an AI assistant</h2>
+        <p>
+          You need nothing installed. Your book lives in a GitHub repository. You write it together with an AI assistant
+          that works on that repository in your browser, such as Claude Code on the web. This page, Author Tools, shows
+          you the book as readers will see it and publishes it.
+        </p>
+        <p>
+          Publishing is free on GitHub Pages, at <code>https://&lt;you&gt;.github.io/&lt;book&gt;/</code>. A book
+          approved for availabooks.org publishes there instead, from the same button.
+        </p>
+      </section>
+
+      <section class="card">
+        <h2>1. Get a GitHub account and a token</h2>
+        <ol>
+          <li>Sign up at <a href="https://github.com/signup" target="_blank" rel="noopener">github.com</a> if you don't have an account.</li>
+          <li>
+            Make a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained token</a>
+            with access to <b>All repositories</b> and these repository permissions, each set to <b>Read and write</b>:
+            Contents, Workflows, Actions, Pages and Administration. The sign-in page explains what each one is for.
+          </li>
+          <li>Open <a href="./">Author Tools</a> and paste the token. You can save it in your own UseMyCloud hub so you only paste it once.</li>
+        </ol>
+      </section>
+
+      <section class="card">
+        <h2>2. Make the book</h2>
+        <ol>
+          <li>In Author Tools, press <b>New book</b>, give the title and your name, and press <b>Make the book</b>.</li>
+          <li>
+            This makes a repository with a starter chapter, the instructions every AI assistant follows when it works on an
+            Availabooks book, and the workflow that publishes it.
+          </li>
+        </ol>
+        <p class="hint">Already have a book repository? Open it in Author Tools and use the <b>AI instructions</b> tab to add the instructions.</p>
+      </section>
+
+      <section class="card">
+        <h2>3. Work with your AI assistant</h2>
+        <ol>
+          <li>
+            Open <a href="https://claude.ai/code" target="_blank" rel="noopener">Claude Code on the web</a>, connect your GitHub
+            account when it asks, and start a session on your book's repository.
+          </li>
+          <li>
+            The first time, say <i>"Let's plan the book."</i> The assistant interviews you about the book, then drafts a file for
+            each chapter with a summary of what it will cover.
+          </li>
+          <li>
+            After that, ask for whatever you want: write a chapter from your notes, add a quiz, tighten a section, add a figure.
+            Upload images to the session, or add them to the repository's <code>images/</code> folder on GitHub.
+          </li>
+          <li>The assistant saves its work to its own branch of the repository. Nothing goes online until you publish.</li>
+        </ol>
+        <p class="hint">
+          Any assistant that can work on a GitHub repository can do this: the book's <code>AGENTS.md</code> tells it where the
+          house rules are.
+        </p>
+      </section>
+
+      <section class="card">
+        <h2>4. Preview and publish</h2>
+        <ol>
+          <li>In Author Tools, open the book and pick the assistant's branch from the <b>Branch</b> list.</li>
+          <li>
+            Press <b>Build preview</b>. The book is built in your browser and shown exactly as it will be published. The check
+            above the preview lists anything broken, with a link to the line; ask the assistant to fix it.
+          </li>
+          <li>
+            When you're happy, open <b>Publish</b> and press <b>Merge into manuscript</b>. That adds the branch's work to the
+            book's main branch, <code>manuscript</code>. You can merge several branches before publishing.
+          </li>
+          <li>
+            Then press <b>Publish</b>, which builds <code>manuscript</code> and puts it online a few minutes later, with search.
+          </li>
+          <li>Start your next assistant session from <code>manuscript</code>, so it begins with everything you've merged.</li>
+        </ol>
+      </section>
+
+      <section class="card">
+        <h2>Narration</h2>
+        <p>
+          Books can read themselves aloud. Narration is recorded with the VoiceWave Narration browser extension and saved
+          through the <b>Audio</b> tab, to the book's <code>audio</code> branch. Publishing again puts the new recordings in
+          the book.
+        </p>
+      </section>
+    </main>
+  </body>
+</html>

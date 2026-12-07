@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Fixture Book</title>
+<!-- external libraries -->
+<script src="https://unpkg.com/turndown/dist/turndown.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/vanjs-org/van/public/van-1.6.1.nomodule.min.js" type="text/javascript"></script>
+<!-- font links -->
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet"/>
+<!-- button icon -->
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" rel="stylesheet"/>
+<link rel="stylesheet" href="https://availabooks.org/dev/css.css"/>
+<script src="https://availabooks.org/dev/reader-store.js" defer></script>
+<script src="https://availabooks.org/dev/synced-storage.js" defer></script>
+<script src="https://availabooks.org/dev/notes-store.js" defer></script>
+<script src="https://availabooks.org/dev/save-status.js" defer></script>
+<script src="https://availabooks.org/dev/page-volume.js" defer></script>
+<script src="https://availabooks.org/dev/system.js" defer></script>
+<script src="https://availabooks.org/dev/monaco.js" defer></script>
+<script src="https://availabooks.org/dev/recap.js" defer></script>
+<script src="https://availabooks.org/dev/audio-player.js" defer></script>
+<script src="https://availabooks.org/dev/tutor.js" defer></script>
+<script src="https://availabooks.org/dev/feedback.js" defer></script>
+<script src="https://availabooks.org/dev/learner-profile.js" defer></script>
+<script src="https://availabooks.org/dev/annotations-anchor.js" defer></script>
+<script src="https://availabooks.org/dev/annotations.js" defer></script>
+<script type="text/javascript">
+	// `|| location.origin` matters even though https://availabooks.org is
+	// usually "" (root-relative, see the <head> comment above): several
+	// frozen tools/system-files modules (assessment.js, sql.js) branch on
+	// `window.SYSTEM_FILES_BASE` being *truthy* to decide "are we
+	// Cloudflare-hosted at all" before building their own lazy-load URLs —
+	// an empty string would read as false and misroute them into decommissioned
+	// Blogger-JSONP code. This keeps the static tags above root-relative
+	// (fast, no extra hop) while still giving those modules a real,
+	// always-truthy origin to build their own dev-relative
+	// URLs from.
+	const SYSTEM_FILES_BASE = "https://availabooks.org" || location.origin
+	const SYSTEM_VERSION = "dev"
+	// Mirrored onto window so other system modules (sql.js, assessment.js,
+	// etc.) can still build SYSTEM_FILES_BASE/SYSTEM_VERSION-relative URLs
+	// for scripts they only decide to lazily load once the page is already
+	// running (e.g. sql-grader.js).
+	window.SYSTEM_FILES_BASE = SYSTEM_FILES_BASE
+	window.SYSTEM_VERSION = SYSTEM_VERSION
+
+    function loadCrossOrigin(src){
+        const script = document.createElement("script");
+        script.src = src
+        document.head.appendChild(script);
+    }
+
+    // Still needed: other frozen system modules (sql.js, websql.js,
+    // assessment.js) make their own independent Blogger JSONP calls with
+    // &callback=loadCode — this isn't dead code just because our own
+    // system.js/css.css loading stopped using it.
+    function loadCode(x){
+      injectJs(x.feed.entry[0].content.$t)
+    }
+
+    function injectJs(code){
+      const s = document.createElement(`script`)
+      s.replaceChildren(code)
+      document.head.appendChild(s)
+    }
+
+    function loadBook() {
+      // Unlike Blogger, this page's own origin serves book.json as a plain
+      // static JSON asset (see staticSite.js's buildBookJson) — no feed
+      // shape to unwrap, just fetch and hand it to initialize(). Relative
+      // (not root-relative) so it still resolves correctly when served
+      // under a path prefix (e.g. availabooks.org/js/).
+      fetch('book.json')
+        .then((response) => response.json())
+        .then((bookInfo) => initialize(bookInfo));
+    }
+  </script>
+</head>
+<body>
+<div id="msg-galley"></div>
+<div class="index-boxnbt">
+<header class="entry-header" style="display:flex;align-items:center;justify-content:space-between;">
+<button type="button" class="material-symbols-outlined menu-button open-menu-button" onclick="showMenu()" aria-label="Contents and tools" aria-controls="menu" aria-expanded="false">menu</button>
+<h1 class="post-title entry-title" itemprop="headline"><span id='title'>Welcome</span></h1>
+<button type="button" class="material-symbols-outlined menu-button login-button" onclick="handleLogin()" title="Log in" aria-label="Log in" aria-expanded="false">person</button>
+</header>
+<div id="menu" role="dialog" aria-label="Contents and tools" hidden></div>
+<div class="post-body entry-content" data-pagefind-body><h1 data-pagefind-meta="title" data-block-id="dvjnje" data-audio-id="dvjnje">Chapter 1: Welcome</h1><div class="learner-profile-start"></div><div class="objectives" data-block-id="a7153y" data-audio-id="a7153y">
+<ul>
+<li>Read a chapter</li>
+<li>Follow a <a href="2.html#link-to-figures" class="book-link">Chapter 2. Figures &amp; Links: link to figures</a></li>
+</ul>
+</div>
+<h2 data-number="1.1" id="getting-started" data-block-id="br8929" data-audio-id="br8929"><span class="header-section-number">1.1</span> Getting started</h2>
+<p data-block-id="crl9u8" data-audio-id="crl9u8">This paragraph has a footnote.<a href="#fn1" class="footnote-ref" id="fnref1" role="doc-noteref"><sup>1</sup></a> It's "quoted" -- with dashes, and <span lang="la">Latin text</span>.</p>
+
+<p data-skills="k7m" data-block-id="l994d9" data-audio-id="l994d9">Variables hold values. You change a variable's value with =.</p>
+
+<div class="note" data-block-id="y4yyek" data-audio-id="y4yyek">
+<p>A note callout with <strong>bold</strong> text.</p>
+</div>
+
+<div class="short" data-block-id="qbc2zs" data-audio-id="qbc2zs">
+<p>Only the short version shows this paragraph.</p>
+</div>
+<p data-block-id="2q4ard" data-audio-id="2q4ard">See the coat in <a href="2.html#fig:coat" class="figure-link">fig. 2.2</a> for details.</p>
+<pre id="greet" class="code" data-environment="browser" data-block-id="s8j6ov" data-audio-id="s8j6ov"><code>// Write a function called add</code></pre>
+<div class="availatutor-lesson" data-lesson="{&quot;version&quot;:1,&quot;target&quot;:null,&quot;steps&quot;:[{&quot;say&quot;:&quot;Let's write a function that adds two numbers.&quot;},{&quot;say&quot;:&quot;We start with the function keyword, then name it add.&quot;,&quot;action&quot;:&quot;type&quot;,&quot;args&quot;:{&quot;text&quot;:&quot;function add(a, b) {\n  return a + b;\n}&quot;}},{&quot;action&quot;:&quot;run&quot;,&quot;args&quot;:{},&quot;silent&quot;:true}]}"></div>
+<div class="availatutor-act" data-act="{&quot;version&quot;:1,&quot;steps&quot;:[{&quot;action&quot;:&quot;type&quot;,&quot;args&quot;:{&quot;on&quot;:&quot;#greet&quot;,&quot;text&quot;:&quot;console.log(1)&quot;}},{&quot;action&quot;:&quot;run&quot;,&quot;args&quot;:{&quot;on&quot;:&quot;#greet&quot;}}]}"></div>
+<h2 data-number="1.2" id="second-section" data-block-id="y4cmjb" data-audio-id="y4cmjb"><span class="header-section-number">1.2</span> Second section</h2>
+<p data-block-id="qkyuo4" data-audio-id="qkyuo4">Mr. Smith arrived at 3 p.m. on the train. He was tired. Dr. Jones met him at the station, and they walked to the inn together while it rained.</p>
+<section id="footnotes" class="footnotes footnotes-end-of-document" role="doc-endnotes">
+<hr>
+<ol>
+<li id="fn1"><p>The footnote's text.<a href="#fnref1" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+</ol>
+</section>
+<div class="learner-profile-end"></div><script type="application/json" id="audio-manifest">[{"id":"dvjnje","src":"/audio/fixture/dvjnje.mp3"},{"id":"a7153y","src":"/audio/fixture/a7153y.mp3"},{"id":"br8929","src":"/audio/fixture/br8929.mp3"},{"id":"crl9u8","src":"/audio/fixture/crl9u8.mp3"},{"id":"l994d9","src":"/audio/fixture/l994d9.mp3"},{"id":"y4yyek","src":"/audio/fixture/y4yyek.mp3"},{"id":"qbc2zs","src":"/audio/fixture/qbc2zs.mp3"},{"id":"2q4ard","src":"/audio/fixture/2q4ard.mp3"},{"id":"s8j6ov","src":"/audio/fixture/s8j6ov.mp3"},{"id":"y4cmjb","src":"/audio/fixture/y4cmjb.mp3"},{"id":"qkyuo4","src":"/audio/fixture/qkyuo4.mp3"}]</script></div>
+</div>
+</body>
+</html>

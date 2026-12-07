@@ -1,0 +1,25 @@
+{
+  "title": "Fixture Book",
+  "authors": ["Ada Author", "Ben Writer"],
+  "subject": "Testing",
+  "description": "A small book that exercises the build.",
+  "chapterLabel": "Chapter",
+  "appSlug": "fixture",
+  "audioEnabled": true,
+  "heroImage": "a.png",
+  "versions": {
+    "full": {
+      "chapters": [
+        { "id": "welcome", "title": "Welcome", "filename": "1.html" },
+        { "id": "figures", "title": "Figures & Links", "filename": "2.html" },
+        { "id": "extras", "title": "Extras", "filename": "a.html", "appendix": true }
+      ]
+    },
+    "short": {
+      "chapters": [
+        { "id": "welcome", "title": "Welcome", "filename": "1.html" },
+        { "id": "figures", "title": "Figures & Links", "filename": "2.html" }
+      ]
+    }
+  }
+}

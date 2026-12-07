@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="../../css/app.css" />
+<body style="padding:1rem">
+<ul id="a" class="steps"></ul>
+<ul id="b" class="steps"></ul>
+<script type="module">
+  import { stepList } from "../../js/steps.js";
+  const a = stepList(document.getElementById("a"));
+  a.progress("Reading manuscript…");
+  a.progress("Downloading the book's text: 12 of 40 files", { detail: true });
+  a.progress("Building and checking the book…");
+  a.progress("Building 3.html from chapters/03.md", { detail: true });
+  a.progress("Uploading changed pages (4)…");
+  a.progress("2 of 4", { detail: true });
+  const b = stepList(document.getElementById("b"));
+  b.progress("Reading manuscript…");
+  b.progress("Building and checking the book…");
+  b.fail("The check found 2 problem(s).");
+  b.warn("Something to know");
+  const items = [...document.querySelectorAll("li")].map((li) => li.querySelector(".step-icon").className + "|" + li.textContent);
+  window.result = JSON.stringify(items);
+</script>

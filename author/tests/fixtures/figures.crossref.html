@@ -1,0 +1,25 @@
+<h2 data-number="3.1" id="section"><span class="header-section-number">3.1</span> Section</h2>
+<p>See <a href="#fig:a">fig. 1</a> and <a href="#fig:b">fig. 2</a> and fig. <strong>¿fig:missing?</strong> and both figs. <a href="#fig:a">1</a>, <a href="#fig:b">2</a>. Also later <a href="#fig:c">fig. 3</a>.</p>
+<figure id="fig:a">
+<img src="images/a.png" width="400" alt="Figure 1: Alpha caption here" />
+<figcaption aria-hidden="true">Figure 1: Alpha <em>caption</em> here</figcaption>
+</figure>
+<figure>
+<img src="images/n.png" alt="No label figure" />
+<figcaption aria-hidden="true">No label figure</figcaption>
+</figure>
+<p>Inline <img src="images/i.png" alt="inline img" /> text.</p>
+<figure id="fig:b">
+<img src="images/b.png" title="title" alt="Figure 2: Beta caption" />
+<figcaption aria-hidden="true">Figure 2: Beta caption</figcaption>
+</figure>
+<div class="note">
+<figure id="fig:c">
+<img src="images/c.png" alt="Figure 3: Gamma in div" />
+<figcaption aria-hidden="true">Figure 3: Gamma in div</figcaption>
+</figure>
+</div>
+<p>Text with fig ref at start <a href="#fig:c">fig. 3</a> and capital <a href="#fig:a">Fig. 1</a> and suppressed <a href="#fig:a">1</a> and <a href="#fig:a">see 1, p. 3</a>.</p>
+<p><img src="images/empty.png" id="fig:empty" /></p>
+<h2 data-number="3.2" id="another"><span class="header-section-number">3.2</span> Another</h2>
+<p>Ref to empty fig. <strong>¿fig:empty?</strong>.</p>

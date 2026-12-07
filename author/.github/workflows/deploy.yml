@@ -1,0 +1,71 @@
+# Publishes Author Tools to GitHub Pages (author.availabooks.org, see CNAME)
+# on every push to main, except pushes that change only design docs. pandoc.wasm
+# and the bundles in gen/ aren't committed, so they're made here. Needs
+# Settings > Pages > Source: "GitHub Actions".
+name: Deploy Author Tools
+
+on:
+  push:
+    branches: [main]
+    # Design docs and the docs sync don't change the site, so they don't redeploy it.
+    paths-ignore:
+      - "docs/**"
+      - "AGENTS.md"
+      - ".github/workflows/sync-docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Fetch pandoc.wasm
+        run: npm run fetch-pandoc
+
+      - name: Test
+        run: npm test
+
+      - name: Bundle
+        run: npm run bundle
+
+      - name: Lay out the site
+        run: |
+          mkdir _site
+          # build/ is served too: the page imports a few of its plain modules (sha1.js).
+          cp -r index.html start.html sw.js CNAME .nojekyll css js build gen _site/
+          mkdir -p _site/vendor && cp -r vendor/pandoc _site/vendor/
+          du -sh _site
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

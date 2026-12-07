@@ -1,0 +1,201 @@
+// Tests js/github.js against an in-memory stand-in for GitHub's Git Data API.
+//   node --test tests/
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createGitHub } from "../js/github.js";
+
+/** Just enough of api.github.com for one repository. */
+function fakeGitHub() {
+  let n = 0;
+  const sha = () => `sha${++n}`.padEnd(40, "0");
+  const blobs = new Map(); // sha -> Uint8Array
+  const trees = new Map(); // sha -> Map(path -> blob sha)
+  const commits = new Map(); // sha -> { tree, parents }
+  const refs = new Map(); // "heads/audio" -> commit sha
+  const hooks = { beforeRefUpdate: null };
+
+  const json = (status, body) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+  async function handle(method, fullPath, body) {
+    const path = fullPath.replace(/\?.*$/, "");
+    let m;
+    if ((m = /^\/repos\/o\/r\/git\/ref\/heads\/(.+)$/.exec(path)) && method === "GET") {
+      const target = refs.get(`heads/${m[1]}`);
+      return target ? json(200, { object: { sha: target } }) : json(404, { message: "Not Found" });
+    }
+    if ((m = /^\/repos\/o\/r\/git\/refs\/heads\/(.+)$/.exec(path)) && method === "PATCH") {
+      if (hooks.beforeRefUpdate) {
+        const hook = hooks.beforeRefUpdate;
+        hooks.beforeRefUpdate = null;
+        await hook();
+      }
+      const current = refs.get(`heads/${m[1]}`);
+      if (!body.force && !commits.get(body.sha).parents.includes(current)) return json(422, { message: "Update is not a fast forward" });
+      refs.set(`heads/${m[1]}`, body.sha);
+      return json(200, {});
+    }
+    if (path === "/repos/o/r/git/refs" && method === "POST") {
+      const name = body.ref.replace("refs/", "");
+      if (refs.has(name)) return json(422, { message: "Reference already exists" });
+      refs.set(name, body.sha);
+      return json(201, {});
+    }
+    if ((m = /^\/repos\/o\/r\/git\/commits\/(\w+)$/.exec(path))) {
+      const c = commits.get(m[1]);
+      return json(200, { tree: { sha: c.tree }, parents: c.parents.map((sha) => ({ sha })), message: c.message });
+    }
+    if (path === "/repos/o/r/git/commits" && method === "POST") {
+      const s = sha();
+      commits.set(s, { tree: body.tree, parents: body.parents, message: body.message });
+      return json(201, { sha: s });
+    }
+    if ((m = /^\/repos\/o\/r\/git\/trees\/(\w+)$/.exec(path))) {
+      const tree = trees.get(m[1]);
+      return json(200, {
+        truncated: false,
+        tree: [...tree].map(([p, s]) => ({ path: p, type: "blob", sha: s, size: blobs.get(s).length })),
+      });
+    }
+    if (path === "/repos/o/r/git/trees" && method === "POST") {
+      const tree = new Map(body.base_tree ? trees.get(body.base_tree) : []);
+      for (const entry of body.tree) {
+        if (entry.sha === null) tree.delete(entry.path);
+        else tree.set(entry.path, entry.sha);
+      }
+      const s = sha();
+      trees.set(s, tree);
+      return json(201, { sha: s });
+    }
+    if (path === "/repos/o/r/git/blobs" && method === "POST") {
+      const bytes = body.encoding === "base64" ? Uint8Array.from(atob(body.content), (c) => c.charCodeAt(0)) : new TextEncoder().encode(body.content);
+      const s = sha();
+      blobs.set(s, bytes);
+      return json(201, { sha: s });
+    }
+    if ((m = /^\/repos\/o\/r\/git\/blobs\/(\w+)$/.exec(path))) {
+      return new Response(blobs.get(m[1]), { status: 200 });
+    }
+    return json(404, { message: `fake: no route ${method} ${path}` });
+  }
+
+  const fetch = async (url, init = {}) => handle(init.method || "GET", url.replace("https://api.github.com", ""), init.body ? JSON.parse(init.body) : undefined);
+
+  /** The audio branch's files as text (clips as byte counts). */
+  function branch(name = "audio") {
+    const head = refs.get(`heads/${name}`);
+    if (!head) return null;
+    const out = {};
+    for (const [p, s] of trees.get(commits.get(head).tree)) {
+      out[p] = p.endsWith(".mp3") ? blobs.get(s).length : new TextDecoder().decode(blobs.get(s));
+    }
+    return out;
+  }
+
+  return { fetch, branch, hooks, refs, commits, commitCount: () => commits.size };
+}
+
+const clip = (id, size) => ({ id, bytes: new Uint8Array(size).buffer, ms: 1234.4 });
+
+test("the first save creates the audio branch with the clips and clips.json", async () => {
+  const fake = fakeGitHub();
+  const gh = createGitHub("token", { fetch: fake.fetch });
+  await gh.saveClips("o/r", [clip("abcd12", 10), clip("efgh34", 20)]);
+  const files = fake.branch();
+  assert.equal(files["abcd12.mp3"], 10);
+  assert.equal(files["efgh34.mp3"], 20);
+  const clips = JSON.parse(files["clips.json"]);
+  assert.deepEqual(Object.keys(clips), ["abcd12", "efgh34"]);
+  assert.equal(clips.abcd12.bytes, 10);
+  assert.equal(clips.abcd12.ms, 1234);
+  assert.match(clips.abcd12.added, /^\d{4}-\d{2}-\d{2}$/);
+});
+
+test("a clip records the voice, role and speed that made it; an upload records none", async () => {
+  const fake = fakeGitHub();
+  const gh = createGitHub("token", { fetch: fake.fetch });
+  await gh.saveClips("o/r", [
+    { ...clip("aaaa11", 5), voice: "Ava", role: "heading", speed: 1.1 },
+    clip("bbbb22", 6),
+  ]);
+  const clips = JSON.parse(fake.branch()["clips.json"]);
+  assert.equal(clips.aaaa11.voice, "Ava");
+  assert.equal(clips.aaaa11.role, "heading");
+  assert.equal(clips.aaaa11.speed, 1.1);
+  assert.deepEqual(Object.keys(clips.bbbb22).sort(), ["added", "bytes", "ms"]);
+});
+
+test("later saves keep earlier clips, and removals drop the file and its entry", async () => {
+  const fake = fakeGitHub();
+  const gh = createGitHub("token", { fetch: fake.fetch });
+  await gh.saveClips("o/r", [clip("aaaa11", 5)]);
+  await gh.saveClips("o/r", [clip("bbbb22", 6)]);
+  await gh.saveClips("o/r", [], ["aaaa11"]);
+  const files = fake.branch();
+  assert.equal(files["aaaa11.mp3"], undefined);
+  assert.equal(files["bbbb22.mp3"], 6);
+  assert.deepEqual(Object.keys(JSON.parse(files["clips.json"])), ["bbbb22"]);
+});
+
+test("a push by someone else in between is kept, not overwritten", async () => {
+  const fake = fakeGitHub();
+  const gh = createGitHub("token", { fetch: fake.fetch });
+  const other = createGitHub("token", { fetch: fake.fetch });
+  await gh.saveClips("o/r", [clip("aaaa11", 5)]);
+  // Just before our ref update, another narrator commits a clip.
+  fake.hooks.beforeRefUpdate = () => other.saveClips("o/r", [clip("cccc33", 7)]);
+  await gh.saveClips("o/r", [clip("bbbb22", 6)]);
+  const files = fake.branch();
+  assert.equal(files["cccc33.mp3"], 7);
+  assert.equal(files["bbbb22.mp3"], 6);
+  assert.deepEqual(Object.keys(JSON.parse(files["clips.json"])), ["aaaa11", "bbbb22", "cccc33"]);
+});
+
+test("writeJson refuses a stale version and returns the newer file", async () => {
+  const fake = fakeGitHub();
+  const gh = createGitHub("token", { fetch: fake.fetch });
+  const first = await gh.writeJson("o/r", "narration.json", { notes: "one" }, null);
+  assert.equal(first.ok, true);
+  const read = await gh.readJson("o/r", "narration.json");
+  assert.deepEqual(read, { data: { notes: "one" }, version: first.version });
+
+  const second = await gh.writeJson("o/r", "narration.json", { notes: "two" }, first.version);
+  assert.equal(second.ok, true);
+  const stale = await gh.writeJson("o/r", "narration.json", { notes: "three" }, first.version);
+  assert.equal(stale.ok, false);
+  assert.deepEqual(stale.conflict, { data: { notes: "two" }, version: second.version });
+  assert.deepEqual(JSON.parse(fake.branch()["narration.json"]), { notes: "two" });
+});
+
+test("reading a file from a book with no audio branch gives nothing, not an error", async () => {
+  const fake = fakeGitHub();
+  const gh = createGitHub("token", { fetch: fake.fetch });
+  assert.deepEqual(await gh.readJson("o/r", "pronunciations.json"), { data: null, version: null });
+  assert.equal(fake.branch(), null);
+});
+
+test("commitToBranch writes nested paths onto any branch and skips unchanged text", async () => {
+  const fake = fakeGitHub();
+  const gh = createGitHub("token", { fetch: fake.fetch });
+  const first = await gh.commitToBranch("o/r", "manuscript", async () => ({
+    message: "Add the AI instructions",
+    putText: { "AGENTS.md": "# Hi\n", ".claude/skills/availabooks/SKILL.md": "skill\n" },
+  }));
+  assert.ok(first);
+  assert.deepEqual(fake.branch("manuscript"), { "AGENTS.md": "# Hi\n", ".claude/skills/availabooks/SKILL.md": "skill\n" });
+  const again = await gh.commitToBranch("o/r", "manuscript", async () => ({ message: "No change", putText: { "AGENTS.md": "# Hi\n" } }));
+  assert.equal(again, null, "nothing to commit when the text is the same");
+});
+
+test("replaceBranch makes the site branch hold exactly the new build, with no history", async () => {
+  const fake = fakeGitHub();
+  const gh = createGitHub("token", { fetch: fake.fetch });
+  const a = await gh.createTextBlob("o/r", "<p>one</p>");
+  const b = await gh.createTextBlob("o/r", "<p>two</p>");
+  await gh.replaceBranch("o/r", "site", { "index.html": a, "old.html": a }, "Build 1");
+  await gh.replaceBranch("o/r", "site", { "index.html": b }, "Build 2");
+  assert.deepEqual(fake.branch("site"), { "index.html": "<p>two</p>" });
+  const head = fake.refs.get("heads/site");
+  assert.deepEqual(fake.commits.get(head).parents, []);
+  assert.equal(fake.commits.get(head).message, "Build 2");
+});

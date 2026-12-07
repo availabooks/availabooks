@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>Fixture Book</title>
+<!-- external libraries -->
+<script src="https://unpkg.com/turndown/dist/turndown.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/vanjs-org/van/public/van-1.6.1.nomodule.min.js" type="text/javascript"></script>
+<!-- font links -->
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet"/>
+<!-- button icon -->
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" rel="stylesheet"/>
+<link rel="stylesheet" href="https://availabooks.org/dev/css.css"/>
+<script src="https://availabooks.org/dev/reader-store.js" defer></script>
+<script src="https://availabooks.org/dev/synced-storage.js" defer></script>
+<script src="https://availabooks.org/dev/notes-store.js" defer></script>
+<script src="https://availabooks.org/dev/save-status.js" defer></script>
+<script src="https://availabooks.org/dev/page-volume.js" defer></script>
+<script src="https://availabooks.org/dev/system.js" defer></script>
+<script src="https://availabooks.org/dev/audio-player.js" defer></script>
+<script src="https://availabooks.org/dev/feedback.js" defer></script>
+<script src="https://availabooks.org/dev/learner-profile.js" defer></script>
+<script src="https://availabooks.org/dev/annotations-anchor.js" defer></script>
+<script src="https://availabooks.org/dev/annotations.js" defer></script>
+<script type="text/javascript">
+	// `|| location.origin` matters even though https://availabooks.org is
+	// usually "" (root-relative, see the <head> comment above): several
+	// frozen tools/system-files modules (assessment.js, sql.js) branch on
+	// `window.SYSTEM_FILES_BASE` being *truthy* to decide "are we
+	// Cloudflare-hosted at all" before building their own lazy-load URLs —
+	// an empty string would read as false and misroute them into decommissioned
+	// Blogger-JSONP code. This keeps the static tags above root-relative
+	// (fast, no extra hop) while still giving those modules a real,
+	// always-truthy origin to build their own dev-relative
+	// URLs from.
+	const SYSTEM_FILES_BASE = "https://availabooks.org" || location.origin
+	const SYSTEM_VERSION = "dev"
+	// Mirrored onto window so other system modules (sql.js, assessment.js,
+	// etc.) can still build SYSTEM_FILES_BASE/SYSTEM_VERSION-relative URLs
+	// for scripts they only decide to lazily load once the page is already
+	// running (e.g. sql-grader.js).
+	window.SYSTEM_FILES_BASE = SYSTEM_FILES_BASE
+	window.SYSTEM_VERSION = SYSTEM_VERSION
+
+    function loadCrossOrigin(src){
+        const script = document.createElement("script");
+        script.src = src
+        document.head.appendChild(script);
+    }
+
+    // Still needed: other frozen system modules (sql.js, websql.js,
+    // assessment.js) make their own independent Blogger JSONP calls with
+    // &callback=loadCode — this isn't dead code just because our own
+    // system.js/css.css loading stopped using it.
+    function loadCode(x){
+      injectJs(x.feed.entry[0].content.$t)
+    }
+
+    function injectJs(code){
+      const s = document.createElement(`script`)
+      s.replaceChildren(code)
+      document.head.appendChild(s)
+    }
+
+    function loadBook() {
+      // Unlike Blogger, this page's own origin serves book.json as a plain
+      // static JSON asset (see staticSite.js's buildBookJson) — no feed
+      // shape to unwrap, just fetch and hand it to initialize(). Relative
+      // (not root-relative) so it still resolves correctly when served
+      // under a path prefix (e.g. availabooks.org/js/).
+      fetch('book.json')
+        .then((response) => response.json())
+        .then((bookInfo) => initialize(bookInfo));
+    }
+  </script>
+</head>
+<body>
+<div id="msg-galley"></div>
+<div class="index-boxnbt">
+<header class="entry-header" style="display:flex;align-items:center;justify-content:space-between;">
+<button type="button" class="material-symbols-outlined menu-button open-menu-button" onclick="showMenu()" aria-label="Contents and tools" aria-controls="menu" aria-expanded="false">menu</button>
+<h1 class="post-title entry-title" itemprop="headline"><span id='title'>Figures & Links</span></h1>
+<button type="button" class="material-symbols-outlined menu-button login-button" onclick="handleLogin()" title="Log in" aria-label="Log in" aria-expanded="false">person</button>
+</header>
+<div id="menu" role="dialog" aria-label="Contents and tools" hidden></div>
+<div class="post-body entry-content" data-pagefind-body><h1 data-pagefind-meta="title" data-block-id="d7f40u" data-audio-id="d7f40u">Chapter 2: Figures &amp; Links</h1><div class="learner-profile-start"></div><h2 data-number="2.1" id="clothing" data-block-id="1jwx7j" data-audio-id="1jwx7j"><span class="header-section-number">2.1</span> Clothing</h2>
+<p data-block-id="7gom6v" data-audio-id="7gom6v">The shirt is in <a href="#fig:shirt">fig.&nbsp;2.1</a>, and the coat in <a href="#fig:coat">fig.&nbsp;2.2</a>; both are in figs.&nbsp;<a href="#fig:shirt">2.1</a>, <a href="#fig:coat">2.2</a>.</p>
+<figure id="fig:shirt" data-block-id="scjpys" data-audio-id="scjpys">
+<img src="images/a.png" width="300" alt="Figure 2.1: A linen shirt.">
+<figcaption aria-hidden="true">Figure 2.1: A linen shirt.</figcaption>
+</figure>
+<figure id="fig:coat" data-block-id="6f7uz2" data-audio-id="6f7uz2">
+<img src="images/b.png" title="Coat" alt="Figure 2.2: A wool coat.">
+<figcaption aria-hidden="true">Figure 2.2: A wool coat.</figcaption>
+</figure>
+<p data-block-id="si43ja" data-audio-id="si43ja">An ordinary image without a label:</p>
+<figure data-block-id="3b3a9r" data-audio-id="3b3a9r">
+<img src="images/a.png" alt="Unlabelled">
+<figcaption aria-hidden="true">Unlabelled</figcaption>
+</figure>
+<table data-block-id="7iwuy8" data-audio-id="7iwuy8">
+<thead>
+<tr>
+<th>Garment</th>
+<th>Fabric</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Shirt</td>
+<td>Linen</td>
+</tr>
+<tr>
+<td>Coat</td>
+<td>Wool</td>
+</tr>
+</tbody>
+</table>
+<p data-block-id="k68l2l" data-audio-id="k68l2l">Back to the <a href="1.html#welcome-chapter" class="book-link">Chapter 1. Welcome: welcome chapter</a>.</p>
+<div class="learner-profile-end"></div><script type="application/json" id="audio-manifest">[{"id":"d7f40u","src":"/audio/fixture/d7f40u.mp3"},{"id":"1jwx7j","src":"/audio/fixture/1jwx7j.mp3"},{"id":"7gom6v","src":"/audio/fixture/7gom6v.mp3"},{"id":"scjpys","src":"/audio/fixture/scjpys.mp3"},{"id":"6f7uz2","src":"/audio/fixture/6f7uz2.mp3"},{"id":"si43ja","src":"/audio/fixture/si43ja.mp3"},{"id":"3b3a9r","src":"/audio/fixture/3b3a9r.mp3"},{"id":"7iwuy8","src":"/audio/fixture/7iwuy8.mp3"},{"id":"k68l2l","src":"/audio/fixture/k68l2l.mp3"}]</script></div>
+</div>
+</body>
+</html>
