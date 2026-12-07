@@ -29,6 +29,7 @@ const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 // Files that must not be published.
 const SKIP_NAMES = new Set([".wrangler", "node_modules", ".git", ".DS_Store"]);
 export const SITE_BRANCH = "site";
+const PUBLIC_HEADERS = ["/catalog.json", "/deploy.json"].map((file) => `${file}\n  Access-Control-Allow-Origin: *\n`).join("");
 // Pagefind's package root (its exports name only lib/index.js) and the CLI the npm bin runs.
 const PAGEFIND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.resolve("pagefind"))), "..");
 export const PAGEFIND_VERSION = JSON.parse(fs.readFileSync(path.join(PAGEFIND_ROOT, "package.json"), "utf8")).version;
@@ -262,6 +263,9 @@ function main() {
   fs.writeFileSync(path.join(args.out, "404.html"), renderNotFound());
   fs.writeFileSync(path.join(args.out, "catalog.json"), JSON.stringify(publicCatalog(listed), null, 2));
   if (!args.only) fs.writeFileSync(path.join(args.out, "deploy.json"), JSON.stringify(deployed, null, 2));
+  // Cloudflare's static assets read response headers from _headers (it isn't served). Other sites may
+  // read the catalog and deploy.json: Author Tools does, to show an author when their book is live.
+  fs.writeFileSync(path.join(args.out, "_headers"), PUBLIC_HEADERS);
 
   const count = checkLimits(args.out);
   log(`Assembled ${listed.length} book(s), ${count} files, into ${args.out}`);

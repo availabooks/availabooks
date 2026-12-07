@@ -18,7 +18,7 @@ audio.availabooks.org/audio/<slug>/<id>.mp3
 
 - **Books:** an author publishes from [Author Tools](https://author.availabooks.org). Publish builds the book's
   `manuscript` branch in their browser, replaces the book repo's `site` branch with the build (with a `build.json`
-  saying what it was built from and for). Every 10 minutes this repo's deploy workflow checks each listed book's `site`
+  saying what it was built from and for). Every 10 minutes (at minute 3, 13, 23, ...) this repo's deploy workflow checks each listed book's `site`
   and `audio` branches against the live site's `deploy.json` (`scripts/changed.mjs`) and deploys if anything changed,
   so a book is usually live within 15 minutes. The deploy copies every listed book's `site` branch and adds a Pagefind
   search index; nothing here builds a book, so what readers get is exactly the author's preview. Book repos hold no

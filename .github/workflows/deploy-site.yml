@@ -1,13 +1,15 @@
 name: Deploy availabooks.org
 
-# Every 10 minutes it checks whether anything availabooks.org serves has changed (a listed book's `site`
+# Every 10 minutes (at minute 3, 13, 23, ...) it checks whether anything availabooks.org serves has changed (a listed book's `site`
 # or `audio` branch, or this repository's site/ or runtime/) and deploys only if so. Book repos therefore
 # hold no AvailaBooks secrets: publishing is just Author Tools updating the book's `site` branch.
 # Pushes that change the deployer or the runtime deploy straight away, and anyone with access can run it
 # by hand (both always deploy).
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    # Minutes 3, 13, 23, ...: GitHub delays scheduled runs most at the top of the hour. Author Tools
+    # tells an author when the next check is (author/js/live-watch.js), so change both together.
+    - cron: "3-59/10 * * * *"
   workflow_dispatch:
   push:
     branches: [main]

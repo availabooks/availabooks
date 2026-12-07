@@ -9,6 +9,7 @@ import { loadBookSource } from "./book-source.js";
 import { fetchCatalog, fetchTemplate, loadAudio, pagesUrl, publishTarget, runBuild, startServiceWorker, storePreview } from "./preview/host.js";
 import { lastPublished, mergeIntoManuscript, publish, PublishError, withNarrationOn } from "./publish.js";
 import { stepList } from "./steps.js";
+import { clockTime, nextCheckAt, watchLive } from "./live-watch.js";
 import {
   AVAILABOOKS_WORKFLOW,
   PAGES_WORKFLOW,
@@ -613,7 +614,7 @@ function renderCheck(box, summary, list, report, source) {
 
 function renderPublishExplain() {
   const where = state.target?.target === "availabooks"
-    ? "availabooks.org (with search) within about 15 minutes"
+    ? "availabooks.org (with search) at its next check, every 10 minutes"
     : "the book's GitHub Pages site (with search) a few minutes later";
   $("publish-explain").textContent =
     `Builds ${MANUSCRIPT_BRANCH} as it is now, saves the build to the ${SITE_BRANCH} branch, and starts the workflow that ` +
@@ -738,11 +739,15 @@ $("merge-go").addEventListener("click", async () => {
   }
 });
 
+/** Stops watching for the last publish to go live on availabooks.org, if it still is. */
+let stopLiveWatch = () => {};
+
 $("publish-go").addEventListener("click", async () => {
   if (state.busy) return;
   const { repo } = state;
   const steps = stepList($("publish-steps"));
   const { progress } = steps;
+  stopLiveWatch();
   $("publish-status").textContent = "";
   busy(true);
   $("publish-problems").hidden = true;
@@ -755,11 +760,29 @@ $("publish-go").addEventListener("click", async () => {
       progress,
     });
     steps.done();
-    $("publish-status").textContent =
-      `Saved the build of ${MANUSCRIPT_BRANCH} ${result.commit.slice(0, 7)} (${result.uploaded} changed file(s)). ` +
-      (result.target === "availabooks"
-        ? `availabooks.org picks it up within about 15 minutes, at ${result.url}.`
-        : `The workflow is putting it online at ${result.url}; it usually takes a few minutes.`);
+    const saved = `Saved the build of ${MANUSCRIPT_BRANCH} ${result.commit.slice(0, 7)} (${result.uploaded} changed file(s)). `;
+    if (result.target === "availabooks") {
+      $("publish-status").textContent =
+        saved +
+        `availabooks.org checks for new builds every 10 minutes; the next check is around ${clockTime(nextCheckAt())}, ` +
+        `and the book is usually live a few minutes after it. This page will say when it's live at ${result.url} (keep it open, or just check later).`;
+      stopLiveWatch = watchLive({
+        slug: result.slug,
+        siteCommit: result.siteCommit,
+        onLive: () => {
+          // The author may have opened another book meanwhile; the log still says so.
+          if (state.repo === repo) $("publish-status").textContent = `${saved}Live on availabooks.org now: ${result.url}`;
+          log(`${repo} is live at ${result.url}.`, "ok");
+        },
+        onGiveUp: () =>
+          log(
+            `${repo} isn't live on availabooks.org after 45 minutes. GitHub sometimes delays its scheduled checks; if it still isn't there later, ask AvailaBooks to look at the Deploy availabooks.org workflow.`,
+            "err",
+          ),
+      });
+    } else {
+      $("publish-status").textContent = `${saved}The workflow is putting it online at ${result.url}; it usually takes a few minutes.`;
+    }
     log(`Published ${repo} from ${MANUSCRIPT_BRANCH} ${result.commit.slice(0, 7)}.`, "ok");
     for (const warning of result.warnings) log(`Warning: ${warning}`);
     setTimeout(() => renderRuns(), 4000);

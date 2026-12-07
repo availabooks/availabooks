@@ -192,6 +192,7 @@ export async function publish({ gh, repo, bundle, ignoreProblems = false, progre
 
   return {
     target: where.target,
+    slug: where.slug,
     url: where.url,
     commit: source.commitSha,
     siteCommit: siteCommit.commitSha,
