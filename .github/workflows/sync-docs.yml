@@ -26,12 +26,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out this project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: project
 
       - name: Check out ed-tech-design
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: technology-learning-company/ed-tech-design
           ssh-key: ${{ secrets.ED_TECH_DESIGN_DEPLOY_KEY }}
