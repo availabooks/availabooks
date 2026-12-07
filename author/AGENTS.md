@@ -1,7 +1,7 @@
 # AvailaBooks Author Tools
 
 Read `README.md` first: the publish flow, what each file does, how to change the AI instructions, and how to work on
-the app. `docs/design.md` explains why it is built this way. Note that `instructions/` holds what AI assistants follow
+the app. `../docs/author.md` explains why it is built this way. Note that `../instructions/` holds what AI assistants follow
 when writing *books* (it is installed into book repos); this file is for working on Author Tools itself.
 
 Changes to `docs/`, this file and `.github/workflows/sync-docs.yml` don't redeploy author.availabooks.org; any other

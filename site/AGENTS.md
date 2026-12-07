@@ -1,7 +1,7 @@
 # availabooks.org
 
 Read `README.md` first: how books are published, how to run the build yourself, the GitHub secrets, and the limits to
-watch. `docs/design.md` explains why the site is built this way.
+watch. `../docs/site.md` explains why the site is built this way.
 
 <!-- ed-tech-family:start -->
 ## Project family

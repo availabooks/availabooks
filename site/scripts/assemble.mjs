@@ -1,39 +1,45 @@
 #!/usr/bin/env node
-// Assembles availabooks.org into dist/: every book in catalog.json (built from its repo's
-// manuscript branch with `availabooks ci-build`), the system files, and the generated pages.
-// Runs the same on Windows, macOS and Linux (GitHub Actions).
+// Assembles availabooks.org into dist/: every book in catalog.json (a copy of its repo's `site`
+// branch, which Author Tools builds and publishes, plus a search index), the system files from
+// runtime/, and the generated pages. Runs the same on Windows, macOS and Linux (GitHub Actions).
 //
-//   node scripts/assemble.mjs [--tools ../tools] [--out dist] [--only <slug>]
+//   node scripts/assemble.mjs [--out dist] [--only <slug>]
 //
 // BOOKS_TOKEN (optional): a GitHub token that can read the book repositories. Without it, git uses
-// whatever credentials this machine already has.
+// whatever credentials this machine already has (public book repos need none).
 
 import { spawnSync } from "node:child_process";
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderHome, renderNotFound, publicCatalog } from "./pages.mjs";
 
 const SITE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const RUNTIME = path.resolve(SITE_ROOT, "..", "runtime");
+// What /dev/ and /stable/ serve. dev is the runtime this repo works on; stable is a frozen copy of
+// book-tools' last stable files, kept so pages built for it still load.
+const SYSTEM_DIRS = { dev: path.join(RUNTIME, "system"), stable: path.join(RUNTIME, "stable") };
 // Cloudflare's Free plan allows 20,000 files per Worker version and 25 MiB per file.
 const MAX_FILES = 19000;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
-const SYSTEM_VERSIONS = ["dev", "stable"];
 // Top-level names the site itself uses; no book may take them.
-const RESERVED_SLUGS = new Set([...SYSTEM_VERSIONS, "me", "catalog.json", "index.html", "404.html", "assets"]);
+const RESERVED_SLUGS = new Set([...Object.keys(SYSTEM_DIRS), "me", "catalog.json", "index.html", "404.html", "assets", "authoring-chapters.md"]);
 const SLUG_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
-// Files the system-files folders hold that the site must not publish.
+// Files that must not be published.
 const SKIP_NAMES = new Set([".wrangler", "node_modules", ".git", ".DS_Store"]);
+export const SITE_BRANCH = "site";
+// Pagefind's package root (its exports name only lib/index.js) and the CLI the npm bin runs.
+const PAGEFIND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.resolve("pagefind"))), "..");
+export const PAGEFIND_VERSION = JSON.parse(fs.readFileSync(path.join(PAGEFIND_ROOT, "package.json"), "utf8")).version;
+const PAGEFIND_BIN = path.join(PAGEFIND_ROOT, "lib", "runner", "bin.cjs");
 
 function parseArgs(argv) {
-  const args = { tools: path.resolve(SITE_ROOT, "..", "tools"), out: path.join(SITE_ROOT, "dist"), only: null };
+  const args = { out: path.join(SITE_ROOT, "dist"), only: null };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     const value = argv[i + 1];
-    if (flag === "--tools") args.tools = path.resolve(value);
-    else if (flag === "--out") args.out = path.resolve(value);
+    if (flag === "--out") args.out = path.resolve(value);
     else if (flag === "--only") args.only = value;
     else throw new Error(`Unknown option ${flag}`);
     i++;
@@ -82,83 +88,94 @@ export function readCatalog(file) {
   return books;
 }
 
-/** The commit the book's manuscript branch points at, so unchanged books reuse their last build. */
-function manuscriptCommit(repository) {
-  const line = run("git", ["ls-remote", repositoryUrl(repository), "refs/heads/manuscript"]);
+/** The commit a book's site branch points at, so unchanged books reuse their last copy. */
+export function siteCommit(repository, url = repositoryUrl(repository)) {
+  const line = run("git", ["ls-remote", url, `refs/heads/${SITE_BRANCH}`]);
   const sha = line.split(/\s+/)[0];
-  if (!/^[0-9a-f]{40}$/.test(sha || "")) throw new Error(`${repository} has no manuscript branch`);
+  if (!/^[0-9a-f]{40}$/.test(sha || "")) {
+    throw new Error(
+      `${repository} has no ${SITE_BRANCH} branch yet. Publish it once from Author Tools (https://author.availabooks.org), which builds the book into that branch.`,
+    );
+  }
   return sha;
 }
 
 /**
- * ci-build reads the page template and system files from <work>/local/<version>, the same layout
- * as the monorepo checkout (see tools/author/core/book.js outputRootFor).
+ * Checks the build.json Author Tools writes at the top of the site branch: the build must be the
+ * one made for availabooks.org (narration from audio.availabooks.org, not the branch's audio/)
+ * under the slug the catalog lists. Returns the book's catalog details.
  */
-function linkSystemFiles(workDir, toolsDir) {
-  const localDir = path.join(workDir, "local");
-  fs.mkdirSync(localDir, { recursive: true });
-  for (const version of SYSTEM_VERSIONS) {
-    const link = path.join(localDir, version);
-    if (fs.existsSync(path.join(link, "system.js"))) continue;
-    fs.rmSync(link, { recursive: true, force: true });
-    fs.symlinkSync(path.join(toolsDir, "system-files", version), link, "junction");
+export function checkBuildInfo(info, book) {
+  const again = "Publish it again from Author Tools; a listed book is built for availabooks.org.";
+  if (!info) throw new Error(`${book.slug}: the ${SITE_BRANCH} branch has no build.json, so it wasn't built by Author Tools. ${again}`);
+  if (info.target !== "availabooks") {
+    throw new Error(`${book.slug}: the ${SITE_BRANCH} branch was built for ${info.target === "pages" ? "GitHub Pages" : `target '${info.target}'`}, not availabooks.org. ${again}`);
+  }
+  if (info.slug !== book.slug) {
+    throw new Error(`${book.slug}: the ${SITE_BRANCH} branch was built for availabooks.org/${info.slug}/, but catalog.json lists it as '${book.slug}'. ${again}`);
+  }
+  if (!info.catalog?.title) throw new Error(`${book.slug}: build.json has no catalog title. ${again}`);
+  return info.catalog;
+}
+
+/** Every folder holding a book.json: the site's root, or one per version for a book with several. */
+export function editionFolders(dir) {
+  const folders = [];
+  const walk = (folder) => {
+    const entries = fs.readdirSync(folder, { withFileTypes: true });
+    if (entries.some((entry) => entry.isFile() && entry.name === "book.json")) folders.push(folder);
+    for (const entry of entries) {
+      if (entry.isDirectory() && entry.name !== "pagefind" && !SKIP_NAMES.has(entry.name)) walk(path.join(folder, entry.name));
+    }
+  };
+  walk(dir);
+  return folders;
+}
+
+/** Adds a Pagefind search index to each edition, as the books' GitHub Pages workflow does. */
+function indexForSearch(siteDir) {
+  for (const folder of editionFolders(siteDir)) {
+    const result = spawnSync(process.execPath, [PAGEFIND_BIN, "--site", folder], { stdio: ["ignore", "pipe", "inherit"] });
+    if (result.status !== 0) throw new Error(`Pagefind failed on ${path.relative(siteDir, folder) || "the site"} (exit ${result.status})`);
   }
 }
 
 /**
- * What a book's build depends on in book-tools, as a short hash: the author tools and the page
- * templates. Other system files are copied to /dev and /stable as they are, so changing them
- * doesn't rebuild every book. Committed content only: a local, uncommitted change to the tools
- * needs the cache cleared (delete .cache).
+ * Copies one book's site branch into the cache and indexes it, or reuses the cached copy of the
+ * same site commit. Returns { dir, details }: dir/site is the book, details its catalog entry.
+ * @param {{ slug: string, repository: string }} book
+ * @param {{ workDir: string, cacheDir: string, url?: string }} options - url overrides the
+ *   repository's clone address (tests use a local repository).
  */
-function toolsKey(toolsDir) {
-  const ids = run("git", [
-    "-C",
-    toolsDir,
-    "rev-parse",
-    "HEAD:author",
-    "HEAD:system-files/dev/template.html",
-    "HEAD:system-files/stable/template.html",
-  ]);
-  return crypto.createHash("sha1").update(ids).digest("hex").slice(0, 12);
-}
-
-/**
- * Builds one book into the cache, or reuses the cached build of the same manuscript commit made
- * with the same tools. Returns its folder.
- */
-function buildBook(book, { toolsDir, workDir, cacheDir, tools }) {
-  const sha = manuscriptCommit(book.repository);
+export function fetchBook(book, { workDir, cacheDir, url = repositoryUrl(book.repository) }) {
+  const sha = siteCommit(book.repository, url);
   const bookCache = path.join(cacheDir, book.slug);
-  const built = path.join(bookCache, `${sha}-${tools}`);
-  if (fs.existsSync(path.join(built, "done"))) {
-    log(`${book.slug}: unchanged (${sha.slice(0, 7)}, tools ${tools}), using the cached build`);
-    return built;
+  const key = (commit) => path.join(bookCache, `${commit}-pagefind-${PAGEFIND_VERSION}`);
+  const cached = key(sha);
+  if (fs.existsSync(path.join(cached, "done"))) {
+    log(`${book.slug}: unchanged (${SITE_BRANCH} ${sha.slice(0, 7)}), using the cached copy`);
+    return { dir: cached, details: JSON.parse(fs.readFileSync(path.join(cached, "catalog.json"), "utf8")) };
   }
 
-  log(`${book.slug}: building ${book.repository}@${sha.slice(0, 7)}`);
-  // ci-build requires the book folder to be named after its slug, inside a "books" folder.
-  const bookDir = path.join(workDir, "books", book.slug);
-  fs.rmSync(bookDir, { recursive: true, force: true });
-  fs.mkdirSync(path.dirname(bookDir), { recursive: true });
-  run("git", ["clone", "--quiet", "--depth", "1", "--branch", "manuscript", repositoryUrl(book.repository), bookDir]);
-  const cloned = run("git", ["-C", bookDir, "rev-parse", "HEAD"]);
-  if (cloned !== sha) log(`${book.slug}: manuscript moved to ${cloned.slice(0, 7)} while building; using that`);
+  log(`${book.slug}: copying ${book.repository}@${SITE_BRANCH} ${sha.slice(0, 7)}`);
+  const clone = path.join(workDir, book.slug);
+  fs.rmSync(clone, { recursive: true, force: true });
+  fs.mkdirSync(path.dirname(clone), { recursive: true });
+  run("git", ["clone", "--quiet", "--depth", "1", "--branch", SITE_BRANCH, url, clone]);
+  const cloned = run("git", ["-C", clone, "rev-parse", "HEAD"]);
+  if (cloned !== sha) log(`${book.slug}: ${SITE_BRANCH} moved to ${cloned.slice(0, 7)} while copying; using that`);
+
+  const infoFile = path.join(clone, "build.json");
+  const details = checkBuildInfo(fs.existsSync(infoFile) ? JSON.parse(fs.readFileSync(infoFile, "utf8")) : null, book);
 
   fs.rmSync(bookCache, { recursive: true, force: true });
-  const out = path.join(bookCache, `${cloned}-${tools}`);
-  const siteDir = path.join(out, "site");
-  const cli = path.join(toolsDir, "author", "cli", "bin", "availabooks.js");
-  const result = spawnSync(
-    process.execPath,
-    [cli, "ci-build", "--book", bookDir, "--out", siteDir, "--catalog", path.join(out, "catalog.json")],
-    { stdio: ["ignore", "inherit", "inherit"] },
-  );
-  if (result.status !== 0) throw new Error(`${book.slug}: ci-build failed (exit ${result.status})`);
-  // The router-era _redirects rules don't apply: the site serves /dev, /stable and audio itself.
-  fs.rmSync(path.join(siteDir, "_redirects"), { force: true });
+  const out = key(cloned);
+  copyTree(clone, path.join(out, "site"));
+  fs.rmSync(clone, { recursive: true, force: true });
+  indexForSearch(path.join(out, "site"));
+  fs.writeFileSync(path.join(out, "catalog.json"), JSON.stringify(details, null, 2));
   fs.writeFileSync(path.join(out, "done"), new Date().toISOString());
-  return out;
+  return { dir: out, details };
 }
 
 function copyTree(from, to) {
@@ -193,14 +210,8 @@ function checkLimits(outDir) {
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
-  const toolsDir = args.tools;
-  if (!fs.existsSync(path.join(toolsDir, "author", "cli", "bin", "availabooks.js"))) {
-    throw new Error(`No book-tools checkout at ${toolsDir} (use --tools <path>)`);
-  }
   const workDir = path.join(SITE_ROOT, ".work");
   const cacheDir = path.join(SITE_ROOT, ".cache", "books");
-  linkSystemFiles(workDir, toolsDir);
-  const tools = toolsKey(toolsDir);
 
   const books = readCatalog(path.join(SITE_ROOT, "catalog.json")).filter((b) => !args.only || b.slug === args.only);
   fs.rmSync(args.out, { recursive: true, force: true });
@@ -208,17 +219,14 @@ function main() {
 
   const listed = [];
   for (const book of books) {
-    const built = buildBook(book, { toolsDir, workDir, cacheDir, tools });
-    copyTree(path.join(built, "site"), path.join(args.out, book.slug));
-    const details = JSON.parse(fs.readFileSync(path.join(built, "catalog.json"), "utf8"));
+    const { dir, details } = fetchBook(book, { workDir, cacheDir });
+    copyTree(path.join(dir, "site"), path.join(args.out, book.slug));
     listed.push({ ...details, slug: book.slug });
   }
 
-  for (const version of SYSTEM_VERSIONS) {
-    copyTree(path.join(toolsDir, "system-files", version), path.join(args.out, version));
-  }
-  // The chapter-writing rules, linked from every book's AGENTS.md and `availabooks guide`.
-  fs.copyFileSync(path.join(toolsDir, "system-files", "authoring-chapters.md"), path.join(args.out, "authoring-chapters.md"));
+  for (const [version, dir] of Object.entries(SYSTEM_DIRS)) copyTree(dir, path.join(args.out, version));
+  // The chapter-writing rules, linked from books' AGENTS.md.
+  fs.copyFileSync(path.join(RUNTIME, "authoring-chapters.md"), path.join(args.out, "authoring-chapters.md"));
   fs.writeFileSync(path.join(args.out, "index.html"), renderHome(listed));
   fs.writeFileSync(path.join(args.out, "404.html"), renderNotFound());
   fs.writeFileSync(path.join(args.out, "catalog.json"), JSON.stringify(publicCatalog(listed), null, 2));

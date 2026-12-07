@@ -6,7 +6,7 @@ app at **https://author.availabooks.org** and the deployer for **https://availab
 
 | Folder | What it is |
 | --- | --- |
-| `runtime/` | What every book page loads. `system/` is served to readers as it is: `template.html`, `css.css`, `system.js`, the reader store, notes, narration, and the practice components (Monaco, SQL, quizzes, Atlas, Andy, RECAP, …). `modules/` holds the sources Vite bundles into `system/` (the Muse simulator, Simmy). `components.json` lists every file and how authors use it |
+| `runtime/` | What every book page loads. `system/` is served to readers as it is: `template.html`, `css.css`, `system.js`, the reader store, notes, narration, and the practice components (Monaco, SQL, quizzes, Atlas, Andy, RECAP, …). `modules/` holds the sources Vite bundles into `system/` (the Muse simulator, Simmy). `components.json` lists every file and how authors use it. `stable/` is a frozen copy of book-tools' last stable files, served at `/stable/` for pages built for it; don't edit it |
 | `build/` | The book build library (package `availabooks-build`): book files in, site files out, in browsers and Node |
 | `author/` | The author app, author.availabooks.org. See `author/README.md` |
 | `site/` | Deploys availabooks.org. See `site/README.md` |
@@ -35,7 +35,10 @@ npm run serve          # the author app at http://localhost:8080/
 
 Not finished yet:
 
-- availabooks.org still serves `/dev/` and `/stable/` from book-tools, and `site/` still builds books with book-tools'
-  old builder. The next step is for availabooks.org to publish each book's `site` branch, which Author Tools builds.
-- `author/.github/` and `site/.github/` are the old repos' workflows. GitHub doesn't run them from there; they are kept
-  for reference until this repo's own workflows replace them.
+- This repo deploys nothing yet. `author/.github/` and `site/.github/` are the workflows the old repos ran (site's is
+  already updated for the `site` branch). GitHub doesn't run them from there; they move to `.github/workflows/` with the
+  secrets. Until then author.availabooks.org and availabooks.org are still deployed by availabooks/author-tools and
+  availabooks/site.
+- Interpretation and Fithian need one Publish from Author Tools, so they have a `site` branch, before availabooks.org
+  is deployed from here.
+- Book repos' `availabooks.yml` still sends `book-published` to availabooks/site.
