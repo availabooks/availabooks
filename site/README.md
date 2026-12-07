@@ -18,9 +18,11 @@ audio.availabooks.org/audio/<slug>/<id>.mp3
 
 - **Books:** an author publishes from [Author Tools](https://author.availabooks.org). Publish builds the book's
   `manuscript` branch in their browser, replaces the book repo's `site` branch with the build (with a `build.json`
-  saying what it was built from and for), and runs the book's `availabooks.yml` workflow, which asks this repo to
-  deploy. The deploy copies every listed book's `site` branch and adds a Pagefind search index; nothing here builds a
-  book, so what readers get is exactly the author's preview.
+  saying what it was built from and for). Every 10 minutes this repo's deploy workflow checks each listed book's `site`
+  and `audio` branches against the live site's `deploy.json` (`scripts/changed.mjs`) and deploys if anything changed,
+  so a book is usually live within 15 minutes. The deploy copies every listed book's `site` branch and adds a Pagefind
+  search index; nothing here builds a book, so what readers get is exactly the author's preview. Book repos hold no
+  AvailaBooks secrets.
 - **Listing a new book:** open a pull request adding `{ "slug": "<slug>", "repository": "availabooks/<repo>" }` to
   `catalog.json`. Then the author publishes it from Author Tools, which builds it for availabooks.org under that slug.
   The title, authors and chapter count come from the `site` branch's `build.json`. A listed book with no `site`
@@ -59,10 +61,15 @@ Repository secrets:
 
 ### Book repos
 
-Each listed book repo needs `.github/workflows/availabooks.yml` (Author Tools installs it on Publish) and an Actions
-secret `SITE_DISPATCH_TOKEN`: a fine-grained token that can run workflows here (this repo only, **Contents: Read and
-write**, which GitHub requires for `repository_dispatch`). On GitHub's free plan organization secrets don't reach
-private repositories, so add it to each book repo.
+Nothing to set up: a book only needs its line in `catalog.json` and a `site` branch published from Author Tools.
+Publish installs `.github/workflows/availabooks.yml` in the book, which only notes the publish in its Actions tab.
+
+### The schedule
+
+GitHub pauses scheduled workflows in a public repository after 60 days without a commit. The deploy workflow's
+`keepalive` job commits the date to `.github/keepalive` when the repository has been quiet for 50 days, so this
+shouldn't happen. If it ever does (the Actions tab shows **Deploy availabooks.org** as disabled), anyone with write
+access can open it there and click **Enable workflow**.
 
 ## Limits to watch
 

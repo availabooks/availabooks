@@ -92,3 +92,21 @@ test("editionFolders finds each folder with a book.json, outside pagefind", () =
   }
   assert.deepEqual(editionFolders(dir).map((folder) => path.basename(folder)).sort(), ["full", "short"]);
 });
+
+test("branchHeads reads the site and audio commits, null for a branch the repo lacks", async () => {
+  const { branchHeads } = await import("../scripts/assemble.mjs");
+  const withSite = bookRepo();
+  const heads = branchHeads(withSite);
+  assert.equal(heads.site, git(withSite, "rev-parse", "site"));
+  assert.equal(heads.audio, null);
+  assert.deepEqual(branchHeads(bookRepo({ site: false })), { site: null, audio: null });
+});
+
+test("sameFingerprint ignores key order and sees any changed commit", async () => {
+  const { sameFingerprint } = await import("../scripts/changed.mjs");
+  const a = { deployer: { site: "1", runtime: "2", pagefind: "1.5.2" }, books: { demo: { repository: "a/b", site: "3", audio: null } } };
+  const reordered = { books: { demo: { audio: null, site: "3", repository: "a/b" } }, deployer: { pagefind: "1.5.2", runtime: "2", site: "1" } };
+  assert.ok(sameFingerprint(a, reordered));
+  assert.ok(!sameFingerprint(a, { ...a, books: { demo: { ...a.books.demo, audio: "4" } } }));
+  assert.ok(!sameFingerprint(a, null));
+});

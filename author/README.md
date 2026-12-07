@@ -19,8 +19,8 @@ The GitHub token stays in the browser, or in the author's own UseMyCloud hub (`j
    with the build (one commit, no history; unchanged pages, images and narration clips reuse their blobs). Then it
    starts the book repository's workflow:
    - `pages.yml` (any book): adds the Pagefind search index and deploys to the repository's GitHub Pages.
-   - `availabooks.yml` (books listed in availabooks/site's `catalog.json`): asks availabooks/site to deploy, which
-     takes the `site` branch and indexes it. Needs the `SITE_DISPATCH_TOKEN` secret in the book repository.
+   - `availabooks.yml` (books listed in `site/catalog.json`): only records the publish. availabooks.org checks listed
+     books' `site` branches every 10 minutes, then copies and indexes a changed one. No secret needed.
 
    Publish installs the workflow on `manuscript` if it's missing. Both run on `workflow_dispatch` from `manuscript`,
    because the `site` branch has no workflow files.

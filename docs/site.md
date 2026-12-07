@@ -44,9 +44,10 @@ How it works once the change is made:
 
 1. In Author Tools, the author merges their work into `manuscript` and clicks Publish. Author Tools builds
    `manuscript`, replaces the book repo's `site` branch with the result (one commit, no history), and starts the book
-   repo's `availabooks.yml` workflow.
-2. That workflow sends `book-published` to this repo (`repository_dispatch`, with the `SITE_DISPATCH_TOKEN` secret in
-   the book repo). A change to the runtime deploys on push.
+   repo's `availabooks.yml` workflow, which only records the publish.
+2. Every 10 minutes the deploy workflow compares what it would publish (each listed book's `site` and `audio` commits,
+   and this repo's `site/` and `runtime/` trees) with the live `/deploy.json`, and goes on only if they differ. A push
+   that changes the deployer or the runtime deploys straight away.
 3. The deploy workflow runs `assemble.mjs`, which copies each listed book's `site` branch into `dist/<slug>/`, adds
    the search index, the system files and the generated pages, and checks the file limits.
 4. `wrangler deploy` publishes `dist/` as static assets, then `audio.mjs` brings R2 in step with the `audio` branches.
@@ -79,7 +80,7 @@ Listing a new book is still a pull request adding it to `catalog.json`; taking o
 ## How it fits the other projects
 
 - **[Author Tools](https://github.com/availabooks/author-tools/blob/main/docs/design.md)** (`availabooks/author-tools`,
-  author.availabooks.org) builds and publishes each book to its `site` branch and asks this repo to deploy. It also
+  author.availabooks.org) builds and publishes each book to its `site` branch, which this repo picks up. It also
   replaces audio-manager (`availabooks/audio-manager`) for narration.
 - **The rest of AvailaBooks.** The reader's system files are `runtime/` in the same repository (they used to come from
   `availabooks/book-tools`). The platform app (`availabooks/app`,
@@ -98,15 +99,15 @@ Listing a new book is still a pull request adding it to `catalog.json`; taking o
 | --- | --- |
 | 4 Dec 2026 | availabooks.org as a static site built from book repos; `authoring-chapters.md` at the site root; rebuild a book when its build tools change |
 | 5 Dec | Narration copied from book repos' `audio` branches to R2 after each deploy; Fithian's Journal & Letters listed |
-| 7 Dec | Moved into availabooks/availabooks as `site/`. Publishes each book's `site` branch, built by Author Tools, with a Pagefind index; system files from `runtime/` |
+| 7 Dec | Moved into availabooks/availabooks as `site/`. Deploys on a 10-minute schedule when a book's `site` or `audio` branch changes, so book repos need no secret (a dispatch token would have let any listed book's repo push to the platform). Publishes each book's `site` branch, built by Author Tools, with a Pagefind index; system files from `runtime/` |
 
 Listed books: Interpretation (`availabooks/interpretation`) and Fithian's Journal & Letters (`availabooks/fithian`).
 Each needs a first publish from Author Tools, so it has a `site` branch, before the first deploy from the new repo.
 
 ## Open questions
 
-- **Old book workflows.** Books set up with `availabooks ci setup` have a `publish.yml` that dispatches on every push to
-  `manuscript`. Once availabooks.org copies `site`, those pushes would redeploy an unchanged book. Remove `publish.yml`
-  as each book moves to Author Tools' `availabooks.yml`?
+- **Old book workflows.** Books set up with `availabooks ci setup` have a `publish.yml` that sends `book-published` to
+  the old availabooks/site on every push to `manuscript`, using a `SITE_DISPATCH_TOKEN` secret. Nothing here listens
+  for it; remove both from each book once availabooks/site is archived.
 - **Growth.** Past roughly 190 typical books the site nears Cloudflare's 20,000-file limit per deploy. What then: fewer
   files per book, a paid plan, or serving books from R2?

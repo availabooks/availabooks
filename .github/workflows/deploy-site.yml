@@ -1,11 +1,13 @@
 name: Deploy availabooks.org
 
-# A book repo's Publish (Author Tools) sends `book-published` here once its `site` branch holds the new
-# build (see site/README.md). Changes to the catalog, the deployer or the runtime deploy too, and anyone
-# with access can run it by hand.
+# Every 10 minutes it checks whether anything availabooks.org serves has changed (a listed book's `site`
+# or `audio` branch, or this repository's site/ or runtime/) and deploys only if so. Book repos therefore
+# hold no AvailaBooks secrets: publishing is just Author Tools updating the book's `site` branch.
+# Pushes that change the deployer or the runtime deploy straight away, and anyone with access can run it
+# by hand (both always deploy).
 on:
-  repository_dispatch:
-    types: [book-published]
+  schedule:
+    - cron: "*/10 * * * *"
   workflow_dispatch:
   push:
     branches: [main]
@@ -52,12 +54,24 @@ jobs:
         run: npm ci
         working-directory: .
 
+      # On the schedule, compare with the live site's deploy.json and stop here if nothing changed.
+      - name: Anything to deploy?
+        id: check
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            node scripts/changed.mjs
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Test
+        if: steps.check.outputs.changed == 'true'
         run: npm test
 
       # Copies are kept per book and site commit (.cache/books/<slug>/<sha>-pagefind-<version>), so
       # only republished books are copied and indexed again.
       - name: Restore book copies
+        if: steps.check.outputs.changed == 'true'
         uses: actions/cache@v4
         with:
           path: site/.cache
@@ -65,11 +79,13 @@ jobs:
           restore-keys: books-
 
       - name: Assemble
+        if: steps.check.outputs.changed == 'true'
         run: node scripts/assemble.mjs
         env:
           BOOKS_TOKEN: ${{ secrets.BOOKS_TOKEN }}
 
       - name: Deploy
+        if: steps.check.outputs.changed == 'true'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -80,8 +96,38 @@ jobs:
       # Narration lives in each book repo's `audio` branch; audio.availabooks.org serves a copy in
       # R2. After the deploy, so a problem here never holds up a book's pages.
       - name: Copy narration to R2
+        if: steps.check.outputs.changed == 'true'
         run: node scripts/audio.mjs
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: "56ae4ee353abdf6d3abb11acc10c1041"
           BOOKS_TOKEN: ${{ secrets.BOOKS_TOKEN }}
+
+  # GitHub pauses scheduled workflows in a public repository after 60 days without a commit. Book
+  # publishes happen in the book repos, so this one can be quiet that long; when it has been for 50
+  # days, this commits the date to .github/keepalive to keep the schedule running.
+  keepalive:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Commit if the repository has been quiet for 50 days
+        run: |
+          last=$(git log -1 --format=%ct)
+          if [ $(( $(date +%s) - last )) -lt $(( 50 * 86400 )) ]; then
+            echo "Last commit $(git log -1 --format=%cr); nothing to do."
+            exit 0
+          fi
+          date -u +%Y-%m-%d > .github/keepalive
+          git add .github/keepalive
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Keep the scheduled availabooks.org deploy running (no commits for 50 days)"
+          git push -q

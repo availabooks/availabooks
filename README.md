@@ -37,8 +37,20 @@ npm run serve          # the author app at http://localhost:8080/
 | --- | --- | --- |
 | `test.yml` | pushes to other branches, pull requests | every workspace's tests |
 | `deploy-author.yml` | pushes to `main` touching `author/`, `build/`, `instructions/` or the page template | tests, then publishes author.availabooks.org to this repo's GitHub Pages |
-| `deploy-site.yml` | `book-published` from a book repo; pushes touching `site/` or `runtime/` | tests, assembles and deploys availabooks.org, then copies narration to R2 |
+| `deploy-site.yml` | every 10 minutes, deploying only if a listed book's `site` or `audio` branch changed; pushes touching `site/` or `runtime/` | tests, assembles and deploys availabooks.org, then copies narration to R2. Its `keepalive` job commits once after 50 quiet days so GitHub doesn't pause the schedule |
 | `sync-docs.yml` | pushes changing `docs/*.md` | copies the design docs to theGove/ed-tech-design (`projects/availabooks/`) |
 
 Secrets: `CLOUDFLARE_API_TOKEN` (deploy-site; see `site/README.md`), `ED_TECH_DESIGN_DEPLOY_KEY` (sync-docs), and
 optionally `BOOKS_TOKEN` if a listed book repo is private.
+
+## Moving in
+
+Not finished yet:
+
+- author.availabooks.org is still served by availabooks/author-tools until its custom domain moves to this repo's
+  GitHub Pages.
+- availabooks.org is still deployed by availabooks/site. The deploy here starts once Interpretation and Fithian are
+  published from the new Author Tools, so they have a `site` branch.
+- Books still have the old `availabooks.yml` (or `publish.yml`) that sends `book-published` to availabooks/site with a
+  `SITE_DISPATCH_TOKEN` secret. Their next Publish from the new app replaces `availabooks.yml` with one that needs no
+  secret; then remove `publish.yml` and the secret.

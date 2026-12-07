@@ -2,16 +2,17 @@
 #
 # The Availabooks author tools (https://author.availabooks.org) build the book
 # in the browser, commit the finished site to the `site` branch, and then start
-# this workflow. It asks availabooks.org (github.com/availabooks/availabooks) to
-# redeploy, which copies the `site` branch, indexes it for search, and serves
-# it at https://availabooks.org/<slug>/.
+# this workflow. Nothing more is needed here: availabooks.org checks every
+# listed book's `site` branch every 10 minutes and redeploys when one changes,
+# indexing it for search, at https://availabooks.org/<slug>/. This workflow
+# only records that, so the book's Actions tab shows the publish. It needs no
+# secrets.
 #
-# Only for books availabooks.org lists. Needs the SITE_DISPATCH_TOKEN secret
-# (Settings > Secrets and variables > Actions), which Availabooks adds when a
-# book is approved.
+# Only for books availabooks.org lists (github.com/availabooks/availabooks,
+# site/catalog.json).
 #
 # Written by the author tools; they replace it when publishing changes.
-# availabooks-workflow: availabooks 2
+# availabooks-workflow: availabooks 3
 name: Publish to availabooks.org
 
 on:
@@ -23,17 +24,10 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 2
     steps:
-      - name: Ask availabooks.org to redeploy
-        env:
-          DISPATCH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
-          REPO_TOKEN: ${{ github.token }}
+      - name: availabooks.org picks up the site branch
         run: |
-          if [ -z "$DISPATCH_TOKEN" ]; then
-            echo "::error::This repository has no SITE_DISPATCH_TOKEN secret, so it can't publish to availabooks.org. Availabooks adds it when a book is approved."
-            exit 1
-          fi
-          sha=$(GH_TOKEN="$REPO_TOKEN" gh api "repos/${{ github.repository }}/git/ref/heads/site" --jq .object.sha)
-          GH_TOKEN="$DISPATCH_TOKEN" gh api repos/availabooks/availabooks/dispatches -f event_type=book-published \
-            -F "client_payload[repository]=${{ github.repository }}" -F "client_payload[sha]=${sha}"
+          echo "The site branch is published. availabooks.org checks for changes every 10 minutes,"
+          echo "so the book is usually live within 15 minutes of this run."
+          echo "::notice::availabooks.org picks up the new build within about 15 minutes."

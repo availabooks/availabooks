@@ -612,10 +612,12 @@ function renderCheck(box, summary, list, report, source) {
 // ---------------------------------------------------------------------------
 
 function renderPublishExplain() {
-  const where = state.target?.target === "availabooks" ? "availabooks.org" : "the book's GitHub Pages site";
+  const where = state.target?.target === "availabooks"
+    ? "availabooks.org (with search) within about 15 minutes"
+    : "the book's GitHub Pages site (with search) a few minutes later";
   $("publish-explain").textContent =
     `Builds ${MANUSCRIPT_BRANCH} as it is now, saves the build to the ${SITE_BRANCH} branch, and starts the workflow that ` +
-    `puts it on ${where} (with search) a few minutes later. To publish an assistant's work, merge its branch into ` +
+    `puts it on ${where}. To publish an assistant's work, merge its branch into ` +
     `${MANUSCRIPT_BRANCH} first.`;
 }
 
@@ -755,7 +757,9 @@ $("publish-go").addEventListener("click", async () => {
     steps.done();
     $("publish-status").textContent =
       `Saved the build of ${MANUSCRIPT_BRANCH} ${result.commit.slice(0, 7)} (${result.uploaded} changed file(s)). ` +
-      `The workflow is putting it online at ${result.url}; it usually takes a few minutes.`;
+      (result.target === "availabooks"
+        ? `availabooks.org picks it up within about 15 minutes, at ${result.url}.`
+        : `The workflow is putting it online at ${result.url}; it usually takes a few minutes.`);
     log(`Published ${repo} from ${MANUSCRIPT_BRANCH} ${result.commit.slice(0, 7)}.`, "ok");
     for (const warning of result.warnings) log(`Warning: ${warning}`);
     setTimeout(() => renderRuns(), 4000);

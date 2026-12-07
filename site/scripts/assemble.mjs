@@ -23,7 +23,7 @@ const SYSTEM_DIRS = { dev: path.join(RUNTIME, "system"), stable: path.join(RUNTI
 const MAX_FILES = 19000;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 // Top-level names the site itself uses; no book may take them.
-const RESERVED_SLUGS = new Set([...Object.keys(SYSTEM_DIRS), "me", "catalog.json", "index.html", "404.html", "assets", "authoring-chapters.md"]);
+const RESERVED_SLUGS = new Set([...Object.keys(SYSTEM_DIRS), "me", "catalog.json", "index.html", "404.html", "assets", "authoring-chapters.md", "deploy.json"]);
 const SLUG_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 // Files that must not be published.
@@ -66,7 +66,7 @@ function redact(text) {
   return token ? text.split(token).join("***") : text;
 }
 
-function repositoryUrl(repository) {
+export function repositoryUrl(repository) {
   const token = process.env.BOOKS_TOKEN;
   return token ? `https://x-access-token:${token}@github.com/${repository}.git` : `https://github.com/${repository}.git`;
 }
@@ -98,6 +98,35 @@ export function siteCommit(repository, url = repositoryUrl(repository)) {
     );
   }
   return sha;
+}
+
+/** The commits a book repo's site and audio branches point at (null for a branch it doesn't have). */
+export function branchHeads(url) {
+  const heads = { site: null, audio: null };
+  for (const line of run("git", ["ls-remote", url, "refs/heads/site", "refs/heads/audio"]).split("\n")) {
+    const [sha, ref] = line.trim().split(/\s+/);
+    if (ref === "refs/heads/site") heads.site = sha;
+    if (ref === "refs/heads/audio") heads.audio = sha;
+  }
+  return heads;
+}
+
+/**
+ * What a deploy of these books would publish, in a form two deploys can be compared by: the
+ * deployer's own inputs (this checkout's site/ and runtime/ trees, the Pagefind version) and each
+ * book's site and audio commits. Published as /deploy.json, so a scheduled check can tell whether
+ * anything changed since the live deploy without building it (scripts/changed.mjs).
+ * @param {{ slug: string, repository: string }[]} books
+ * @param {{ urlFor?: (book: object) => string }} [options]
+ */
+export function fingerprint(books, { urlFor = (book) => repositoryUrl(book.repository) } = {}) {
+  const repoRoot = path.resolve(SITE_ROOT, "..");
+  const [site, runtime] = run("git", ["-C", repoRoot, "rev-parse", "HEAD:site", "HEAD:runtime"]).split(/\s+/);
+  const heads = {};
+  for (const book of [...books].sort((a, b) => a.slug.localeCompare(b.slug))) {
+    heads[book.slug] = { repository: book.repository, ...branchHeads(urlFor(book)) };
+  }
+  return { deployer: { site, runtime, pagefind: PAGEFIND_VERSION }, books: heads };
 }
 
 /**
@@ -217,6 +246,8 @@ function main() {
   fs.rmSync(args.out, { recursive: true, force: true });
   fs.mkdirSync(args.out, { recursive: true });
 
+  // Before copying, so a branch that moves meanwhile makes the next check deploy again.
+  const deployed = fingerprint(books);
   const listed = [];
   for (const book of books) {
     const { dir, details } = fetchBook(book, { workDir, cacheDir });
@@ -230,6 +261,7 @@ function main() {
   fs.writeFileSync(path.join(args.out, "index.html"), renderHome(listed));
   fs.writeFileSync(path.join(args.out, "404.html"), renderNotFound());
   fs.writeFileSync(path.join(args.out, "catalog.json"), JSON.stringify(publicCatalog(listed), null, 2));
+  if (!args.only) fs.writeFileSync(path.join(args.out, "deploy.json"), JSON.stringify(deployed, null, 2));
 
   const count = checkLimits(args.out);
   log(`Assembled ${listed.length} book(s), ${count} files, into ${args.out}`);

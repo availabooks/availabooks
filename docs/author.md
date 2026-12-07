@@ -28,7 +28,7 @@ what is still open. Status as of December 2026.
 | `sw.js` | A service worker that serves built previews from Cache Storage to an iframe |
 | `js/publish.js`, `js/github.js` | The publish flow: merge into `manuscript`, build, replace the `site` branch in one commit, start the book's workflow |
 | `instructions/` | What AI assistants follow: the house writing guide (`skill/`, installed in each book as `.claude/skills/availabooks/`), the managed block of each book's `AGENTS.md`, and a new book's starter files |
-| `templates/workflows/` | The workflows Author Tools installs in book repos: `pages.yml` (GitHub Pages for any book) and `availabooks.yml` (asks availabooks.org to deploy, for listed books) |
+| `templates/workflows/` | The workflows Author Tools installs in book repos: `pages.yml` (GitHub Pages for any book) and `availabooks.yml` (for listed books: records the publish; availabooks.org picks up the `site` branch on its own) |
 | `js/audio/`, `extension/` | Narration: the clip list and commit queue for a book's `audio` branch, and the VoiceWave Narration Chrome extension that sends clips to the Audio tab |
 | `js/vault.js` | Optionally keeps the author's GitHub token in their own useMyCloud hub (below) |
 
@@ -40,7 +40,7 @@ what is still open. Status as of December 2026.
 3. **Merge into manuscript** is a separate step on the Publish tab.
 4. **Publish** builds `manuscript` the same way, replaces the `site` branch with the result (one commit, no history;
    unchanged files reuse their blobs), then starts the book repo's workflow: `pages.yml` deploys the book's own GitHub
-   Pages with a search index, and `availabooks.yml` asks availabooks.org to deploy.
+   Pages with a search index; for a listed book, availabooks.org picks up the `site` branch within about 15 minutes.
 
 ## Design choices
 
@@ -63,8 +63,7 @@ what is still open. Status as of December 2026.
 ## How it fits the other projects
 
 - **[availabooks.org](https://github.com/availabooks/site/blob/main/docs/design.md)** (`availabooks/site`). For listed
-  books, Publish asks availabooks.org to redeploy, using the `SITE_DISPATCH_TOKEN` secret in the book repo, and
-  availabooks.org publishes the book's `site` branch: the build made here (decided December 2026; see One build for
+  books, availabooks.org notices the new `site` branch within about 15 minutes (it checks every 10) and publishes the book's `site` branch: the build made here (decided December 2026; see One build for
   every copy).
 - **[useMyCloud](https://github.com/availabooks/useMyCloud/blob/main/docs/design.md).** `js/vault.js` uses the
   useMyCloud client SDK (vendored in `js/vendor/usemycloud.js`, version 0.5.0) with `encrypt: true`, so the author's
