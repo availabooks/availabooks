@@ -12,7 +12,7 @@ The GitHub token stays in the browser, or in the author's own UseMyCloud hub (`j
 
 1. The AI assistant pushes its work to a branch of the book repository.
 2. **Preview** downloads that branch's source and builds the whole book in a Web Worker with pandoc.wasm and the build
-   library in `build/`. The built pages are served to an iframe by a service worker (`sw.js`). The check panel lists
+   library in the repository's `build/`. The built pages are served to an iframe by a service worker (`sw.js`). The check panel lists
    broken links, figure references, images and so on, with links to the lines.
 3. **Merge into manuscript** merges the branch into `manuscript`, a separate step on the Publish tab.
 4. **Publish** builds `manuscript` the same way, and replaces the `site` branch
@@ -40,11 +40,10 @@ The build is the only build: the preview is exactly what gets published, and no 
 | `js/publish.js` | The publish flow |
 | `js/instructions.js` | Installing and updating the AI instructions and workflows in a book repository |
 | `js/audio/` | Narration (moved from the audio manager): clip list, commit queue, VoiceWave extension bridge |
-| `build/` | **The book build library**: book files in, site files out. Runs in browsers and Node. `build/index.js` describes it |
-| `instructions/` | What AI assistants follow: `skill/` (installed as `.claude/skills/availabooks/`), `agents-block.md` (the managed part of each book's `AGENTS.md`), `new-book/` (a new book's starter files) |
-| `templates/workflows/` | The workflows Author Tools installs in book repositories |
+| `../build/` | **The book build library** (package `availabooks-build`): book files in, site files out. Runs in browsers and Node. `build/index.js` describes it. The page loads it at `build/` through an import map |
+| `../instructions/` | What AI assistants follow: `skill/` (installed as `.claude/skills/availabooks/`), `agents-block.md` (the managed part of each book's `AGENTS.md`), `new-book/` (a new book's starter files), `workflows/` (the workflows Author Tools installs in book repositories) |
 | `extension/` | The VoiceWave Narration Chrome extension, which sends clips to the Audio tab |
-| `scripts/` | `fetch-pandoc`, `bundle` (makes `gen/`), `serve`, `build-local` (build a book folder in Node), `compare-sites`, `write-components` |
+| `scripts/` | `bundle` (makes `gen/`) and `serve`. The build's own scripts are in `../build/scripts/` |
 | `tests/` | `npm test`; `tests/browser/*.html` are smoke tests to open in a browser |
 
 ## The AI instructions
@@ -53,8 +52,8 @@ The build is the only build: the preview is exactly what gets published, and no 
 reads it: the block Author Tools keeps in each book's `AGENTS.md` tells every assistant (not only Claude) to read
 `SKILL.md` first. To change the guide:
 
-1. Edit the files in `instructions/skill/`. Regenerate `references/components.md` from book-tools' component list
-   with `node scripts/write-components.mjs`.
+1. Edit the files in `instructions/skill/`. Regenerate `references/components.md` from the runtime's component list
+   (`runtime/components.json`) with `node instructions/scripts/write-components.mjs`.
 2. Bump `instructions/skill/VERSION`. Books then show "out of date", and the AI instructions tab updates them with one
    commit to `manuscript`.
 
@@ -63,15 +62,17 @@ and Publish updates it in each book.
 
 ## Working on it
 
+From the repository root:
+
 ```bash
 npm install
-npm run fetch-pandoc   # vendor/pandoc/pandoc.wasm (pandoc 3.14, ~60 MB; not committed)
-npm test               # includes golden tests against the old pandoc + pandoc-crossref builder's output
-npm run serve          # bundles into gen/, then serves http://localhost:8080/
+npm run fetch-pandoc   # build/vendor/pandoc/pandoc.wasm (pandoc 3.14, ~60 MB; not committed)
+npm test               # every workspace; build's include golden tests against the old builder's output
+npm run serve          # bundles into author/gen/, then serves http://localhost:8080/
 ```
 
-`node scripts/build-local.mjs <book folder> <out folder> [--target pages|availabooks] [--check]` builds a book on
-disk with the same library, and `node scripts/compare-sites.mjs <a> <b>` compares two builds.
+`node build/scripts/build-local.mjs <book folder> <out folder> [--target pages|availabooks] [--check]` builds a
+book on disk with the same library, and `node build/scripts/compare-sites.mjs <a> <b>` compares two builds.
 
 ## Deploying
 
