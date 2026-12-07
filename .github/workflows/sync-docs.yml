@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 env:
-  PROJECT: availabooks-author-tools # this project's name in ed-tech-design: lowercase letters, digits and dashes
+  PROJECT: availabooks # this project's name in ed-tech-design: lowercase letters, digits and dashes
 
 jobs:
   sync:

@@ -4,8 +4,8 @@ Read `README.md` first: the publish flow, what each file does, how to change the
 the app. `../docs/author.md` explains why it is built this way. Note that `../instructions/` holds what AI assistants follow
 when writing *books* (it is installed into book repos); this file is for working on Author Tools itself.
 
-Changes to `docs/`, this file and `.github/workflows/sync-docs.yml` don't redeploy author.availabooks.org; any other
-push to `main` does.
+Pushes to `main` that change `author/`, `build/`, `instructions/` or the page template redeploy author.availabooks.org
+(`.github/workflows/deploy-author.yml`).
 
 <!-- ed-tech-family:start -->
 ## Project family

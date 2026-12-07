@@ -31,14 +31,14 @@ npm run serve          # the author app at http://localhost:8080/
 - `node build/scripts/build-local.mjs <book folder> <out folder> [--target pages|availabooks] [--check]` builds a book
   with this checkout's build and, for a book on `dev` system files, this checkout's `runtime/system/template.html`.
 
-## Moving in
+## Workflows
 
-Not finished yet:
+| Workflow | Runs | Does |
+| --- | --- | --- |
+| `test.yml` | pushes to other branches, pull requests | every workspace's tests |
+| `deploy-author.yml` | pushes to `main` touching `author/`, `build/`, `instructions/` or the page template | tests, then publishes author.availabooks.org to this repo's GitHub Pages |
+| `deploy-site.yml` | `book-published` from a book repo; pushes touching `site/` or `runtime/` | tests, assembles and deploys availabooks.org, then copies narration to R2 |
+| `sync-docs.yml` | pushes changing `docs/*.md` | copies the design docs to theGove/ed-tech-design (`projects/availabooks/`) |
 
-- This repo deploys nothing yet. `author/.github/` and `site/.github/` are the workflows the old repos ran (site's is
-  already updated for the `site` branch). GitHub doesn't run them from there; they move to `.github/workflows/` with the
-  secrets. Until then author.availabooks.org and availabooks.org are still deployed by availabooks/author-tools and
-  availabooks/site.
-- Interpretation and Fithian need one Publish from Author Tools, so they have a `site` branch, before availabooks.org
-  is deployed from here.
-- Book repos' `availabooks.yml` still sends `book-published` to availabooks/site.
+Secrets: `CLOUDFLARE_API_TOKEN` (deploy-site; see `site/README.md`), `ED_TECH_DESIGN_DEPLOY_KEY` (sync-docs), and
+optionally `BOOKS_TOKEN` if a listed book repo is private.

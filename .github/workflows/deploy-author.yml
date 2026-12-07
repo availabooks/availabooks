@@ -1,0 +1,81 @@
+# Publishes the author app to GitHub Pages (author.availabooks.org) when it, the build library, the AI
+# instructions or the page template change. pandoc.wasm and the bundles in author/gen/ aren't committed,
+# so they're made here. Needs Settings > Pages > Source: "GitHub Actions", and the custom domain set there.
+name: Deploy Author Tools
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - author/**
+      - "!author/AGENTS.md"
+      - "!author/README.md"
+      - build/**
+      - instructions/**
+      - runtime/system/template.html
+      - package-lock.json
+      - .github/workflows/deploy-author.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - run: npm ci
+
+      - uses: actions/cache@v4
+        with:
+          path: build/vendor/pandoc
+          key: pandoc-${{ hashFiles('build/version.js') }}
+
+      - name: Fetch pandoc.wasm
+        run: npm run fetch-pandoc
+
+      - name: Test
+        run: npm test -w build -w author
+
+      - name: Bundle
+        run: npm run bundle -w author
+
+      # The app at the root; the build library at build/ (the page's import map points there, for the
+      # few plain modules it loads, such as sha1.js); pandoc.wasm at vendor/pandoc/.
+      - name: Lay out the site
+        run: |
+          mkdir -p _site/build _site/vendor
+          (cd author && cp -r index.html start.html sw.js CNAME .nojekyll css js gen ../_site/)
+          cp build/*.js _site/build/ && cp -r build/pandoc _site/build/
+          cp -r build/vendor/pandoc _site/vendor/
+          du -sh _site
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

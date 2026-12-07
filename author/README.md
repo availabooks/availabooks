@@ -76,7 +76,7 @@ book on disk with the same library, and `node build/scripts/compare-sites.mjs <a
 
 ## Deploying
 
-`.github/workflows/deploy.yml` runs on pushes to `main`: tests, fetches pandoc.wasm, bundles, and deploys to GitHub
-Pages. Once, set Settings > Pages > Source to **GitHub Actions**, and point a DNS `CNAME` record for
-`author.availabooks.org` at `availabooks.github.io` (the `CNAME` file sets the custom domain), then turn on
-**Enforce HTTPS**.
+The repository's `.github/workflows/deploy-author.yml` runs on pushes to `main` that change the app, the build or the
+instructions: tests, fetches pandoc.wasm, bundles, and deploys to GitHub Pages. Once, in the repository's Settings >
+Pages: set Source to **GitHub Actions**, set the custom domain to `author.availabooks.org` (a DNS `CNAME` record points
+it at `availabooks.github.io`; with Actions, the `CNAME` file isn't what sets it), and turn on **Enforce HTTPS**.

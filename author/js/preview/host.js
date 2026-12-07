@@ -9,7 +9,7 @@ import { cachedBlob } from "../blob-cache.js";
 const PREVIEW_CACHE = "author-tools-preview";
 const SYSTEM_ORIGIN = "https://availabooks.org";
 // The catalog availabooks.org is assembled from: which repositories publish there.
-const SOURCE_CATALOG = "https://raw.githubusercontent.com/availabooks/site/main/catalog.json";
+const SOURCE_CATALOG = "https://raw.githubusercontent.com/availabooks/availabooks/main/site/catalog.json";
 
 const appBase = new URL("../../", import.meta.url);
 
@@ -107,7 +107,7 @@ async function readCatalog(url) {
 
 /**
  * availabooks.org's catalog: [{ slug, repository }], or null when neither copy
- * can be read: the source in availabooks/site, or the published one (which
+ * can be read: the source in availabooks/availabooks (site/catalog.json), or the published one (which
  * lists repositories too).
  */
 export function fetchCatalog() {

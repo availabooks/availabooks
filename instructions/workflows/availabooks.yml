@@ -2,7 +2,7 @@
 #
 # The Availabooks author tools (https://author.availabooks.org) build the book
 # in the browser, commit the finished site to the `site` branch, and then start
-# this workflow. It asks availabooks.org (github.com/availabooks/site) to
+# this workflow. It asks availabooks.org (github.com/availabooks/availabooks) to
 # redeploy, which copies the `site` branch, indexes it for search, and serves
 # it at https://availabooks.org/<slug>/.
 #
@@ -11,7 +11,7 @@
 # book is approved.
 #
 # Written by the author tools; they replace it when publishing changes.
-# availabooks-workflow: availabooks 1
+# availabooks-workflow: availabooks 2
 name: Publish to availabooks.org
 
 on:
@@ -35,5 +35,5 @@ jobs:
             exit 1
           fi
           sha=$(GH_TOKEN="$REPO_TOKEN" gh api "repos/${{ github.repository }}/git/ref/heads/site" --jq .object.sha)
-          GH_TOKEN="$DISPATCH_TOKEN" gh api repos/availabooks/site/dispatches -f event_type=book-published \
+          GH_TOKEN="$DISPATCH_TOKEN" gh api repos/availabooks/availabooks/dispatches -f event_type=book-published \
             -F "client_payload[repository]=${{ github.repository }}" -F "client_payload[sha]=${sha}"
