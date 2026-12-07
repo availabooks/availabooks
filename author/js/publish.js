@@ -194,7 +194,7 @@ export async function stage({ gh, repo, bundle, ignoreProblems = false, progress
   );
   if (result.buildError) throw new PublishError(`The book didn't build: ${result.buildError}`, { report: result.report });
   if (result.report.errors && !ignoreProblems) {
-    throw new PublishError(`The check found ${result.report.errors} problem(s). Fix them, or stage anyway.`, { report: result.report, problems: true });
+    throw new PublishError(`The check found ${result.report.errors} problem(s). They're listed below.`, { report: result.report, problems: true });
   }
 
   // 2. The site branch becomes the build.

@@ -533,6 +533,7 @@ function busy(on) {
   state.busy = on;
   $("preview-build").disabled = on;
   $("stage-go").disabled = on;
+  $("stage-anyway").disabled = on;
   $("publish-go").disabled = on;
   $("merge-go").disabled = on;
   $("instr-update").disabled = on;
@@ -764,7 +765,8 @@ $("merge-go").addEventListener("click", async () => {
   }
 });
 
-$("stage-go").addEventListener("click", async () => {
+/** Stages manuscript; ignoreProblems after the author has seen the check's problems and chosen to go on. */
+async function runStage({ ignoreProblems = false } = {}) {
   if (state.busy) return;
   const { repo } = state;
   const steps = stepList($("stage-steps"));
@@ -776,7 +778,7 @@ $("stage-go").addEventListener("click", async () => {
       gh: state.gh,
       repo,
       bundle: await loadBundle(),
-      ignoreProblems: $("stage-anyway").checked,
+      ignoreProblems,
       progress: steps.progress,
     });
     steps.done();
@@ -796,6 +798,9 @@ $("stage-go").addEventListener("click", async () => {
     if (err instanceof PublishError && err.report) {
       const box = $("stage-problems");
       box.hidden = false;
+      // Only the check's problems can be staged past; a book that didn't build can't.
+      $("stage-anyway-note").hidden = !err.problems;
+      $("stage-anyway").hidden = !err.problems;
       const list = $("stage-problem-list");
       list.innerHTML = "";
       for (const problem of err.report.problems.filter((p) => p.severity === "error")) {
@@ -809,7 +814,10 @@ $("stage-go").addEventListener("click", async () => {
     busy(false);
     if (state.repo === repo) renderPublishTab().catch(() => {});
   }
-});
+}
+
+$("stage-go").addEventListener("click", () => runStage());
+$("stage-anyway").addEventListener("click", () => runStage({ ignoreProblems: true }));
 
 /** Stops watching for the last publish to go live on availabooks.org, if it still is. */
 let stopLiveWatch = () => {};

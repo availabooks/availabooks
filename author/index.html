@@ -225,12 +225,16 @@
                   <button id="narration-on">Turn narration on</button>
                   <span id="narration-on-status" class="hint"></span>
                 </div>
-                <label class="check"><input id="stage-anyway" type="checkbox" /> Stage even if the check finds problems</label>
                 <div><button id="stage-go" class="primary">Stage</button></div>
                 <ul id="stage-steps" class="steps" aria-live="polite" hidden></ul>
                 <p id="stage-status" class="hint"></p>
                 <div id="stage-problems" hidden>
                   <ul id="stage-problem-list" class="check-list"></ul>
+                  <p id="stage-anyway-note" class="hint" hidden>
+                    Fix these in the book (ask your AI assistant), merge, and stage again. Or stage it as it is: the staged
+                    copy shows the problems as they are.
+                  </p>
+                  <button id="stage-anyway" hidden>Stage anyway</button>
                 </div>
               </div>
               <div class="card" id="publish-card" hidden>
