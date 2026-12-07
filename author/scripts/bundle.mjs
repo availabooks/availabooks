@@ -2,10 +2,12 @@
 // committed; the deploy workflow runs this):
 //   gen/worker.js         the build worker with the build library and its npm
 //                         dependencies bundled in (workers can't use import maps);
-//   gen/instructions.json instructions/ and templates/workflows/ as one file, the
-//                         "bundle" js/instructions.js works from;
-//   gen/templates/{dev,stable}.html  availabooks.org's page templates, used when
-//                         the live ones can't be fetched from the browser.
+//   gen/instructions.json ../instructions/ (skill, new book, workflows) as one
+//                         file, the "bundle" js/instructions.js works from;
+//   gen/templates/{dev,stable}.html  the page templates, used when the live ones
+//                         can't be fetched from the browser: dev is this
+//                         checkout's runtime/system/template.html, stable is
+//                         fetched from availabooks.org.
 //
 //   node scripts/bundle.mjs [--no-templates]
 
@@ -15,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const repo = join(root, "..");
 const gen = join(root, "gen");
 mkdirSync(join(gen, "templates"), { recursive: true });
 
@@ -31,21 +34,21 @@ function walk(dir) {
 const posix = (path) => path.split("\\").join("/");
 const read = (path) => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 
-/** instructions/ and templates/workflows/ as the bundle js/instructions.js reads. */
+/** ../instructions/ as the bundle js/instructions.js reads. */
 export function instructionsBundle() {
-  const skillDir = join(root, "instructions", "skill");
+  const skillDir = join(repo, "instructions", "skill");
   const skill = {};
   for (const file of walk(skillDir).sort()) skill[posix(relative(skillDir, file))] = read(file);
-  const newBookDir = join(root, "instructions", "new-book");
+  const newBookDir = join(repo, "instructions", "new-book");
   const newBook = {};
   for (const file of walk(newBookDir).sort()) newBook[posix(relative(newBookDir, file))] = read(file);
-  const workflowDir = join(root, "templates", "workflows");
+  const workflowDir = join(repo, "instructions", "workflows");
   const workflows = {};
   for (const name of readdirSync(workflowDir).sort()) workflows[name] = read(join(workflowDir, name));
   return {
     version: skill.VERSION.trim(),
     skill,
-    agentsBlock: read(join(root, "instructions", "agents-block.md")),
+    agentsBlock: read(join(repo, "instructions", "agents-block.md")),
     newBook,
     workflows,
   };
@@ -70,8 +73,11 @@ async function main() {
   writeFileSync(join(gen, "instructions.json"), `${JSON.stringify(instructionsBundle())}\n`);
   console.log("Wrote gen/instructions.json");
 
+  writeFileSync(join(gen, "templates", "dev.html"), read(join(repo, "runtime", "system", "template.html")));
+  console.log("Wrote gen/templates/dev.html");
+
   if (!skipTemplates) {
-    for (const version of ["dev", "stable"]) {
+    for (const version of ["stable"]) {
       try {
         const response = await fetch(`https://availabooks.org/${version}/template.html`, { redirect: "follow" });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);

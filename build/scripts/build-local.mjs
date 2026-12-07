@@ -2,17 +2,20 @@
 // build the author tools run in the browser. For working on the library and
 // for comparing its output with another build.
 //
-//   node scripts/build-local.mjs <book folder> <out folder> [--target pages|availabooks] [--template <file>] [--check]
+//   node build/scripts/build-local.mjs <book folder> <out folder> [--target pages|availabooks] [--template <file>] [--check]
 //
-// Needs vendor/pandoc/pandoc.wasm (npm run fetch-pandoc). The page template is
-// fetched from availabooks.org unless --template names a file.
+// Needs build/vendor/pandoc/pandoc.wasm (npm run fetch-pandoc -w build). The page
+// template is --template's file if given; else runtime/system/template.html for a
+// book on dev system files, or the live one from availabooks.org for stable.
 
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, copyFileSync } from "node:fs";
 import { dirname, join, resolve, basename } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BookFiles, buildBook, checkBook, loadPandoc, readConfig, templateUrlFor } from "../build/index.js";
+import { BookFiles, buildBook, checkBook, loadPandoc, readConfig, systemVersionFor, templateUrlFor } from "../index.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+// runtime/system: the dev system files, so a dev book builds with this checkout's template.
+const runtimeSystem = join(root, "..", "runtime", "system");
 
 /** Every file under a book folder (not .git or node_modules), keyed by its path in the book. */
 export function readBookFolder(dir) {
@@ -44,7 +47,7 @@ async function main() {
   const check = args.includes("--check");
   const [bookDir, outDir] = args.filter((arg) => !arg.startsWith("--"));
   if (!bookDir || !outDir) {
-    console.error("Usage: node scripts/build-local.mjs <book folder> <out folder> [--target pages|availabooks] [--template <file>] [--check]");
+    console.error("Usage: node build/scripts/build-local.mjs <book folder> <out folder> [--target pages|availabooks] [--template <file>] [--check]");
     process.exit(2);
   }
 
@@ -61,6 +64,8 @@ async function main() {
   let template;
   if (templateFile) {
     template = readFileSync(templateFile, "utf8");
+  } else if (systemVersionFor(config) === "dev") {
+    template = readFileSync(join(runtimeSystem, "template.html"), "utf8");
   } else {
     const response = await fetch(templateUrlFor(config));
     if (!response.ok) throw new Error(`Couldn't fetch ${templateUrlFor(config)}: HTTP ${response.status}`);

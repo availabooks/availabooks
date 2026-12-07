@@ -1,2 +1,13 @@
 node_modules/
 .DS_Store
+*.zip
+
+# pandoc.wasm (npm run fetch-pandoc) and the author app's bundles (npm run bundle -w author)
+build/vendor/
+author/gen/
+
+# availabooks.org builds (site/scripts/assemble.mjs) and wrangler state
+site/dist/
+site/.work/
+site/.cache/
+.wrangler/

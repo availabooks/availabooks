@@ -1,0 +1,20 @@
+{
+  "name": "availabooks-build",
+  "private": true,
+  "type": "module",
+  "description": "The book build library: book files in, site files out. Runs in browsers and Node. index.js describes it.",
+  "exports": {
+    ".": "./index.js",
+    "./*": "./*"
+  },
+  "scripts": {
+    "fetch-pandoc": "node scripts/fetch-pandoc.mjs",
+    "test": "node --test \"tests/*.test.mjs\""
+  },
+  "dependencies": {
+    "@bjorn3/browser_wasi_shim": "^0.4.2",
+    "cheerio": "^1.0.0",
+    "entities": "^5.0.0",
+    "js-yaml": "^4.1.0"
+  }
+}

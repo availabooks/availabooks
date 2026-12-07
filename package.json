@@ -1,0 +1,19 @@
+{
+  "name": "availabooks",
+  "private": true,
+  "description": "AvailaBooks: the reader runtime, the book build library, the author app (author.availabooks.org) and the availabooks.org deployer.",
+  "workspaces": [
+    "runtime/modules",
+    "build",
+    "author",
+    "site"
+  ],
+  "scripts": {
+    "test": "npm test --workspaces",
+    "fetch-pandoc": "npm run fetch-pandoc -w build",
+    "serve": "npm run serve -w author"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

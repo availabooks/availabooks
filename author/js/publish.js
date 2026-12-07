@@ -3,7 +3,7 @@
 // then start the book repository's workflow, which puts it online (GitHub
 // Pages, or availabooks.org for books in its catalog).
 
-import { sha1Hex } from "../build/sha1.js";
+import { sha1Hex } from "availabooks-build/sha1.js";
 import { MANUSCRIPT_BRANCH, SITE_BRANCH } from "./github.js";
 import { loadBookSource } from "./book-source.js";
 import { fetchTemplate, loadAudio, publishTarget, runBuild } from "./preview/host.js";

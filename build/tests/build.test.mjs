@@ -4,7 +4,7 @@
 // pandoc-crossref) built from tests/fixtures/book/ with
 // tests/fixtures/template.html, so these tests hold the new build to the
 // pages books were published with. Needs vendor/pandoc/pandoc.wasm
-// (npm run fetch-pandoc).
+// (npm run fetch-pandoc -w build).
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -12,9 +12,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BookFiles, buildBook, checkBook, readConfig } from "../build/index.js";
-import { convertMarkdownToHtml } from "../build/pandoc.js";
-import { sha1Hex } from "../build/sha1.js";
+import { BookFiles, buildBook, checkBook, readConfig } from "../index.js";
+import { convertMarkdownToHtml } from "../pandoc.js";
+import { sha1Hex } from "../sha1.js";
 import { readBookFolder, loadLocalPandoc } from "../scripts/build-local.mjs";
 import { compareSites } from "../scripts/compare-sites.mjs";
 

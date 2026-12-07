@@ -7,7 +7,7 @@
 //               { type: "done", id, site, report }
 //               { type: "error", id, message }
 
-import { BookFiles, buildBook, checkBook, loadPandoc, readConfig } from "../../build/index.js";
+import { BookFiles, buildBook, checkBook, loadPandoc, readConfig } from "availabooks-build";
 
 let pandocPromise = null;
 

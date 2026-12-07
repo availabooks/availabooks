@@ -2,7 +2,7 @@
 // the AI instructions (a Claude skill any assistant is told to read, plus a
 // managed block in AGENTS.md), the publishing workflows, and a new book's
 // starter files. Plain functions over a "bundle" of this repo's
-// instructions/ and templates/ (made by scripts/bundle.mjs), so they run the
+// ../instructions/ (made by scripts/bundle.mjs), so they run the
 // same in the browser and in Node tests.
 
 export const SKILL_DIR = ".claude/skills/availabooks";

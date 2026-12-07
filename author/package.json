@@ -1,19 +1,15 @@
 {
-  "name": "availabooks-author-tools",
+  "name": "availabooks-author",
   "private": true,
   "type": "module",
-  "description": "Browser app for Availabooks authors (author.availabooks.org): build, preview and publish books from their GitHub repositories, narration, and the AI instructions books carry. Also the book build library.",
+  "description": "Browser app for AvailaBooks authors (author.availabooks.org): build, preview and publish books from their GitHub repositories, narration, and the AI instructions books carry.",
   "scripts": {
-    "fetch-pandoc": "node scripts/fetch-pandoc.mjs",
     "bundle": "node scripts/bundle.mjs",
     "serve": "node scripts/bundle.mjs && node scripts/serve.mjs",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test \"tests/*.test.mjs\""
   },
   "dependencies": {
-    "@bjorn3/browser_wasi_shim": "^0.4.2",
-    "cheerio": "^1.0.0",
-    "entities": "^5.0.0",
-    "js-yaml": "^4.1.0"
+    "availabooks-build": "*"
   },
   "devDependencies": {
     "esbuild": "^0.27.3"

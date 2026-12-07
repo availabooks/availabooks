@@ -1,15 +1,14 @@
-// Writes instructions/skill/references/components.md from book-tools'
-// components.json (the public components only).
+// Writes instructions/skill/references/components.md from runtime/components.json
+// (the public components only).
 //
-//   node scripts/write-components.mjs [path/to/components.json]
-// Defaults to ../tools/author/shared/components.json.
+//   node instructions/scripts/write-components.mjs [path/to/components.json]
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const source = process.argv[2] || join(root, "..", "tools", "author", "shared", "components.json");
+const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const source = process.argv[2] || join(root, "runtime", "components.json");
 const refs = join(root, "instructions", "skill", "references");
 const { components } = JSON.parse(readFileSync(source, "utf8"));
 

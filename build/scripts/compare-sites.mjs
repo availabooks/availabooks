@@ -4,13 +4,13 @@
 // each time, so they're compared decrypted), and the clip-fallback meta tag the
 // old builder added for R2-served books.
 //
-//   node scripts/compare-sites.mjs <site A> <site B>
+//   node build/scripts/compare-sites.mjs <site A> <site B>
 // Exits 1 when they differ.
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { decryptJwe } from "../build/assessmentCrypto.js";
+import { decryptJwe } from "../assessmentCrypto.js";
 
 const IGNORED = [/^pagefind\//, /(^|\/)build\.json$/, /^_redirects$/];
 
@@ -76,7 +76,7 @@ export async function compareSites(a, b) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [a, b] = process.argv.slice(2);
   if (!a || !b) {
-    console.error("Usage: node scripts/compare-sites.mjs <site A> <site B>");
+    console.error("Usage: node build/scripts/compare-sites.mjs <site A> <site B>");
     process.exit(2);
   }
   const differences = await compareSites(a, b);
