@@ -28,15 +28,20 @@ export function gitBlobSha(data) {
 
 /**
  * The site branch's tree for a build, and which generated files need
- * uploading. Images reuse the source's blobs and clips the audio branch's;
- * a generated file whose blob the repository already has (from the last
- * publish) isn't uploaded again.
+ * uploading. Images reuse the source's blobs; a generated file whose blob the
+ * repository already has (from the last stage) isn't uploaded again.
+ *
+ * Narration clips: when the audio branch's root tree is known (audio.treeSha)
+ * and holds only files, the site's audio/ folder is that tree, as it is, so
+ * GitHub needn't assemble a folder of thousands of clips (a request that big
+ * times out). Otherwise each clip reuses the audio branch's blob.
  * @param {object} site - The worker's site (lists of [key, value]).
  * @param {{ images: Record<string, string>, files: Record<string, { size: number }> }} source
- * @param {{ files: Record<string, { sha: string, size: number }> } | null} audio
+ * @param {{ files: Record<string, { sha: string, size: number }>, treeSha?: string } | null} audio
  * @param {Set<string>} existing - Blob shas already in the repository.
- * @returns {{ tree: Record<string, string>, upload: [string, string | Uint8Array][], bytes: number, missing: string[] }}
- *   tree: path -> blob sha; upload: files to create; missing: copies/clips whose blob wasn't found.
+ * @returns {{ tree: Record<string, string | { tree: string }>, upload: [string, string | Uint8Array][], bytes: number, missing: string[] }}
+ *   tree: path -> blob sha, or { tree } for a whole folder; upload: files to create; missing:
+ *   copies/clips whose blob wasn't found.
  */
 export function planSite(site, source, audio, existing) {
   const tree = {};
@@ -57,13 +62,23 @@ export function planSite(site, source, audio, existing) {
       bytes += source.files[from]?.size || 0;
     }
   }
-  for (const [path, id] of site.clips) {
+  const clips = [...site.clips];
+  const wholeFolder =
+    clips.length > 0 &&
+    Boolean(audio?.treeSha) &&
+    clips.every(([path]) => path.startsWith("audio/") && !path.slice("audio/".length).includes("/")) &&
+    Object.keys(audio.files).every((name) => !name.includes("/"));
+  for (const [path, id] of clips) {
     const file = audio?.files[`${id}.mp3`];
     if (!file) missing.push(path);
-    else {
+    else if (!wholeFolder) {
       tree[path] = file.sha;
       bytes += file.size || 0;
     }
+  }
+  if (wholeFolder) {
+    tree.audio = { tree: audio.treeSha };
+    for (const file of Object.values(audio.files)) bytes += file.size || 0;
   }
   return { tree, upload, bytes, missing };
 }

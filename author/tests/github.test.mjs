@@ -212,3 +212,22 @@ test("setBranch makes a branch at a commit, then moves it", async () => {
   await gh.setBranch("o/r", "published", second.commitSha);
   assert.equal(fake.refs.get("heads/published"), second.commitSha);
 });
+
+test("replaceBranch sends a { tree } entry as a folder", async () => {
+  let sent;
+  const fetch = async (url, init = {}) => {
+    if (url.endsWith("/git/trees")) {
+      sent = JSON.parse(init.body);
+      return new Response(JSON.stringify({ sha: "t" }), { status: 201 });
+    }
+    if (url.endsWith("/git/commits")) return new Response(JSON.stringify({ sha: "c" }), { status: 201 });
+    if (url.includes("/git/ref/")) return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+    return new Response(JSON.stringify({ ref: "refs/heads/site" }), { status: 201 });
+  };
+  const gh = createGitHub("token", { fetch });
+  await gh.replaceBranch("o/r", "site", { "index.html": "b1", audio: { tree: "audiotree" } }, "Build");
+  assert.deepEqual(sent.tree, [
+    { path: "index.html", mode: "100644", type: "blob", sha: "b1" },
+    { path: "audio", mode: "040000", type: "tree", sha: "audiotree" },
+  ]);
+});

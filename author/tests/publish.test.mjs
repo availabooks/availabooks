@@ -37,6 +37,25 @@ test("planSite reuses image and clip blobs and uploads only changed pages", () =
   assert.equal(plan.bytes, "<p>same</p>".length + "<p>changed</p>".length + 150);
 });
 
+test("planSite uses the audio branch's whole tree as audio/ when it has one, so GitHub needn't build that folder", () => {
+  const site = { files: [["1.html", "<p>one</p>"]], copies: [], clips: [["audio/k3f9.mp3", "k3f9"], ["audio/m2p4.mp3", "m2p4"]] };
+  const audio = {
+    treeSha: "audiotree",
+    files: { "k3f9.mp3": { sha: "c1", size: 50 }, "m2p4.mp3": { sha: "c2", size: 70 }, "clips.json": { sha: "cj", size: 5 } },
+  };
+  const plan = planSite(site, { images: {}, files: {} }, audio, new Set());
+  assert.deepEqual(plan.tree.audio, { tree: "audiotree" });
+  assert.equal(plan.tree["audio/k3f9.mp3"], undefined);
+  assert.equal(plan.bytes, "<p>one</p>".length + 125, "counts the whole folder, since it's all served");
+  assert.deepEqual(plan.missing, []);
+
+  const gone = planSite({ ...site, clips: [["audio/zzzz.mp3", "zzzz"]] }, { images: {}, files: {} }, audio, new Set());
+  assert.deepEqual(gone.missing, ["audio/zzzz.mp3"], "a clip the branch lacks is still reported");
+  const nested = planSite(site, { images: {}, files: {} }, { ...audio, files: { ...audio.files, "old/x.mp3": { sha: "c3", size: 1 } } }, new Set());
+  assert.equal(nested.tree["audio/k3f9.mp3"], "c1", "a branch with folders falls back to clip by clip");
+  assert.equal(nested.tree.audio, undefined);
+});
+
 test("planSite reports a copy or clip whose blob is gone", () => {
   const site = { files: [], copies: [["images/b.png", "images/b.png"]], clips: [["audio/zzzz.mp3", "zzzz"]] };
   const plan = planSite(site, { images: {}, files: {} }, { files: {} }, new Set());

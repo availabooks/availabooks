@@ -143,11 +143,14 @@ export function pagesUrl(repo) {
   return `https://${owner.toLowerCase()}.github.io/${name}/`;
 }
 
-/** The audio branch's clips.json and files; empty when there's no branch. */
+/**
+ * The audio branch's clips.json, files and root tree (a staged build reuses that tree as its audio/
+ * folder); empty when there's no branch.
+ */
 export async function loadAudio(gh, repo) {
-  const { files } = await gh.branchFiles(repo, AUDIO_BRANCH);
+  const { files, treeSha } = await gh.branchFiles(repo, AUDIO_BRANCH);
   const clips = files[CLIPS_FILE] ? parseClips(await gh.blobText(repo, files[CLIPS_FILE].sha)) : {};
-  return { files, clips };
+  return { files, clips, treeSha };
 }
 
 // ----- Showing a preview ----------------------------------------------------------

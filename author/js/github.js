@@ -279,9 +279,16 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
    * @param {Record<string, string>} files - path -> blob sha.
    * @param {string} message
    */
+  /**
+   * Makes a branch hold exactly these files, in one commit with no parents.
+   * @param {Record<string, string | { tree: string }>} files - path -> blob sha, or { tree: sha } to
+   *   put an existing tree (a whole folder) at that path.
+   */
   async function replaceBranch(fullName, branch, files, message) {
     const tree = await call("POST", `/repos/${fullName}/git/trees`, {
-      tree: Object.entries(files).map(([path, sha]) => ({ path, mode: "100644", type: "blob", sha })),
+      tree: Object.entries(files).map(([path, sha]) =>
+        typeof sha === "string" ? { path, mode: "100644", type: "blob", sha } : { path, mode: "040000", type: "tree", sha: sha.tree },
+      ),
     });
     const made = await call("POST", `/repos/${fullName}/git/commits`, { message, tree: tree.sha, parents: [] });
     const exists = await headSha(fullName, branch);
