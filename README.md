@@ -12,7 +12,8 @@ app at **https://author.availabooks.org** and the deployer for **https://availab
 | `site/` | Deploys availabooks.org. See `site/README.md` |
 | `publisher/` | publish.availabooks.org, a small Cloudflare Worker Author Tools calls after an author publishes a listed book; it starts the availabooks.org deploy. See `site/README.md` |
 | `instructions/` | What AI assistants follow when writing a book: the skill, the managed block of each book's `AGENTS.md`, a new book's starter files, and the workflows installed in book repos |
-| `extension/` | The VoiceWave Narration Chrome extension |
+| `extension/` | The VoiceWave Narration Chrome extension (side panel: narrate a whole book) |
+| `page-narration/` | The Page Narration Chrome extension (narration marks and one-click clips on a staged book's pages) |
 | `docs/` | Design docs: `author.md`, `site.md`, `reader-state.md` |
 
 ## Working on it

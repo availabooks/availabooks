@@ -197,24 +197,31 @@ async function findBook() {
 }
 
 /**
+ * The site's build.json (at the book's top folder, above any version
+ * folders), or {} when there is none.
+ * @param {string} siteRoot - The book's top address, ending in /.
+ */
+async function buildInfo(siteRoot) {
+  try {
+    const response = await fetch(`${siteRoot}build.json`, { cache: "no-cache" });
+    if (response.ok && (response.headers.get("content-type") || "").includes("json")) return await response.json();
+  } catch {
+    // Built before build.json, or not by Author Tools.
+  }
+  return {};
+}
+
+/**
  * The GitHub repository (owner/repo) the book comes from, whose audio branch
  * holds its clips. A book published from Author Tools names it in its
  * build.json. Otherwise a beta at <owner>.github.io/<repo>/ says so in its
  * address, and on availabooks.org the site's catalog.json lists each book's
  * repository. Null when none works (the side panel then asks).
  * @param {string} slug - The first path segment.
- * @param {string} baseUrl - The book's address, ending in /.
+ * @param {{ repository?: string }} info - The site's build.json.
  */
-async function repositoryFor(slug, baseUrl) {
-  try {
-    const response = await fetch(`${baseUrl}build.json`, { cache: "no-cache" });
-    if (response.ok) {
-      const { repository } = await response.json();
-      if (/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(repository || "")) return repository;
-    }
-  } catch {
-    // Built before build.json, or not by Author Tools: guess below.
-  }
+async function repositoryFor(slug, info) {
+  if (/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(info.repository || "")) return info.repository;
   const pages = /^([a-z0-9-]+)\.github\.io$/i.exec(location.hostname);
   if (pages) return `${pages[1]}/${slug}`;
   try {
@@ -271,13 +278,20 @@ async function extractBook() {
     };
   }
 
+  const info = await buildInfo(`${location.origin}/${slug}/`);
   return {
     ok: true,
     slug,
     audioSlug,
-    repository: await repositoryFor(slug, baseUrl),
+    repository: await repositoryFor(slug, info),
     bookTitle: book.title || document.title,
     url: location.href,
+    // The folder of the book.json read (a version folder, when the book has
+    // several), which the on-page tools match pages against.
+    siteBase: baseUrl,
+    // When the site was built: a page staged again since the book was loaded
+    // has it different, and is loaded again.
+    siteBuiltAt: info.builtAt || null,
     chapters: chapters.map(({ audioSlug: _ignored, ...chapter }) => chapter),
   };
 }

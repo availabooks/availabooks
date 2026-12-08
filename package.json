@@ -7,7 +7,8 @@
     "build",
     "author",
     "site",
-    "publisher"
+    "publisher",
+    "page-narration"
   ],
   "scripts": {
     "test": "npm test --workspaces",

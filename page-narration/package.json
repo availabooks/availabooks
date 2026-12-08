@@ -1,0 +1,11 @@
+{
+  "name": "availabooks-page-narration",
+  "private": true,
+  "type": "module",
+  "description": "The Page Narration Chrome extension: narration marks and one-click clips on a staged book's pages. Loaded unpacked from this folder; package.json is only for its tests and scripts.",
+  "scripts": {
+    "test": "node --test \"tests/*.test.mjs\"",
+    "sync-shared": "node scripts/sync-shared.mjs",
+    "icons": "node icons/make-icons.mjs"
+  }
+}

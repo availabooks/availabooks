@@ -4,6 +4,7 @@ import { listChapters, listAssessments, listFormalFigures, versionNames } from "
 import { loadFragment } from "./html.js";
 import { protectCircuitLabDivs, REMOVED_MODULES } from "./markdown.js";
 import { baseForId, versionEntriesFor, renderChapterHtml, readChapter } from "./chapters.js";
+import { narrationProblems } from "./narration-config.js";
 
 // Lints a book for the mistakes authoring-chapters.md warns fail *silently* —
 // the build succeeds, the page is just wrong — plus anything that would make
@@ -346,6 +347,9 @@ function checkConfig(book, bases, report) {
   }
   if (typeof config.availabooksVersion !== "number") {
     report({ severity: "warning", rule: "config", file, message: "config.json has no \"availabooksVersion\": 1, so Author Tools won't list this book." });
+  }
+  for (const message of narrationProblems(config)) {
+    report({ severity: "warning", rule: "config", file, message: `config.json: ${message}` });
   }
   const versions = versionNames(config);
   if (!versions.length) {

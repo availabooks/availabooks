@@ -36,6 +36,17 @@ test("Configure names each missing or wrong field", () => {
   assert.match(problems.join(" "), /appSlug/);
 });
 
+test("Configure checks the narration voices", () => {
+  const withVoices = { ...good, narration: { voices: { heading: "bold_host", body: "calm_reader" }, speed: 1.1 } };
+  assert.deepEqual(checkConfigText(JSON.stringify(withVoices)).problems, []);
+  const wrong = { ...good, narration: { voices: { heading: 7, narrator: "calm_reader" }, speed: "fast" } };
+  const { problems } = checkConfigText(JSON.stringify(wrong));
+  assert.equal(problems.length, 3);
+  assert.match(problems.join(" "), /narration\.voices\.heading/);
+  assert.match(problems.join(" "), /"narrator"/);
+  assert.match(problems.join(" "), /narration\.speed/);
+});
+
 test("Configure refuses text that isn't a JSON object", () => {
   assert.match(checkConfigText("{ oops").problems[0], /valid JSON/);
   assert.match(checkConfigText("[1, 2]").problems[0], /object/);

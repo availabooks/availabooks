@@ -153,6 +153,20 @@ test("check warns when config.json has no availabooksVersion, which Author Tools
   assert.equal(warned(marked), false);
 });
 
+test("check warns about a malformed narration in config.json", { skip }, async () => {
+  const files = readBookFolder(join(fixtures, "book")).files;
+  const config = JSON.parse(new TextDecoder().decode(files.get("config.json")));
+  const warnings = (narration) => {
+    const book = new Map(files);
+    book.set("config.json", JSON.stringify({ ...config, narration }));
+    return checkBook(new BookFiles(book), { pandoc: null }).problems.filter((p) => p.rule === "config" && /narration/.test(p.message));
+  };
+  assert.deepEqual(warnings({ voices: { heading: "bold_host", body: "calm_reader" }, speed: 1 }), []);
+  const bad = warnings({ voices: { body: "" }, speed: 4 });
+  assert.equal(bad.length, 2);
+  assert.ok(bad.every((p) => p.severity === "warning"));
+});
+
 test("the fixture book checks clean apart from warnings", { skip }, async () => {
   const report = checkBook(readBookFolder(join(fixtures, "book")), { pandoc: await pandoc() });
   assert.deepEqual(report.problems.filter((p) => p.severity === "error"), []);

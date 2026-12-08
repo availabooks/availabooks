@@ -2,6 +2,8 @@
 // "availabooksVersion". Configure also checks the fields the build needs
 // before saving an edit. Pure functions, so tests run them in Node.
 
+import { narrationProblems } from "availabooks-build/narration-config.js";
+
 /** Whether config.json's text marks its repository as a book. */
 export function isBookConfig(text) {
   try {
@@ -35,5 +37,6 @@ export function checkConfigText(text) {
   if (typeof config.title !== "string" || !config.title.trim()) problems.push('It needs a "title".');
   if (!Array.isArray(config.authors)) problems.push('"authors" must be a list, such as ["Ada Lovelace"].');
   if (typeof config.appSlug !== "string" || !config.appSlug.trim()) problems.push('It needs an "appSlug" (the book\'s address on availabooks.org).');
+  problems.push(...narrationProblems(config));
   return { config, problems };
 }
