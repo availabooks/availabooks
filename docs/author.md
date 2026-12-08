@@ -73,6 +73,16 @@ what is still open. Status as of December 2026.
   book has and in what order. It writes `clip-order.json` (each chapter's clips in reading order, with the start of
   their words) into the site, and the Audio step reads the staged copy's. Nothing extra is committed to the `audio`
   branch, and the list always matches the book as staged; stage again after changing the book.
+- **The voices travel with the book.** The VoiceWave voices a book is narrated with are in its `config.json`
+  (`"narration"`), not in the browser that made the clips, so anyone narrating the book uses the same ones. Page
+  Narration reads and saves them on `manuscript` (what Stage builds) through Author Tools, so a change applies at once
+  without staging again; the build's check and Configure check the field. A voice change applies to clips made from
+  then on; existing clips keep their voice until they are made again.
+- **Narration happens on the book.** Page Narration works on the staged copy itself, so the author sees which
+  paragraphs have audio where they read them, and makes missing clips from there. Like the side panel extension, it
+  makes clips through the author's own logged-in VoiceWave tab and hands them to Author Tools to commit, so neither
+  extension holds a VoiceWave password or a GitHub token. The two are separate extensions: Page Narration copies the
+  shared VoiceWave and Author Tools modules from `extension/`, and a test fails when a copy drifts.
 - **GitHub is the backend.** Books, their built sites and their narration are branches of the book repo (`manuscript`,
   `site`, `published`, `audio`). The app has no server and no database of its own.
 - **The token stays with the author.** It is kept in the browser, or encrypted in the author's own useMyCloud hub, never
@@ -106,3 +116,6 @@ what is still open. Status as of December 2026.
 ## Open questions
 
 - **Retiring the old paths.** When do the VS Code extension in book-tools and the audio manager stop being supported?
+- **One place for the voices.** Page Narration uses `config.json`'s voices (falling back to `narration.json` on the
+  `audio` branch for a voice it leaves out), but the side panel extension still reads and saves only `narration.json`.
+  Should the side panel move to `config.json` too, and `narration.json` be retired?

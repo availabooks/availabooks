@@ -13,6 +13,11 @@ retired audio manager), which commits it to the book repository's `audio` branch
 The split matches edge-tts's `narrationRoleFor` in `tools/author/core/narration.js`, so every narration path divides
 the voices the same way.
 
+To narrate from the book's own pages instead (paragraph marks, counts and one-click clips on the staged copy), use
+the separate **Page Narration** extension (`../page-narration/`). It names the book's voices in `config.json`
+(`"narration"`); this side panel still uses the voices saved in `narration.json`, which Page Narration falls back
+to for a voice `config.json` leaves out.
+
 This replaces `tools/voicewave-extension`, which uploaded to app.availabooks.org. The VoiceWave side is unchanged.
 What changed:
 

@@ -299,7 +299,12 @@
   function voiceDetails(id) {
     if (!id) return null;
     const known = Array.isArray(chooser.library) ? chooser.library.find((voice) => voice.id === id) : null;
-    return known || { id, name: prettyName(id), avatar: `${LIBRARY_BASE}library/avatars/${encodeURIComponent(id)}-80px.png`, sample: null };
+    return known || {
+      id,
+      name: prettyName(id),
+      avatar: `${LIBRARY_BASE}library/avatars/${encodeURIComponent(id)}-80px.png`,
+      sample: `${LIBRARY_BASE}library/audio/${encodeURIComponent(id)}_en.mp3`,
+    };
   }
 
   const currentVoices = () => hello?.narration?.voices || { heading: "", body: "" };
@@ -315,9 +320,13 @@
         if (chooser.sample?.audio === audio) chooser.sample = null;
         renderCards();
       };
+      const failed = () => {
+        chooser.status = { text: `VoiceWave has no sample for ${voice.name} (${voice.sample}).`, error: true };
+        stop();
+      };
       audio.addEventListener("ended", stop);
-      audio.addEventListener("error", stop);
-      audio.play().catch(stop);
+      audio.addEventListener("error", failed);
+      audio.play().catch(() => {}); // a missing file is reported by the error event
     }
     renderCards();
   }
@@ -344,9 +353,7 @@
 
   function playButton(key, voice) {
     const playing = chooser.sample?.key === key;
-    const title = voice?.sample
-      ? playing ? "Pause the sample" : "Play the sample"
-      : Array.isArray(chooser.library) ? "VoiceWave's list has no sample for this voice" : "Open the voice list to hear samples";
+    const title = voice ? (playing ? "Pause the sample" : "Play the sample") : "No voice";
     return h("button", { class: "play", disabled: !voice?.sample, title, "aria-label": playing ? "Pause" : "Play", onclick: () => playSample(key, voice) },
       playing ? "❚❚ Pause" : "▶ Play");
   }
@@ -354,31 +361,14 @@
   /** The voice picked in the list. */
   function selectedCard() {
     const voice = voiceDetails(chooser.selected);
-    const missingSample = voice && Array.isArray(chooser.library) && !voice.sample;
     return h("div", { class: "card picked" },
       avatarFor(voice, "avatar"),
       h("div", { class: "who" },
         h("div", { class: "label" }, "Selected"),
         h("div", { class: "voice-name" }, voice ? voice.name : "Click a voice below"),
-        missingSample
-          ? h("div", { class: "hint" }, "No sample found in VoiceWave's list. ",
-              voice.entry ? h("a", { href: "#", onclick: (event) => { event.preventDefault(); copyEntry(voice); } }, "Copy its entry") : null)
-          : null,
       ),
       playButton("selected", voice),
     );
-  }
-
-  /** The voice's raw entry from VoiceWave, to send when its sample can't be found. */
-  async function copyEntry(voice) {
-    try {
-      await navigator.clipboard.writeText(voice.entry);
-      chooser.status = { text: "Copied. Paste it to whoever maintains Page Narration so samples can be found." };
-    } catch {
-      console.info("Page Narration: VoiceWave's entry for", voice.id, voice.entry);
-      chooser.status = { text: "Couldn't copy; it's in this page's console (F12)." };
-    }
-    renderCards();
   }
 
   /** A tile for the heading or body voice. */

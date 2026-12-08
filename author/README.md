@@ -49,7 +49,7 @@ be published.
 | `js/steps-ui.js` | Opens, closes, disables and remembers the numbered steps |
 | `js/file-editor.js` | Edits one file on a branch and saves it as one commit, refusing if the file changed on GitHub meanwhile. Used for `config.json`, `AGENTS.md` and chapters |
 | `js/chapters.js` | The Chapters step: the branch's `chapters/*.md`, the editor, and New chapter |
-| `js/book-config.js` | What makes a repository a book (`availabooksVersion`), and the checks on an edited `config.json` |
+| `js/book-config.js` | What makes a repository a book (`availabooksVersion`), the checks on an edited `config.json` (including `narration`, from `build/narration-config.js`), and `withNarrationVoice`, which sets one narration voice in `config.json`'s text |
 | `start.html` | Getting started, for authors |
 | `js/github.js` | GitHub's REST and Git Data APIs: commits with retry, `replaceBranch`, merges, Pages, workflows, the audio branch |
 | `js/book-source.js`, `js/blob-cache.js` | Loading a branch's source; blobs cached in IndexedDB by sha |
@@ -57,10 +57,11 @@ be published.
 | `sw.js` | Serves previews from Cache Storage; asks the page for images and clips on demand |
 | `js/publish.js` | The publish flow |
 | `js/instructions.js` | Installing and updating the AI instructions and workflows in a book repository |
-| `js/audio/` | Narration (moved from the audio manager): the book's clips in book order, each line with its words and an Upload button; the commit queue; the VoiceWave extension bridge. The order comes from `clip-order.json`, which the build writes and Stage saves on the `site` branch, so it matches the staged book |
+| `js/audio/` | Narration (moved from the audio manager): the book's clips in book order, each line with its words and an Upload button; the commit queue; the bridge both narration extensions call (`listClips`, `queueClip`, `readJson`/`writeJson` for `narration.json` and `pronunciations.json`, and for Page Narration `readConfigNarration` and `setNarrationVoice`, which read and commit `config.json`'s voices on `manuscript`). The order comes from `clip-order.json`, which the build writes and Stage saves on the `site` branch, so it matches the staged book |
 | `../build/` | **The book build library** (package `availabooks-build`): book files in, site files out. Runs in browsers and Node. `build/index.js` describes it. The page loads it at `build/` through an import map |
 | `../instructions/` | What AI assistants follow: `skill/` (installed as `.claude/skills/availabooks/`), `agents-block.md` (the managed part of each book's `AGENTS.md`), `new-book/` (a new book's starter files), `workflows/` (the workflows Author Tools installs in book repositories) |
-| `extension/` | The VoiceWave Narration Chrome extension, which sends clips to the Audio step |
+| `../extension/` | The VoiceWave Narration Chrome extension, which sends clips to the Audio step |
+| `../page-narration/` | The Page Narration Chrome extension: narration marks, clip counts and one-click clips on the staged book's pages, and the voice chooser that saves the book's voices in `config.json` |
 | `scripts/` | `bundle` (makes `gen/`) and `serve`. The build's own scripts are in `../build/scripts/` |
 | `tests/` | `npm test`; `tests/browser/*.html` are smoke tests to open in a browser |
 
