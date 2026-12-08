@@ -40,3 +40,31 @@ export function checkConfigText(text) {
   problems.push(...narrationProblems(config));
   return { config, problems };
 }
+
+/**
+ * config.json's text with one narration voice set ("narration.voices.heading"
+ * or ".body"), keeping its indentation and final newline. The Page Narration
+ * extension's Set as heading voice / Set as body voice.
+ * @param {string} text - config.json as it is.
+ * @param {"heading" | "body"} role
+ * @param {string} voice - A VoiceWave voice id.
+ * @returns {string}
+ */
+export function withNarrationVoice(text, role, voice) {
+  if (role !== "heading" && role !== "body") throw new Error(`"${role}" isn't a narration voice; use heading or body.`);
+  if (!/^[A-Za-z0-9_.-]{1,100}$/.test(voice || "")) throw new Error(`"${voice}" isn't a VoiceWave voice id.`);
+  let config;
+  try {
+    config = JSON.parse(text);
+  } catch (err) {
+    throw new Error(`config.json isn't valid JSON (${err.message}), so the voice wasn't saved.`);
+  }
+  if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error("config.json isn't a JSON object.");
+  const narration = config.narration && typeof config.narration === "object" && !Array.isArray(config.narration) ? config.narration : {};
+  const voices = narration.voices && typeof narration.voices === "object" && !Array.isArray(narration.voices) ? narration.voices : {};
+  config.narration = { ...narration, voices: { ...voices, [role]: voice } };
+  const indent = /^\{\r?\n([ \t]+)"/.exec(text)?.[1] || "  ";
+  const newline = /\r\n/.test(text) ? "\r\n" : "\n";
+  const out = JSON.stringify(config, null, indent).replace(/\n/g, newline);
+  return /\r?\n$/.test(text) ? `${out}${newline}` : out;
+}

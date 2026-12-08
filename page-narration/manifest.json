@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AvailaBooks Page Narration",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "On a staged AvailaBooks book, marks which paragraphs have narration and makes the missing clips with VoiceWave, in the voices config.json names, handing each to Author Tools to commit.",
   "icons": {
     "16": "icons/icon-16.png",
@@ -10,7 +10,8 @@
     "128": "icons/icon-128.png"
   },
   "action": {
-    "default_title": "AvailaBooks Page Narration (options)",
+    "default_title": "Show or hide the narration tools",
+    "default_popup": "popup/popup.html",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png",

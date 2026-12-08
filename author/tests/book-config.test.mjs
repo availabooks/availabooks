@@ -3,7 +3,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkConfigText, isBookConfig } from "../js/book-config.js";
+import { checkConfigText, isBookConfig, withNarrationVoice } from "../js/book-config.js";
 import { chapterPaths } from "../js/chapters.js";
 
 const good = { availabooksVersion: 1, title: "A Book", authors: ["Ada"], appSlug: "a-book", versions: {} };
@@ -57,4 +57,21 @@ test("chapters are listed in natural file-name order, only .md files directly in
     ["chapters/10-end.md", "chapters/2-middle.md", "chapters/01-start.md", "chapters/notes.txt", "chapters/old/x.md", "README.md"].map((p) => [p, {}]),
   );
   assert.deepEqual(chapterPaths(files), ["chapters/01-start.md", "chapters/2-middle.md", "chapters/10-end.md"]);
+});
+
+test("Set as heading / body voice changes only that voice, keeping the file's layout", () => {
+  const text = ["{", '    "title": "A Book",', '    "narration": { "speed": 1.1 }', "}", ""].join("\n");
+  const once = withNarrationVoice(text, "heading", "bold_host");
+  assert.equal(
+    once,
+    ["{", '    "title": "A Book",', '    "narration": {', '        "speed": 1.1,', '        "voices": {', '            "heading": "bold_host"', "        }", "    }", "}", ""].join("\n"),
+  );
+  const twice = JSON.parse(withNarrationVoice(once, "body", "calm_reader"));
+  assert.deepEqual(twice.narration, { speed: 1.1, voices: { heading: "bold_host", body: "calm_reader" } });
+  assert.equal(JSON.parse(withNarrationVoice('{"a":1}', "body", "x")).narration.voices.body, "x");
+  const crlf = ["{", '  "a": 1', "}", ""].join("\r\n");
+  assert.match(withNarrationVoice(crlf, "body", "x"), /\r\n {2}"narration"/);
+  assert.throws(() => withNarrationVoice(text, "narrator", "x"), /heading or body/);
+  assert.throws(() => withNarrationVoice(text, "body", "bad voice!"), /voice id/);
+  assert.throws(() => withNarrationVoice("{ oops", "body", "x"), /valid JSON/);
 });

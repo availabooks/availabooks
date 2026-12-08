@@ -37,3 +37,31 @@ test("what the extension reads is what the build's check accepts", () => {
   assert.equal(narrationProblems({ narration: { voices: { heading: "", narrator: "x" } } }).length, 2);
   assert.equal(narrationProblems({ narration: { speed: 3 } }).length, 1);
 });
+
+test("VoiceWave's voice list becomes names, avatars and samples", async () => {
+  const { voiceEntries, prettyName, defaultAvatar } = await import("../background/voiceLibrary.js");
+  assert.equal(prettyName("academic_lecturer_experienced"), "Academic Lecturer Experienced");
+  assert.equal(prettyName("Calm_Reader"), "Calm Reader");
+  const response = {
+    data: {
+      voices: [
+        { voice: "academic_lecturer_experienced", name: "academic_lecturer_experienced", language: "en",
+          media: { avatar: "library/avatars/academic_lecturer_experienced-80px.png", sample_audio: "library/audio/academic_logic_depths_en.mp3" } },
+        { voice: "bold_host", name: "Bold Host", avatar_url: "/img/bold.png" },
+        { voice: "bold_host", name: "Bold Host (again)" },
+      ],
+    },
+  };
+  assert.deepEqual(voiceEntries(response), [
+    {
+      id: "academic_lecturer_experienced",
+      name: "Academic Lecturer Experienced",
+      avatar: "https://eu-central-1.linodeobjects.com/voicewave-ai/library/avatars/academic_lecturer_experienced-80px.png",
+      sample: "https://eu-central-1.linodeobjects.com/voicewave-ai/library/audio/academic_logic_depths_en.mp3",
+    },
+    { id: "bold_host", name: "Bold Host", avatar: "https://space.voicewave.ai/img/bold.png", sample: null },
+  ]);
+  // No avatar in the list: VoiceWave's naming.
+  assert.equal(voiceEntries([{ id: "x_y", name: "X" }, { id: "y_z", name: "Y" }])[0].avatar, defaultAvatar("x_y"));
+  assert.deepEqual(voiceEntries({ nothing: true }), []);
+});

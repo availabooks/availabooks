@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Page Narration</title>
+    <style>
+      body { width: 300px; margin: 0; padding: 14px 16px; font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1d2430; }
+      h1 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 14px; }
+      h1 img { width: 20px; height: 20px; }
+      p { margin: 0 0 10px; }
+      code { font: 12px ui-monospace, Consolas, monospace; }
+      .buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+      button { font: inherit; font-size: 12px; padding: 3px 10px; border: 1px solid #b8c2d0; border-radius: 5px; background: #fff; cursor: pointer; }
+      button:hover { background: #eef3fb; border-color: #d32f2f; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <h1><img src="../icons/icon-32.png" alt="" /> Page Narration</h1>
+    <div id="no-book" hidden>
+      <p>Begin by opening a book preview: a staged book, at <code>&lt;owner&gt;.github.io/&lt;repo&gt;/</code> (Author Tools → Publish → Stage).</p>
+      <p>Then press this button to show or hide the narration tools on the book's pages.</p>
+      <p id="reload-hint" hidden>If this tab is a book, reload it: it was open before the extension was.</p>
+      <div class="buttons">
+        <button id="open-author">Open Author Tools</button>
+        <button id="settings">Settings</button>
+      </div>
+    </div>
+    <script src="popup.js" type="module"></script>
+  </body>
+</html>

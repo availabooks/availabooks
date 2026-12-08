@@ -5,7 +5,8 @@
 // from the retired audio-manager app, which this page replaces (the
 // extension still finds it by the availabooks-audio-manager meta tag).
 
-import { AUDIO_BRANCH, CLIPS_FILE, CLIP_NAME, SITE_BRANCH, parseClips, bytesFromBase64 } from "../github.js";
+import { AUDIO_BRANCH, CLIPS_FILE, CLIP_NAME, MANUSCRIPT_BRANCH, SITE_BRANCH, parseClips, bytesFromBase64 } from "../github.js";
+import { withNarrationVoice } from "../book-config.js";
 import { addPending, allPending, removePending, markPendingError } from "./queue.js";
 import { looksLikeMp3, durationMs } from "./mp3.js";
 
@@ -603,6 +604,38 @@ export function createAudioPanel(app) {
       if (!JSON_FILES.has(name)) throw new Error(`${name} isn't a file this page reads.`);
       await requireAccess(repo);
       return app.gh().readJson(repo, name);
+    },
+
+    /**
+     * config.json's "narration" on manuscript (what Stage builds), for the
+     * Page Narration extension: { narration, branch }.
+     */
+    async readConfigNarration({ repo }) {
+      await requireAccess(repo);
+      const file = await app.gh().fileAt(repo, "config.json", MANUSCRIPT_BRANCH);
+      if (!file) throw new Error(`${repo} has no config.json on ${MANUSCRIPT_BRANCH}.`);
+      let config;
+      try {
+        config = JSON.parse(file.text);
+      } catch (err) {
+        throw new Error(`config.json on ${MANUSCRIPT_BRANCH} isn't valid JSON: ${err.message}`);
+      }
+      return { narration: config?.narration ?? null, branch: MANUSCRIPT_BRANCH };
+    },
+
+    /** Sets a narration voice in config.json on manuscript (Page Narration's Set as … voice). */
+    async setNarrationVoice({ repo, role, voice }) {
+      await requireAccess(repo);
+      let narration = null;
+      const result = await app.gh().commitToBranch(repo, MANUSCRIPT_BRANCH, async ({ readText }) => {
+        const text = await readText("config.json");
+        if (text === null) throw new Error(`${repo} has no config.json on ${MANUSCRIPT_BRANCH}.`);
+        const updated = withNarrationVoice(text, role, voice);
+        narration = JSON.parse(updated).narration;
+        return updated === text ? null : { message: `Narration: ${role} voice ${voice} (Author Tools)`, putText: { "config.json": updated } };
+      });
+      if (result) log(`Set ${repo}'s ${role} voice to ${voice} in config.json on ${MANUSCRIPT_BRANCH}.`, "ok");
+      return { narration, branch: MANUSCRIPT_BRANCH, changed: Boolean(result) };
     },
 
     async writeJson({ repo, name, data, version }) {

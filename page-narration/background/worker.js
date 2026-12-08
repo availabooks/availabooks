@@ -7,14 +7,15 @@
 import { getJob, setJob, setLoadProgress } from "./state.js";
 import { askForClips, clearQueue, nextItem } from "./queue.js";
 import { chooseNarration, configIsComplete, narrationFromConfig } from "./voices.js";
-import { generateClip, listVoices, findVoicewaveTab } from "./voicewave.js";
+import { generateClip, findVoicewaveTab } from "./voicewave.js";
 import { managerCall, openManager, findManagerTab } from "./manager.js";
 import { mp3DurationMs } from "./audio.js";
 import { getSettings } from "./settings.js";
 import { currentPronunciations } from "./pronunciations.js";
+import { fetchVoiceLibrary } from "./voiceLibrary.js";
 
-// The toolbar button opens the Options page (VoiceWave's requests, pacing).
-chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage());
+// The toolbar button's popup (popup/) shows or hides the tools on a book's
+// page, or says to open one.
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   handleMessage(message, sender)
@@ -43,8 +44,13 @@ async function handleMessage(message, sender) {
       await chrome.tabs.create({ url: origin });
       return { ok: true };
     }
-    case "LIST_VOICES":
-      return { ok: true, voices: await listVoices(await voicewaveTab()) };
+    case "OPEN_OPTIONS":
+      await chrome.runtime.openOptionsPage();
+      return { ok: true };
+    case "VOICE_LIBRARY":
+      return { ok: true, voices: await fetchVoiceLibrary(await ensureVoicewave(), await getSettings()) };
+    case "SET_VOICE":
+      return setVoice(message.role, message.voice);
     default:
       return { ok: false, error: `Unknown message type: ${message?.type}` };
   }
@@ -218,6 +224,75 @@ async function voicewaveOpen() {
   return (await chrome.tabs.query({ url: `${origin}/*` })).length > 0;
 }
 
+// ---------------------------------------------------------------------------
+// Opening Author Tools and VoiceWave when they're needed and not open
+// ---------------------------------------------------------------------------
+
+// A tab the user closed isn't opened again by itself for this long (a
+// button press still opens it).
+const AUTO_OPEN_GAP_MS = 5 * 60 * 1000;
+const lastAutoOpen = { manager: 0, voicewave: 0 };
+
+/** Resolves once the tab has loaded (or after timeoutMs). */
+function tabLoaded(tabId, timeoutMs = 30000) {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      resolve();
+    };
+    const onUpdated = (id, info) => {
+      if (id === tabId && info.status === "complete") done();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    chrome.tabs.get(tabId).then((tab) => tab.status === "complete" && done(), done);
+  });
+}
+
+/**
+ * Author Tools' status, opening it in a background tab first when it isn't
+ * open (at most every AUTO_OPEN_GAP_MS unless `force`), and waiting for it to
+ * sign in with its saved token.
+ */
+async function ensureManager(force = false) {
+  let status = await managerStatus();
+  if (status.open && status.signedIn) return status;
+  if (!status.open) {
+    if (!force && Date.now() - lastAutoOpen.manager < AUTO_OPEN_GAP_MS) return status;
+    lastAutoOpen.manager = Date.now();
+    await setLoadProgress("Opening Author Tools…");
+    const { managerUrl } = await getSettings();
+    const tab = await chrome.tabs.create({ url: managerUrl, active: false });
+    await tabLoaded(tab.id);
+  } else if (!force) {
+    return status; // open but signed out: the page says so
+  }
+  await setLoadProgress("Waiting for Author Tools to sign in…");
+  for (let waited = 0; waited < 20000; waited += 1000) {
+    status = await managerStatus();
+    if (status.open && status.signedIn) break;
+    await sleep(1000);
+  }
+  await setLoadProgress(null);
+  return status;
+}
+
+/** The VoiceWave tab, opening one in the background when none is. */
+async function ensureVoicewave() {
+  try {
+    return await voicewaveTab();
+  } catch {
+    lastAutoOpen.voicewave = Date.now();
+    const { origin } = await getSettings();
+    const tab = await chrome.tabs.create({ url: origin, active: false });
+    await tabLoaded(tab.id);
+    await sleep(1000); // its own scripts set the XSRF cookie
+    await updateJob((current) => ({ ...current, voicewaveTabId: tab.id })).catch(() => {});
+    return tab.id;
+  }
+}
+
 let helloRun = Promise.resolve();
 
 /**
@@ -238,7 +313,9 @@ async function helloFor(tab, refresh, load) {
   if (!tab?.id || !/^https:\/\/[^/]+\.github\.io\//.test(tab.url || "")) {
     return { ok: false, error: "Page Narration works on a staged book (<owner>.github.io/<repo>/)." };
   }
-  const [manager, voicewave] = await Promise.all([managerStatus(), voicewaveOpen()]);
+  // Opened when the page is opened or returned to (load), not on the timed checks.
+  const manager = load ? await ensureManager() : await managerStatus();
+  const voicewave = await voicewaveOpen();
   let job = await getJob();
   if (!jobHasPage(job, tab.url)) {
     if (job && (job.running || !load)) {
@@ -276,30 +353,66 @@ async function pageGenerate(ids) {
 // Voices
 // ---------------------------------------------------------------------------
 
-const BRANCH_NARRATION_MAX_AGE_MS = 60000;
+const NARRATION_MAX_AGE_MS = 60000;
 let branchNarration = { repo: null, data: null, at: 0 };
+let configNarration = { repo: null, data: null, at: 0 };
 
 /**
- * The voices and speed to narrate with (voices.js): config.json's, as
- * staged, and for a role it leaves out, narration.json's on the audio branch.
+ * config.json's narration on manuscript (what Stage builds), through Author
+ * Tools, so a voice set there is used at once; null when Author Tools can't
+ * say (the staged copy's is used then).
+ */
+async function manuscriptNarration(repo) {
+  const fresh = configNarration.repo === repo && Date.now() - configNarration.at < NARRATION_MAX_AGE_MS;
+  if (!fresh) {
+    try {
+      const { narration } = await managerCall("readConfigNarration", { repo });
+      configNarration = { repo, data: narrationFromConfig({ narration }), at: Date.now() };
+    } catch {
+      configNarration = { repo, data: null, at: 0 };
+    }
+  }
+  return configNarration.data;
+}
+
+/**
+ * The voices and speed to narrate with (voices.js): config.json's (on
+ * manuscript, else as staged), and for a role it leaves out, narration.json's
+ * on the audio branch.
  */
 async function narrationFor(job) {
   if (!job) return null;
+  const fromConfig = (job.repository && (await manuscriptNarration(job.repository))) || job.narration;
   let fromBranch = null;
-  if (!configIsComplete(job.narration) && job.repository) {
-    const fresh = branchNarration.repo === job.repository && Date.now() - branchNarration.at < BRANCH_NARRATION_MAX_AGE_MS;
+  if (!configIsComplete(fromConfig) && job.repository) {
+    const fresh = branchNarration.repo === job.repository && Date.now() - branchNarration.at < NARRATION_MAX_AGE_MS;
     if (!fresh) {
       try {
         const { data } = await managerCall("readJson", { repo: job.repository, name: "narration.json" });
         branchNarration = { repo: job.repository, data: data || null, at: Date.now() };
       } catch {
-        // Author Tools isn't open: config.json's voices only.
         branchNarration = { repo: job.repository, data: null, at: 0 };
       }
     }
     fromBranch = branchNarration.data;
   }
-  return chooseNarration(job.narration, fromBranch);
+  return chooseNarration(fromConfig, fromBranch);
+}
+
+/** Sets a voice in config.json on manuscript, through Author Tools; returns the narration now. */
+async function setVoice(role, voice) {
+  const job = await getJob();
+  if (!job?.repository) return { ok: false, error: "No book is loaded. Open a page of the staged book." };
+  const status = await ensureManager(true);
+  if (!status.signedIn) return { ok: false, error: "Author Tools isn't signed in, so config.json can't be changed. Sign in there and try again." };
+  try {
+    const { narration, branch } = await managerCall("setNarrationVoice", { repo: job.repository, role, voice });
+    configNarration = { repo: job.repository, data: narrationFromConfig({ narration }), at: Date.now() };
+    await updateJob((current) => ({ ...current, narration: configNarration.data }));
+    return { ok: true, branch, narration: await narrationFor(await getJob()) };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
 }
 
 async function voicewaveTab() {
@@ -324,9 +437,11 @@ async function startRun() {
   const queued = job.chapters.flatMap((chapter) => chapter.items).filter((item) => item.selected && item.status === "pending");
   if (queued.length === 0) return { ok: true, job };
   try {
-    // Fails early, with the reason, when Author Tools isn't open or signed in.
+    // Opens Author Tools and VoiceWave when they aren't, then fails early,
+    // with the reason, when Author Tools isn't signed in.
+    await ensureManager(true);
     await managerCall("listClips", { repo: job.repository });
-    await voicewaveTab();
+    await ensureVoicewave();
   } catch (err) {
     return { ok: false, error: err.message };
   }
@@ -336,7 +451,7 @@ async function startRun() {
     if (!narration.voices[role] && queued.some((item) => item.role === role)) {
       return {
         ok: false,
-        error: `This book has no ${role} voice. Set "narration": { "voices": { "heading": "…", "body": "…" } } in config.json and stage the book again.`,
+        error: `This book has no ${role} voice. Choose one with Voices, then Set as ${role} voice.`,
       };
     }
   }
@@ -390,7 +505,7 @@ async function runLoop() {
       }
       const voice = narration.voices[item.role];
       if (!voice) {
-        await stopRun(`This book has no ${item.role} voice. Set it in config.json ("narration.voices.${item.role}") and stage the book again.`);
+        await stopRun(`This book has no ${item.role} voice. Choose one with Voices, then Set as ${item.role} voice.`);
         return;
       }
 
