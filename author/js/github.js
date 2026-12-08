@@ -34,6 +34,18 @@ export class GitHubError extends Error {
 }
 
 /**
+ * Whether a deployment branch rule's name ("manuscript", "release/*", "**") covers a branch.
+ * GitHub matches these like File.fnmatch: * stays within a path segment, ** crosses them.
+ */
+export function branchRuleMatches(rule, branch) {
+  const pattern = String(rule)
+    .split(/(\*\*|\*|\?)/)
+    .map((part) => (part === "**" ? ".*" : part === "*" ? "[^/]*" : part === "?" ? "[^/]" : part.replace(/[.+^${}()|[\]\\]/g, "\\$&")))
+    .join("");
+  return new RegExp(`^${pattern}$`).test(branch);
+}
+
+/**
  * @param {string} token
  * @param {{ fetch?: typeof fetch }} [options] - fetch: a stand-in, for tests.
  */
@@ -402,6 +414,25 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
     return pages(fullName);
   }
 
+  /**
+   * Lets a branch deploy to the repository's github-pages environment, when that environment
+   * only lets some branches deploy (a "custom" deployment branch rule) and none of them is this
+   * one. An environment GitHub hasn't made yet, or one with no rule, already lets it.
+   * Needs Administration: Read and write (a classic token's repo scope).
+   * @returns {Promise<boolean>} true when a rule was added
+   */
+  async function allowPagesBranch(fullName, branch) {
+    const environment = await call("GET", `/repos/${fullName}/environments/github-pages`, null, { allow404: true });
+    const policy = environment?.deployment_branch_policy;
+    if (!policy?.custom_branch_policies) return false;
+    const path = `/repos/${fullName}/environments/github-pages/deployment-branch-policies`;
+    const existing = await call("GET", `${path}?per_page=100`);
+    const rules = (existing?.branch_policies || []).filter((rule) => (rule.type || "branch") === "branch");
+    if (rules.some((rule) => branchRuleMatches(rule.name, branch))) return false;
+    await call("POST", path, { name: branch, type: "branch" });
+    return true;
+  }
+
   /** Starts a workflow_dispatch workflow (by file name) on a branch. */
   async function dispatchWorkflow(fullName, workflowFile, ref, inputs = {}) {
     await call("POST", `/repos/${fullName}/actions/workflows/${encodeURIComponent(workflowFile)}/dispatches`, { ref, inputs });
@@ -535,6 +566,7 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
     setDefaultBranch,
     pages,
     enablePages,
+    allowPagesBranch,
     dispatchWorkflow,
     workflowRuns,
     saveClips,

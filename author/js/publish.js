@@ -232,6 +232,16 @@ export async function stage({ gh, repo, bundle, ignoreProblems = false, progress
     }
   }
   if (pagesOk) {
+    // A github-pages environment that only lets other branches deploy (left from older setups)
+    // makes the workflow fail with "Branch manuscript is not allowed to deploy to github-pages".
+    try {
+      if (await gh.allowPagesBranch(repo, MANUSCRIPT_BRANCH)) progress(`Let ${MANUSCRIPT_BRANCH} deploy to GitHub Pages (the github-pages environment's branch rules).`);
+    } catch (err) {
+      warnings.push(
+        `GitHub Pages may refuse this deploy: the repository's github-pages environment doesn't let ${MANUSCRIPT_BRANCH} deploy, and adding it didn't work (${err.message}). ` +
+          `Add it in the repository's Settings > Environments > github-pages > Deployment branches and tags, or give the token Administration: Read and write, then stage again.`,
+      );
+    }
     progress("Starting the GitHub Pages workflow…");
     const warning = await startPagesWorkflow(gh, repo, { listed });
     if (warning) {
