@@ -27,6 +27,14 @@
   `"appendix-a.html"`). Their `##` sections are left unnumbered, their formal figures
   read "Figure A.1", and a `.book-link` to one reads "Appendix A. Title". List them
   after the regular chapters.
+- **Narration voices.** A book that reads itself aloud (`"audioEnabled": true`) names the
+  VoiceWave voices it is narrated with in `config.json`:
+  `"narration": { "voices": { "heading": "<voice id>", "body": "<voice id>" }, "speed": 1 }`.
+  `heading` reads headings, callouts and learning objectives; `body` reads everything
+  else; `speed` (0.5 to 2) is optional. The ids come from VoiceWave (the Page Narration
+  extension lists them), so leave them to the author rather than guessing one. A new
+  voice is used for clips made from then on; existing clips keep the voice they were
+  made with until they are made again.
 - **Never write a real `# H1`** in a chapter body — the build injects its own
   top-level heading from `config.json`'s chapter `title`. Start straight into prose or
   a `##` section.

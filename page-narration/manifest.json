@@ -1,0 +1,67 @@
+{
+  "manifest_version": 3,
+  "name": "AvailaBooks Page Narration",
+  "version": "0.1.0",
+  "description": "On a staged AvailaBooks book, marks which paragraphs have narration and makes the missing clips with VoiceWave, in the voices config.json names, handing each to Author Tools to commit.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "AvailaBooks Page Narration (options)",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "options_page": "options/options.html",
+  "background": {
+    "service_worker": "background/worker.js",
+    "type": "module"
+  },
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "scripting",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://author.availabooks.org/*",
+    "http://localhost/*",
+    "https://*.github.io/*",
+    "https://app.availabooks.org/*",
+    "https://voicewave.ai/*",
+    "https://*.voicewave.ai/*",
+    "https://*.linodeobjects.com/*"
+  ],
+  "optional_host_permissions": [
+    "*://*/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.github.io/*"
+      ],
+      "js": [
+        "content/extractBook.js",
+        "content/summary.js",
+        "content/onPage.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://author.availabooks.org/*",
+        "http://localhost/*"
+      ],
+      "js": [
+        "content/managerBridge.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

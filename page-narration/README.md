@@ -1,0 +1,96 @@
+# AvailaBooks Page Narration (Chrome extension)
+
+Narration on the book itself. On a **staged** book (`<owner>.github.io/<repo>/`, made by Author Tools' Stage), it
+marks which paragraphs have a narration clip and makes the missing ones with [VoiceWave](https://voicewave.ai),
+in the voices the book's `config.json` names. Each clip goes to **Author Tools** (`https://author.availabooks.org/`),
+which commits it to the book repository's `audio` branch. Nothing appears on availabooks.org.
+
+It is separate from the **VoiceWave Narration** extension (`../extension/`), whose side panel narrates a whole book
+from a list. Both can be installed at once.
+
+## Install (unpacked)
+
+1. `chrome://extensions` → **Developer mode** → **Load unpacked** → select this folder.
+2. Pin it if you like: its icon (a red microphone) opens the Options page.
+
+## Before you start
+
+- **Author Tools** open in a tab and signed in to GitHub. It says which clips exist, and commits new ones.
+- **VoiceWave** open in a tab and logged in. Clips are made through that tab.
+- **The voices in `config.json`**, then stage the book (Stage copies `config.json` into the staged `book.json`,
+  which is where the extension reads them):
+
+  ```json
+  "narration": {
+    "voices": { "heading": "<VoiceWave voice id>", "body": "<VoiceWave voice id>" },
+    "speed": 1
+  }
+  ```
+
+  `heading` reads headings, callouts and learning objectives; `body` reads everything else. `speed` (0.5 to 2) is
+  optional; without it, the Options page's speed is used. **VoiceWave voices** on the page lists the voices and their
+  ids, to copy into `config.json`. A role `config.json` leaves out falls back to `narration.json` on the `audio`
+  branch (where the side panel extension saves its choices), and the page says so. The build's check and Author
+  Tools' Configure step warn about a malformed `narration`.
+
+The pronunciation list is the book's `pronunciations.json` on the `audio` branch, edited in the side panel
+extension; this extension applies it the same way.
+
+## On the page
+
+Opening any page of the staged book loads the book: every chapter's clips, and which already exist. The book is
+loaded again when it has been staged again since, and which clips exist is asked again every 30 seconds (or with
+**Refresh**). Only one book is loaded at a time; if clips are being made for another, the page says so and offers to
+pause that.
+
+**On a chapter**, each narrated block has a mark on its left (a line under it, for a part of a long paragraph):
+
+| Mark | Means |
+| --- | --- |
+| Green | The clip exists (committed, or waiting in Author Tools to be) |
+| Amber, faintly tinted | No clip yet |
+| Blue, pulsing | Being made now |
+| Light blue | Queued |
+| Red | Making it failed; hover to see why |
+
+Hovering a block shows **▶ Play** (from `raw.githubusercontent.com`, once Author Tools has committed it) and
+**Generate**, or **Regenerate** for a clip that exists. A bar above the chapter's heading counts the chapter's clips
+and the book's, shows the voices, and has **Generate missing in this chapter**, **Generate missing in the whole
+book**, **Pause** / **Resume**, **Clear queue**, **Hide marks** (remembered per book), **VoiceWave voices** and
+**Refresh**.
+
+**On the table of contents**, the bar counts the whole book, and each chapter shows its counts with a **Generate
+missing** button.
+
+What is asked for joins a queue, ahead of what was there: the latest request is made first, then the rest in book
+order. **Pause** keeps the queue; **Resume**, or any Generate, carries on. **Clear queue** forgets what wasn't made.
+A run stops by itself on errors the next clip would hit too (logged out of VoiceWave, Author Tools closed or signed
+out, no push access); other failures are marked red and skipped. Text repeated in the book (a "Key Terms" heading)
+is one clip, made once.
+
+New clips are in Author Tools at once; the staged book's own player has them once the book is staged again, and the
+bar says so. Readers get them the next time the book is published.
+
+## Files
+
+- `background/worker.js`: loads the book for the pages, keeps the queue, and runs it: each clip made with VoiceWave
+  and handed to Author Tools.
+- `background/queue.js`: which clip is made next, and how a request joins the queue.
+- `background/voices.js`: the voices, from `config.json` (as staged) and then `narration.json`. The rules
+  `config.json` must follow are in `../build/narration-config.js`.
+- `background/state.js`: the job (one book), in `chrome.storage.local`, where the pages read it.
+- `content/onPage.js`: the marks, the hover toolbar, the chapter bar and the table of contents' counts.
+- `content/summary.js`: what each clip shows as, and the counts.
+- `content/managerBridge.js`: relays calls to the Author Tools page. A smaller copy of the side panel extension's,
+  made to share the page with it.
+- `options/`: VoiceWave's requests and pacing (a copy of the side panel extension's Options page; settings are kept
+  separately for each extension).
+- `icons/`: `node page-narration/icons/make-icons.mjs` draws them.
+- **Shared with `../extension/`, copied unchanged:** `background/audio.js`, `manager.js`, `pronunciations.js`,
+  `settings.js`, `voicewave.js` and `content/extractBook.js`. Change them there, then run
+  `npm run sync-shared -w page-narration`; `tests/shared.test.mjs` fails while a copy differs. How clips are made
+  (VoiceWave's requests, padding, years as words, long paragraphs) is described in `../extension/README.md`.
+- `tests/`: `npm test -w page-narration` (the queue, the counting, the voices and the shared copies; the rest
+  needs Chrome).
+
+**Not yet tested in Chrome.**

@@ -37,7 +37,8 @@ keeps none of it.
 | `site/` | Assembles and deploys availabooks.org from the listed books' `published` branches ([site.md](site.md)) |
 | `publisher/` | publish.availabooks.org: starts that deploy when an author publishes |
 | `instructions/` | What AI assistants follow when writing a book, installed into book repos, and the workflows Publish installs |
-| `extension/` | The VoiceWave Narration Chrome extension |
+| `extension/` | The VoiceWave Narration Chrome extension (side panel: narrate a whole book) |
+| `page-narration/` | The Page Narration Chrome extension (narration marks and one-click clips on a staged book's pages) |
 
 ## How it works
 

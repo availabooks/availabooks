@@ -136,5 +136,6 @@ header, use a `{{localStorage.KEY}}` or `{{meta.NAME}}` placeholder instead of p
 - `background/audio.js`: checks each clip is MP3, pads it, and measures it.
 - `background/state.js`: the saved job (one book).
 - `sidepanel/`, `options/`: the UI.
+- `icons/`: the microphone icon. `node extension/icons/make-icons.mjs` draws the PNGs again.
 
 **Not yet tested in Chrome.**

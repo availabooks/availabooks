@@ -14,6 +14,7 @@ import { createPandoc } from "./pandoc/wasm.js";
 export { BookFiles, readConfig, listChapters, versionNames } from "./book.js";
 export { buildBook, catalogEntryFor, templateUrlFor, systemVersionFor, clipIdsInHtml, SYSTEM_FILES_ORIGIN } from "./build.js";
 export { checkBook } from "./check.js";
+export { narrationProblems } from "./narration-config.js";
 export { renderChapterHtml, htmlToText } from "./chapters.js";
 export { BUILD_VERSION, PANDOC_VERSION } from "./version.js";
 

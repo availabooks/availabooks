@@ -751,7 +751,7 @@ $("preview-build").addEventListener("click", async () => {
     $("preview-frame").src = url;
     $("preview-open").href = url;
     $("preview-branch").textContent = branch;
-    $("preview-commit").textContent = source.commitSha.slice(0, 7);
+    $("preview-branch").title = `As it was at commit ${source.commitSha.slice(0, 7)}`;
     $("preview-card").hidden = false;
     steps.done();
     const seconds = ((performance.now() - started) / 1000).toFixed(1);
@@ -759,7 +759,7 @@ $("preview-build").addEventListener("click", async () => {
     $("preview-status").textContent =
       `Built ${result.site.chapterCount} chapter page(s) in ${seconds}s.` +
       (missing && config.audioEnabled ? ` ${missing} narration clip(s) aren't recorded yet.` : "");
-    sections.summary("preview", `${branch} at ${source.commitSha.slice(0, 7)}`);
+    sections.summary("preview", branch);
     log(`Previewed ${repo} ${branch} (${source.commitSha.slice(0, 7)}).`, "ok");
   } catch (err) {
     steps.fail(err.message);
