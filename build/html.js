@@ -343,6 +343,8 @@ function paragraphHashId(text, usedIds) {
 function injectChapterAudio(html, bookSlug, usedIds, { chunkWords = DEFAULT_AUDIO_CHUNK_WORDS } = {}) {
   const $ = loadFragment(html);
   const audioClips = [];
+  // Each clip's words, for clip-order.json; not put in the page.
+  const texts = new Map();
 
   for (const el of chapterBlocks($)) {
     // A spoken act contributes its own clip, in this position, without
@@ -365,13 +367,15 @@ function injectChapterAudio(html, bookSlug, usedIds, { chunkWords = DEFAULT_AUDI
     }
     const chunks = wrapAudioChunks($, el, chunkWords);
     for (const target of chunks.length ? chunks : [el]) {
-      const id = paragraphHashId(chunks.length ? blockText($, target) : text, usedIds);
+      const words = chunks.length ? blockText($, target) : text;
+      const id = paragraphHashId(words, usedIds);
       $(target).attr("data-audio-id", id);
       audioClips.push({ id, src: `/audio/${bookSlug}/${id}.mp3` });
+      texts.set(id, words);
     }
   }
 
-  return { html: $.html(), audioClips };
+  return { html: $.html(), audioClips, texts };
 }
 
 /**

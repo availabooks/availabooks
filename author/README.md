@@ -57,7 +57,7 @@ be published.
 | `sw.js` | Serves previews from Cache Storage; asks the page for images and clips on demand |
 | `js/publish.js` | The publish flow |
 | `js/instructions.js` | Installing and updating the AI instructions and workflows in a book repository |
-| `js/audio/` | Narration (moved from the audio manager): clip list, commit queue, VoiceWave extension bridge |
+| `js/audio/` | Narration (moved from the audio manager): the book's clips in book order, each line with its words and an Upload button; the commit queue; the VoiceWave extension bridge. The order comes from `clip-order.json`, which the build writes and Stage saves on the `site` branch, so it matches the staged book |
 | `../build/` | **The book build library** (package `availabooks-build`): book files in, site files out. Runs in browsers and Node. `build/index.js` describes it. The page loads it at `build/` through an import map |
 | `../instructions/` | What AI assistants follow: `skill/` (installed as `.claude/skills/availabooks/`), `agents-block.md` (the managed part of each book's `AGENTS.md`), `new-book/` (a new book's starter files), `workflows/` (the workflows Author Tools installs in book repositories) |
 | `extension/` | The VoiceWave Narration Chrome extension, which sends clips to the Audio step |

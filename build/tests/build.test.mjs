@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BookFiles, buildBook, checkBook, readConfig } from "../index.js";
+import { BookFiles, buildBook, checkBook, clipIdsInHtml, readConfig } from "../index.js";
 import { convertMarkdownToHtml } from "../pandoc.js";
 import { sha1Hex } from "../sha1.js";
 import { readBookFolder, loadLocalPandoc } from "../scripts/build-local.mjs";
@@ -48,6 +48,42 @@ test("the figure filter matches pandoc-crossref", { skip }, async () => {
   const markdown = readFileSync(join(fixtures, "figures.md"), "utf8");
   const expected = readFileSync(join(fixtures, "figures.crossref.html"), "utf8");
   assert.equal(convertMarkdownToHtml(await pandoc(), markdown, 3), expected);
+});
+
+test("clip-order.json lists every clip once, chapter by chapter, in reading order with its words", { skip }, async () => {
+  const book = readBookFolder(join(fixtures, "book"));
+  const config = readConfig(book);
+  const site = await buildBook({
+    book, config, pandoc: await pandoc(), slug: "fixture", target: "availabooks", source: { commit: "abc1234" },
+    template: readFileSync(join(fixtures, "template.html"), "utf8"),
+  });
+  const order = JSON.parse(site.files.get("clip-order.json"));
+  assert.equal(order.commit, "abc1234");
+  // Every version's chapters (this book has two), in order.
+  assert.deepEqual(
+    order.chapters.map((chapter) => chapter.page),
+    Object.entries(config.versions).flatMap(([name, version]) => version.chapters.map((c) => `${name}/${c.filename}`)),
+  );
+
+  const listed = order.chapters.flatMap((chapter) => chapter.clips.map((clip) => clip.id));
+  assert.equal(new Set(listed).size, listed.length, "a clip is listed twice");
+  const named = new Set();
+  for (const [path, data] of site.files) if (path.endsWith(".html")) clipIdsInHtml(String(data), named);
+  assert.deepEqual([...listed].sort(), [...named].sort());
+
+  for (const chapter of order.chapters) {
+    assert.match(chapter.title, /\S/);
+    for (const clip of chapter.clips) assert.ok(clip.text && clip.text.length <= 140, `${clip.id} has no words or too many`);
+    // The narration manifest is in reading order; the list keeps it (less any
+    // clip an earlier version already listed).
+    const html = String(site.files.get(chapter.page));
+    const manifest = /id="audio-manifest">([^]*?)<\/script>/.exec(html);
+    const ids = chapter.clips.map((clip) => clip.id);
+    const narrated = manifest ? JSON.parse(manifest[1]).map((clip) => clip.id).filter((id) => ids.includes(id)) : [];
+    assert.deepEqual(ids.filter((id) => narrated.includes(id)), narrated);
+  }
+  // The chapter heading is read first.
+  assert.match(order.chapters[0].clips[0].text, new RegExp(order.chapters[0].title.split(":").pop().trim()));
 });
 
 test("builds the fixture book exactly as the old builder did", { skip }, async () => {

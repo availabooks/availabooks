@@ -333,24 +333,6 @@
             </details>
           </div>
 
-          <div class="sub-card">
-            <h3>Upload clips</h3>
-            <div id="dropzone" tabindex="0">
-              <p><b>Drop MP3 files here</b> or <label class="link-btn" for="file-input">choose files</label></p>
-              <p class="hint">Each file is saved under its name, which must be a clip id from the book, such as <code>k3f9a2.mp3</code>. A clip that already exists is replaced.</p>
-              <input id="file-input" type="file" accept=".mp3,audio/mpeg" multiple hidden />
-            </div>
-            <div id="rename-box" hidden>
-              <p>
-                <b id="rename-file"></b> isn't named like a clip id. Save it as
-                <input id="rename-id" placeholder="clip id" size="14" />.mp3
-                <button id="rename-ok" class="primary">Save</button>
-                <button id="rename-skip">Skip</button>
-              </p>
-            </div>
-            <p id="upload-status" class="hint"></p>
-          </div>
-
           <div class="sub-card" id="pending-card">
             <div class="row-between">
               <h3>Waiting to commit <span id="pending-count" class="muted"></span></h3>
@@ -364,14 +346,21 @@
 
           <div class="sub-card">
             <div class="row-between">
-              <h3>Clips on the audio branch <span id="clip-count" class="muted"></span></h3>
+              <h3>Clips <span id="clip-count" class="muted"></span></h3>
               <div class="clip-tools">
-                <input id="clip-filter" type="search" placeholder="Filter by id" />
+                <input id="clip-filter" type="search" placeholder="Filter by words, id or voice" />
+                <label class="check small"><input id="clip-missing-only" type="checkbox" /> Only clips without audio</label>
                 <button id="delete-selected" class="danger" disabled>Delete selected</button>
               </div>
             </div>
+            <p id="clip-source" class="hint"></p>
+            <p class="hint">
+              Each line is one clip, in the order readers hear them. <b>Upload</b> saves an MP3 as that clip (replacing
+              any recording it had); the clip is committed to the <code>audio</code> branch a moment later.
+            </p>
             <ul id="clip-list" class="clip-list"></ul>
             <button id="clip-more" hidden>Show more</button>
+            <input id="clip-file" type="file" accept=".mp3,audio/mpeg" hidden />
           </div>
         </div>
       </details>

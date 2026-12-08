@@ -263,25 +263,6 @@ main {
   gap: 0.8rem;
 }
 
-#dropzone {
-  border: 2px dashed var(--line);
-  border-radius: 10px;
-  padding: 1rem;
-  text-align: center;
-}
-
-#dropzone.over {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-#rename-box {
-  margin-top: 0.6rem;
-  padding: 0.5rem 0.75rem;
-  background: var(--warn-soft);
-  border-radius: 8px;
-}
-
 .row-between {
   display: flex;
   justify-content: space-between;
@@ -292,6 +273,8 @@ main {
 
 .clip-tools {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 0.5rem;
 }
 
@@ -324,6 +307,44 @@ main {
 .clip-list .err {
   color: var(--danger);
   grid-column: 2 / -1;
+}
+
+#clip-list li {
+  grid-template-columns: 1.2rem 5.5rem 1fr auto auto;
+}
+
+#clip-list li.clip-chapter {
+  display: block;
+  position: sticky;
+  top: 0;
+  background: var(--card);
+  font-weight: 600;
+  padding-top: 0.7rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.clip-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.clip-body .words {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clip-body .meta {
+  font-size: 0.8rem;
+}
+
+#clip-list li.no-audio .meta {
+  color: var(--warn);
+}
+
+#clip-list {
+  max-height: 75vh;
 }
 
 .icon-btn {
