@@ -4,8 +4,8 @@ Dec 7, 2026 · @Gove Allen
 
 Author Tools is a web app at **author.availabooks.org** for writing an AvailaBooks book with nothing installed. The
 author writes with their own AI assistant (such as Claude Code on the web), which edits the book's GitHub repository.
-In Author Tools the author previews any branch, merges, stages and publishes, keeps the book's AI instructions current, and
-records narration. It replaces the VS Code extension (`book-tools/author/vscode`) and the audio manager.
+In Author Tools the author previews any branch, merges, stages and publishes, edits `config.json` and chapters directly,
+keeps the book's AI instructions current, and records narration. It replaces the VS Code extension (`book-tools/author/vscode`) and the audio manager.
 
 Code: `author/` in availabooks/availabooks (see [design.md](design.md) for the whole repo). Its [README](https://github.com/availabooks/availabooks/blob/main/author/README.md)
 covers the publish flow step by step, the files, the AI instructions and how to work on it; `build/index.js` describes
@@ -23,13 +23,14 @@ what is still open. Status as of December 2026.
 
 | Piece | What it does |
 | --- | --- |
-| The app (`index.html`, `js/app.js`) | Sign-in with a GitHub token; book list; a book's Preview, Stage & publish, AI instructions and Audio tabs; New book |
+| The app (`index.html`, `js/app.js`) | Eight numbered steps that open and close: Connect, Choose the book, Configure, Chapters, Preview, Publish, Audio and the activity log; New book |
+| `js/file-editor.js`, `js/chapters.js` | Editing `config.json`, `AGENTS.md` and chapter markdown on a branch, one commit per save |
 | `build/` | **The book build library**: book files in, site files out, with pandoc.wasm. Runs unchanged in a browser (a Web Worker here) and in Node (tests, `scripts/build-local.mjs`) |
 | `sw.js` | A service worker that serves built previews from Cache Storage to an iframe |
 | `js/publish.js`, `js/github.js`, `js/live-watch.js` | Merge into `manuscript`; Stage (build, replace the `site` branch in one commit, start the book's `pages.yml`); Publish (point `published` at the staged commit, ask publish.availabooks.org to deploy, watch for it going live) |
 | `instructions/` | What AI assistants follow: the house writing guide (`skill/`, installed in each book as `.claude/skills/availabooks/`), the managed block of each book's `AGENTS.md`, and a new book's starter files |
 | `instructions/workflows/` | `pages.yml`, the workflow Stage installs in book repos: puts the `site` branch on the book's GitHub Pages with a search index |
-| `js/audio/`, `extension/` | Narration: the clip list and commit queue for a book's `audio` branch, and the VoiceWave Narration Chrome extension that sends clips to the Audio tab |
+| `js/audio/`, `extension/` | Narration: the clip list and commit queue for a book's `audio` branch, and the VoiceWave Narration Chrome extension that sends clips to the Audio step |
 | `js/vault.js` | Optionally keeps the author's GitHub token in their own useMyCloud hub (below) |
 
 ## How it works
@@ -37,14 +38,14 @@ what is still open. Status as of December 2026.
 1. The author's AI assistant pushes its work to a branch of the book repo.
 2. **Preview** downloads that branch, builds the whole book in a Web Worker, and shows it; a check panel lists broken
    links, figure references and missing images, linked to their lines.
-3. **Merge into manuscript** is a separate step on the Stage & publish tab.
+3. **Merge into manuscript** is a separate action in the Publish step.
 4. **Stage** builds `manuscript` the same way, replaces the `site` branch with the result (one commit, no history;
    unchanged files reuse their blobs), then starts the book's `pages.yml`, which deploys it to the book's GitHub Pages
    with a search index. For a book availabooks.org doesn't list, that is the book. For a listed one it's a staged copy
-   to review and share, and the tab shows its address.
+   to review and share, and the Publish step shows its address.
 5. **Publish** (listed books only) points the book's `published` branch at the staged commit and asks
    publish.availabooks.org to deploy it. availabooks.org copies `published`, so readers get exactly the staged copy,
-   usually 2 to 3 minutes later; the tab says when it's live.
+   usually 2 to 3 minutes later; the page says when it's live.
 
 ## Design choices
 
@@ -58,9 +59,16 @@ what is still open. Status as of December 2026.
   and share an address for review, before it reaches availabooks.org. Publish builds nothing: it moves a branch, so
   what goes live is exactly what was reviewed. Golden tests compare the build with the old pandoc +
   pandoc-crossref builder's output.
-- **The author's AI does the writing.** Author Tools doesn't edit prose; it keeps the house guide and each book's
-  `AGENTS.md` block current (versioned, so books show "out of date" and update with one commit), and checks and
-  publishes what the assistant wrote.
+- **The author's AI does most of the writing.** Author Tools keeps the house guide and each book's `AGENTS.md` block
+  current (versioned, so books show "out of date" and update with one commit), and checks and publishes what the
+  assistant wrote. For small fixes the author can edit `config.json`, `AGENTS.md` (outside the managed block) and
+  chapter markdown directly. Each save is one commit to the chosen branch, refused if the file changed on GitHub since
+  it was opened, so an assistant's pushes are never overwritten.
+- **One book at a time.** An author picks a book and works on it for a long time, so the page is a column of numbered
+  steps rather than a book list beside tabs. Connect and Choose fold away once a book is open, and the branch picker
+  stays at the top.
+- **A book says it's a book.** A repository is listed when its `config.json` has a numeric top-level
+  `"availabooksVersion"` (now `1`), not merely a `config.json`. The number leaves room to change the format later.
 - **GitHub is the backend.** Books, their built sites and their narration are branches of the book repo (`manuscript`,
   `site`, `published`, `audio`). The app has no server and no database of its own.
 - **The token stays with the author.** It is kept in the browser, or encrypted in the author's own useMyCloud hub, never
@@ -80,7 +88,7 @@ what is still open. Status as of December 2026.
 - **The runtime** (`runtime/` in this repo, formerly availabooks/book-tools, now archived) provides the reader's
   system files and the component registry that `instructions/scripts/write-components.mjs` turns into the guide's
   `references/components.md`.
-- **audio-manager** (availabooks/audio-manager, archived) was replaced by the Audio tab, which writes the same `audio`
+- **audio-manager** (availabooks/audio-manager, archived) was replaced by the Audio step, which writes the same `audio`
   branch layout (`<id>.mp3` clips plus `clips.json`).
 
 ## Status and history
@@ -88,7 +96,7 @@ what is still open. Status as of December 2026.
 | Date | What changed |
 | --- | --- |
 | 5 Dec 2026 | Author Tools: preview, publish and narrate books in the browser; New book chooses the owner; merging separated from publishing; voice recorded per narration clip; useMyCloud SDK 0.5.0 (connect with a phone) |
-| 7 Dec | Joined the project family; deploys skip doc-only changes. Decided: the `site` branch is what every host publishes. Moved into availabooks/availabooks as `author/`. Publish split into Stage (the book's GitHub Pages, a staged copy for a listed book) and Publish (a listed book's `published` branch, deployed to availabooks.org at once through publish.availabooks.org) |
+| 7 Dec | Joined the project family; deploys skip doc-only changes. Decided: the `site` branch is what every host publishes. Moved into availabooks/availabooks as `author/`. Publish split into Stage (the book's GitHub Pages, a staged copy for a listed book) and Publish (a listed book's `published` branch, deployed to availabooks.org at once through publish.availabooks.org). The page became numbered, collapsible steps, with direct editing of `config.json`, `AGENTS.md` and chapters; books are marked by `"availabooksVersion": 1` in `config.json`, added to all 18 existing books (and those repos made public) |
 
 ## Open questions
 

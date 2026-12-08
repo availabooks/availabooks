@@ -1,10 +1,17 @@
-// Availabooks Author Tools: the page. Signs in to GitHub, lists the author's
-// books, and for one book previews any branch, stages and publishes, keeps its AI
-// instructions current, and manages its narration (js/audio/panel.js).
+// Availabooks Author Tools: the page, as numbered steps (js/steps-ui.js).
+// 1 Connect signs in to GitHub; 2 Choose lists the author's books; for the
+// chosen book, 3 Configure edits config.json and AGENTS.md and keeps its AI
+// instructions current, 4 Chapters edits chapter files, 5 Preview builds any
+// branch, 6 Publish merges, stages and publishes, 7 Audio manages narration
+// (js/audio/panel.js), and 8 is the activity log.
 
 import { createGitHub, MANUSCRIPT_BRANCH, PUBLISHED_BRANCH, SITE_BRANCH, AUDIO_BRANCH } from "./github.js";
 import { createVault, vaultMessage } from "./vault.js";
 import { createAudioPanel } from "./audio/panel.js";
+import { createSteps } from "./steps-ui.js";
+import { createFileEditor } from "./file-editor.js";
+import { createChaptersPanel } from "./chapters.js";
+import { checkConfigText, isBookConfig } from "./book-config.js";
 import { loadBookSource } from "./book-source.js";
 import { fetchCatalog, fetchTemplate, loadAudio, pagesUrl, publishTarget, runBuild, startServiceWorker, storePreview } from "./preview/host.js";
 import { buildInfo, mergeIntoManuscript, publishStaged, PublishError, stage, withNarrationOn } from "./publish.js";
@@ -14,16 +21,21 @@ import {
   PAGES_WORKFLOW,
   installedVersion,
   instructionsChanges,
+  managedBlock,
   newBookFiles,
   slugify,
   workflowState,
 } from "./instructions.js";
 
 const TOKEN_KEY = "author-tools.token";
-const BOOK_CACHE_KEY = "author-tools.isBook";
+// JSON: repo -> { pushedAt, isBook }. Checked again when the repository is pushed to.
+const BOOK_CACHE_KEY = "author-tools.books.v2";
 const LAST_REPO_KEY = "author-tools.lastRepo";
 const LAST_BRANCH_KEY = "author-tools.lastBranch"; // JSON: repo -> branch
 const OFFER_DISMISSED_KEY = "author-tools.cloudOfferDismissed";
+const OPEN_STEPS_KEY = "author-tools.openSteps";
+// The steps that need a chosen book.
+const BOOK_STEPS = ["configure", "chapters", "preview", "publish", "audio"];
 const REPO_NAME = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 // Branches that hold builds or narration, never a draft of the book.
 const NOT_DRAFTS = new Set([SITE_BRANCH, PUBLISHED_BRANCH, AUDIO_BRANCH, "gh-pages"]);
@@ -36,18 +48,87 @@ const state = {
   token: null,
   tokenSource: null, // "local" | "session" | "cloud"
   repos: [],
-  isBook: JSON.parse(localStorage.getItem(BOOK_CACHE_KEY) || "{}"),
+  books: readBookCache(),
+  checkingBooks: 0, // repositories still being checked for a config.json
   access: new Map(), // repo -> true | error message
   repo: null, // the open book's full name
-  branch: null, // the branch shown in Preview and Publish
-  tab: "preview",
+  branch: null, // the branch Configure, Chapters, Preview and Merge work on
+  loaded: new Map(), // step -> what it last loaded for ("repo@branch"), so opening it again doesn't reload
   busy: false,
   bundle: null,
 };
 
+function readBookCache() {
+  try {
+    return JSON.parse(localStorage.getItem(BOOK_CACHE_KEY) || "{}") || {};
+  } catch {
+    return {};
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Steps
+// ---------------------------------------------------------------------------
+
+const sections = createSteps({
+  storageKey: OPEN_STEPS_KEY,
+  remembered: [...BOOK_STEPS, "log"],
+  onOpen: (name) => {
+    if (name === "log") {
+      logErrors = 0;
+      renderLogSummary();
+    }
+    loadStep(name).catch((err) => log(err.message, "err"));
+  },
+});
+
+/** What a step's content depends on: the book, and for most the branch. */
+function stepKey(name) {
+  if (!state.repo) return null;
+  if (name === "audio") return state.repo;
+  if (["configure", "chapters", "publish"].includes(name)) return state.branch ? `${state.repo}@${state.branch}` : null;
+  return null; // Preview builds only when asked
+}
+
+/** Loads an open step's content, unless it already shows this book and branch (or force). */
+async function loadStep(name, { force = false } = {}) {
+  const key = stepKey(name);
+  if (!key || !sections.isOpen(name)) return;
+  if (!force && state.loaded.get(name) === key) return;
+  state.loaded.set(name, key);
+  try {
+    if (name === "configure") await renderConfigure();
+    if (name === "chapters") await chapters.show(state.repo, state.branch);
+    if (name === "publish") await Promise.all([renderPublishTab(), renderRuns()]);
+    if (name === "audio") await audio.show(state.repo);
+  } catch (err) {
+    state.loaded.delete(name);
+    throw err;
+  }
+}
+
+/** Reloads every open step (a new book or branch, or Refresh); closed ones load when opened. */
+function reloadSteps() {
+  state.loaded.clear();
+  for (const name of BOOK_STEPS) loadStep(name).catch((err) => log(err.message, "err"));
+}
+
+/** Unsaved edits in Configure or Chapters: true when there are none, or the author lets them go. */
+function confirmDiscard() {
+  const dirty = [configEditor, agentsEditor].filter((editor) => editor.isDirty()).map((editor) => editor.path);
+  if (chapters.isDirty()) dirty.push("a chapter");
+  return !dirty.length || confirm(`You have unsaved changes (${dirty.join(", ")}). Throw them away?`);
+}
+
+window.addEventListener("beforeunload", (event) => {
+  if (configEditor.isDirty() || agentsEditor.isDirty() || chapters.isDirty()) event.preventDefault();
+});
+
 // ---------------------------------------------------------------------------
 // Activity log
 // ---------------------------------------------------------------------------
+
+let logErrors = 0; // errors since the log was last opened
 
 function log(text, kind = "") {
   const li = document.createElement("li");
@@ -55,7 +136,17 @@ function log(text, kind = "") {
   if (kind) li.className = kind;
   $("log").prepend(li);
   while ($("log").children.length > 200) $("log").lastChild.remove();
-  if (kind === "err") console.warn(text);
+  if (kind === "err") {
+    console.warn(text);
+    if (!document.querySelector('details.step[data-step="log"]').open) logErrors++;
+  }
+  renderLogSummary();
+}
+
+function renderLogSummary() {
+  const count = $("log").children.length;
+  const text = `${count} ${count === 1 ? "entry" : "entries"}${logErrors ? `, ${logErrors} new problem${logErrors === 1 ? "" : "s"}` : ""}`;
+  sections.summary("log", text, logErrors ? "err" : "");
 }
 
 // ---------------------------------------------------------------------------
@@ -96,26 +187,44 @@ async function signIn(token, { store }) {
   if (store === "session") sessionStorage.setItem(TOKEN_KEY, token);
   $("user-login").textContent = user.login;
   $("user-avatar").src = user.avatar_url;
-  $("token-source").textContent = SOURCE_LABELS[store];
+  $("signed-in-login").textContent = user.login;
   $("user-box").hidden = false;
   $("sign-in").hidden = true;
+  $("signed-in").hidden = false;
   $("cloud-replace-note").hidden = true;
-  $("workspace").hidden = false;
+  renderTokenSource();
   renderSignOutMenu();
   renderCloudOffer();
   log(`Signed in to GitHub as ${user.login} (${SOURCE_LABELS[store]}).`, "ok");
-  await loadRepos();
+  sections.enable(["choose"]);
+  sections.close("connect");
   const last = localStorage.getItem(LAST_REPO_KEY);
-  if (!state.repo && last) openRepo(last).catch(() => {});
+  if (!last) sections.open("choose");
+  renderChooseSummary();
+  const reposLoaded = loadRepos();
+  if (!state.repo && last) {
+    openRepo(last).catch(() => sections.open("choose"));
+  }
+  await reposLoaded;
   audio.scheduleCommit(true);
+}
+
+function renderTokenSource() {
+  $("token-source").textContent = SOURCE_LABELS[state.tokenSource] || "";
+  sections.summary("connect", state.user ? `Signed in as ${state.user.login} · ${SOURCE_LABELS[state.tokenSource]}` : "Not signed in");
 }
 
 function showSignIn() {
   $("cloud-hub").value = vault.lastHub;
   $("user-box").hidden = true;
-  $("workspace").hidden = true;
   $("cloud-offer").hidden = true;
+  $("signed-in").hidden = true;
   $("sign-in").hidden = false;
+  $("book-bar").hidden = true;
+  sections.enable(["choose", ...BOOK_STEPS], false);
+  sections.open("connect");
+  renderTokenSource();
+  renderChooseSummary();
 }
 
 /**
@@ -123,7 +232,7 @@ function showSignIn() {
  * sign straight back in; with forget, the token is deleted from the hub first.
  */
 async function signOut({ forget = false } = {}) {
-  $("sign-out-menu").open = false;
+  if (!confirmDiscard()) return;
   if (forget && vault.connected) {
     try {
       await vault.forgetToken();
@@ -135,8 +244,13 @@ async function signOut({ forget = false } = {}) {
   }
   if (vault.connected) await vault.disconnect();
   clearStoredToken();
-  Object.assign(state, { gh: null, user: null, token: null, tokenSource: null, repo: null });
+  Object.assign(state, { gh: null, user: null, token: null, tokenSource: null, repo: null, branch: null, repos: [] });
   state.access.clear();
+  state.loaded.clear();
+  configEditor.clear();
+  agentsEditor.clear();
+  chapters.clear();
+  renderRepos();
   showSignIn();
   log("Signed out.");
 }
@@ -155,7 +269,7 @@ async function saveTokenToCloud() {
   await vault.saveToken(state.token, state.user?.login);
   clearStoredToken();
   state.tokenSource = "cloud";
-  $("token-source").textContent = SOURCE_LABELS.cloud;
+  renderTokenSource();
   renderSignOutMenu();
   renderCloudOffer();
   log("Saved your token to your cloud. Other browsers can now sign in by connecting it.", "ok");
@@ -246,46 +360,57 @@ vault.onChange(() => {
 // ---------------------------------------------------------------------------
 
 async function loadRepos() {
-  $("repo-status").textContent = "Loading repositories…";
+  $("repo-status").textContent = "Loading your repositories…";
   try {
     state.repos = await state.gh.pushableRepos();
-    $("repo-status").textContent = `${state.repos.length} repositories you can push to.`;
   } catch (err) {
     $("repo-status").textContent = err.message;
     return;
   }
   renderRepos();
-  checkWhichAreBooks();
+  await checkWhichAreBooks();
 }
 
-/** Looks for config.json on each repository's default branch, a few at a time. */
+const isBook = (repo) => state.books[repo.fullName]?.isBook === true;
+
+/**
+ * Reads config.json on each repository's default branch, a few at a time, to
+ * see which are books (js/book-config.js). Answers are cached until the
+ * repository is pushed to again.
+ */
 async function checkWhichAreBooks() {
-  const unchecked = state.repos.filter((repo) => !(repo.fullName in state.isBook));
+  const unchecked = state.repos.filter((repo) => state.books[repo.fullName]?.pushedAt !== repo.pushedAt);
+  if (!unchecked.length) return;
+  const gh = state.gh;
+  state.checkingBooks = unchecked.length;
+  renderRepos();
   let next = 0;
   async function worker() {
     while (next < unchecked.length) {
       const repo = unchecked[next++];
       try {
-        state.isBook[repo.fullName] = await state.gh.hasFile(repo.fullName, "config.json");
+        const config = await gh.fileAt(repo.fullName, "config.json");
+        state.books[repo.fullName] = { pushedAt: repo.pushedAt, isBook: Boolean(config && isBookConfig(config.text)) };
       } catch {
-        continue;
+        // Unknown for now; checked again next time.
       }
+      state.checkingBooks--;
+      if (state.checkingBooks % 10 === 0) renderRepos();
     }
   }
-  if (!unchecked.length) return;
   await Promise.all(Array.from({ length: 6 }, worker));
-  localStorage.setItem(BOOK_CACHE_KEY, JSON.stringify(state.isBook));
+  if (state.gh !== gh) return;
+  state.checkingBooks = 0;
+  localStorage.setItem(BOOK_CACHE_KEY, JSON.stringify(state.books));
   renderRepos();
 }
 
 function renderRepos() {
   const filter = $("repo-filter").value.trim().toLowerCase();
-  const booksOnly = $("books-only").checked;
   const list = $("repo-list");
   list.innerHTML = "";
-  const shown = state.repos.filter(
-    (repo) => (!booksOnly || state.isBook[repo.fullName] !== false) && (!filter || repo.fullName.toLowerCase().includes(filter)),
-  );
+  const books = state.repos.filter(isBook);
+  const shown = books.filter((repo) => !filter || repo.fullName.toLowerCase().includes(filter) || repo.description.toLowerCase().includes(filter));
   for (const repo of shown) {
     const li = document.createElement("li");
     li.title = repo.description || repo.fullName;
@@ -294,21 +419,38 @@ function renderRepos() {
     name.textContent = repo.fullName;
     const tag = document.createElement("span");
     tag.className = "tag";
-    tag.textContent = [repo.private ? "private" : "", state.isBook[repo.fullName] === undefined ? "…" : ""].filter(Boolean).join(" ");
+    tag.textContent = repo.private ? "private" : "";
     li.append(name, tag);
-    li.addEventListener("click", () => openRepo(repo.fullName).catch(() => {}));
+    li.addEventListener("click", () => chooseRepo(repo.fullName));
     list.appendChild(li);
   }
-  if (!shown.length && state.repos.length) {
+  if (!shown.length && books.length) {
     const li = document.createElement("li");
     li.className = "muted";
-    li.textContent = "No matching repositories.";
+    li.textContent = "No matching books.";
     list.appendChild(li);
   }
+  $("repo-status").textContent = !state.gh
+    ? ""
+    : state.checkingBooks
+      ? `Looking for books among your repositories (${state.checkingBooks} left to check)…`
+      : books.length
+        ? `${books.length} book(s) among the ${state.repos.length} repositories you can push to.`
+        : state.repos.length
+          ? "None of the repositories you can push to is a book yet. Make one with New book."
+          : "";
+}
+
+/** Opens a book from the list or by name (openRepo asks about unsaved edits). */
+function chooseRepo(name) {
+  openRepo(name).catch(() => {});
+}
+
+function renderChooseSummary() {
+  sections.summary("choose", state.repo ? `${state.repo} · change` : state.gh ? "No book open" : "");
 }
 
 $("repo-filter").addEventListener("input", renderRepos);
-$("books-only").addEventListener("change", renderRepos);
 $("repo-manual").addEventListener("submit", (event) => {
   event.preventDefault();
   const name = $("repo-manual-input").value.trim().replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "").replace(/\/$/, "");
@@ -356,18 +498,20 @@ async function openRepo(repo, { tab, branch } = {}) {
     throw err;
   }
   const changed = state.repo !== repo;
+  if (changed && !confirmDiscard()) throw new Error(`Kept ${state.repo} open, with its unsaved changes.`);
   state.repo = repo;
   localStorage.setItem(LAST_REPO_KEY, repo);
   $("repo-title").textContent = repo;
   $("repo-github-link").href = `https://github.com/${repo}`;
-  $("repo-empty").hidden = true;
   $("new-book").hidden = true;
-  $("repo-panel").hidden = false;
+  $("book-bar").hidden = false;
   renderRepos();
+  renderChooseSummary();
   if (changed) {
     $("preview-card").hidden = true;
     $("check-box").hidden = true;
     $("preview-status").textContent = "Build the branch to see it as readers will.";
+    sections.summary("preview", "");
     $("stage-status").textContent = "";
     $("publish-status").textContent = "";
     for (const id of ["preview-steps", "stage-steps", "publish-steps"]) {
@@ -376,11 +520,25 @@ async function openRepo(repo, { tab, branch } = {}) {
     }
     $("stage-problems").hidden = true;
     $("instr-result").textContent = "";
+    $("setup-notes").innerHTML = "";
+    sections.summary("configure", "");
+    configEditor.clear();
+    agentsEditor.clear();
+    chapters.clear();
+    state.branch = null;
+    state.loaded.clear();
   }
-  if (tab) showTab(tab);
   await Promise.all([loadBranches(branch), renderTarget()]);
+  if (state.repo !== repo) return;
+  if (changed) {
+    sections.enable(BOOK_STEPS);
+    sections.close("connect");
+    sections.close("choose");
+    if (!BOOK_STEPS.some((name) => sections.isOpen(name))) sections.restore(["preview"]);
+  }
   checkSetup().catch((err) => log(err.message, "err"));
-  await showTabContent();
+  if (tab) sections.open(tab, { scroll: true });
+  reloadSteps();
 }
 
 function rememberedBranch(repo) {
@@ -415,16 +573,31 @@ async function loadBranches(wanted) {
   }
   state.branch = choice;
   if (choice) select.value = choice;
+  renderBranchSummaries();
   renderPublishExplain();
 }
 
 $("branch-select").addEventListener("change", () => {
+  if (!confirmDiscard()) {
+    $("branch-select").value = state.branch;
+    return;
+  }
   state.branch = $("branch-select").value;
   rememberBranch(state.repo, state.branch);
-  if (state.tab === "publish") renderPublishTab().catch((err) => log(err.message, "err"));
+  renderBranchSummaries();
+  reloadSteps();
 });
 
-$("repo-refresh").addEventListener("click", () => openRepo(state.repo, { branch: state.branch }).catch(() => {}));
+/** The branch, in the summaries of the steps that work on it. */
+function renderBranchSummaries() {
+  const on = state.branch ? `on ${state.branch}` : "";
+  sections.summary("chapters", on);
+}
+
+$("repo-refresh").addEventListener("click", () => {
+  if (!confirmDiscard()) return;
+  openRepo(state.repo, { branch: state.branch }).catch(() => {});
+});
 
 /** Where the book publishes, shown in the header. */
 async function renderTarget() {
@@ -457,8 +630,8 @@ async function checkSetup() {
   } else {
     const readText = (path) => state.gh.blobText(repo, manuscript.files[path].sha);
     const version = await installedVersion(manuscript.files, readText);
-    if (!version) notes.push({ text: "This book doesn't have the instructions AI assistants follow yet.", tab: "instructions", action: "Add them" });
-    else if (version !== bundle.version) notes.push({ text: `The book's AI instructions are out of date (version ${version}; current is ${bundle.version}).`, tab: "instructions", action: "Update them" });
+    if (!version) notes.push({ text: "This book doesn't have the instructions AI assistants follow yet.", to: "instr-card", action: "Add them" });
+    else if (version !== bundle.version) notes.push({ text: `The book's AI instructions are out of date (version ${version}; current is ${bundle.version}).`, to: "instr-card", action: "Update them" });
   }
   if (state.target) {
     if (pages === null) notes.push({ text: "GitHub Pages is off for this repository. Staging turns it on." });
@@ -479,15 +652,16 @@ async function checkSetup() {
 function renderSetupNotes(notes) {
   const list = $("setup-notes");
   list.innerHTML = "";
+  sections.summary("configure", notes.length ? `${notes.length} thing(s) to set up` : "", notes.length ? "warn" : "");
   for (const note of notes) {
     const li = document.createElement("li");
     li.textContent = `${note.text} `;
-    if (note.tab || note.fix) {
+    if (note.to || note.fix) {
       const button = document.createElement("button");
       button.className = "small-btn";
       button.textContent = note.action;
       button.addEventListener("click", async () => {
-        if (note.tab) return showTab(note.tab, { load: true });
+        if (note.to) return sections.open("configure", { scroll: true, to: $(note.to) });
         button.disabled = true;
         try {
           await note.fix();
@@ -501,28 +675,6 @@ function renderSetupNotes(notes) {
     }
     list.appendChild(li);
   }
-}
-
-// ---------------------------------------------------------------------------
-// Tabs
-// ---------------------------------------------------------------------------
-
-function showTab(tab, { load = false } = {}) {
-  state.tab = tab;
-  for (const button of document.querySelectorAll(".tabs [data-tab]")) button.classList.toggle("active", button.dataset.tab === tab);
-  for (const panel of document.querySelectorAll(".tab-panel")) panel.hidden = panel.dataset.panel !== tab;
-  if (load) showTabContent().catch((err) => log(err.message, "err"));
-}
-
-async function showTabContent() {
-  if (!state.repo) return;
-  if (state.tab === "audio") await audio.show(state.repo);
-  if (state.tab === "instructions") await renderInstructions();
-  if (state.tab === "publish") await Promise.all([renderPublishTab(), renderRuns()]);
-}
-
-for (const button of document.querySelectorAll(".tabs [data-tab]")) {
-  button.addEventListener("click", () => showTab(button.dataset.tab, { load: true }));
 }
 
 // ---------------------------------------------------------------------------
@@ -579,6 +731,7 @@ $("preview-build").addEventListener("click", async () => {
     $("preview-status").textContent =
       `Built ${result.site.chapterCount} chapter page(s) in ${seconds}s.` +
       (missing && config.audioEnabled ? ` ${missing} narration clip(s) aren't recorded yet.` : "");
+    sections.summary("preview", `${branch} at ${source.commitSha.slice(0, 7)}`);
     log(`Previewed ${repo} ${branch} (${source.commitSha.slice(0, 7)}).`, "ok");
   } catch (err) {
     steps.fail(err.message);
@@ -637,7 +790,7 @@ function describeBuild(info) {
   return `${MANUSCRIPT_BRANCH} ${info.commit ? info.commit.slice(0, 7) : "?"}, built ${info.builtAt ? new Date(info.builtAt).toLocaleString() : "at an unknown time"}`;
 }
 
-/** The Publish tab: what the chosen branch would merge, what's staged, and what's published. */
+/** The Publish step: what the chosen branch would merge, what's staged, and what's published. */
 async function renderPublishTab() {
   const { repo, branch } = state;
   renderPublishExplain();
@@ -906,14 +1059,75 @@ async function renderRuns() {
     list.appendChild(li);
   }
   // Keep watching while a run is going.
-  if (runs.some((run) => run.status !== "completed") && state.tab === "publish") {
+  if (runs.some((run) => run.status !== "completed") && sections.isOpen("publish")) {
     setTimeout(() => {
-      if (state.repo === repo && state.tab === "publish") renderRuns();
+      if (state.repo === repo && sections.isOpen("publish")) renderRuns();
     }, 10000);
   }
 }
 
 $("runs-refresh").addEventListener("click", () => renderRuns());
+
+// ---------------------------------------------------------------------------
+// Configure
+// ---------------------------------------------------------------------------
+
+// The Configure step: config.json and AGENTS.md on the chosen branch, the AI
+// instructions on manuscript, and the setup notes (checkSetup).
+
+const configEditor = createFileEditor($("config-editor"), {
+  gh: () => state.gh,
+  log,
+  rows: 22,
+  validate(text, before) {
+    const { config, problems } = checkConfigText(text);
+    if (problems.length) throw new Error(`Not saved. ${problems.join(" ")}`);
+    let old = null;
+    try {
+      old = JSON.parse(before);
+    } catch {
+      // It wasn't valid before either.
+    }
+    if (old?.appSlug && config.appSlug !== old.appSlug) {
+      return confirm(
+        `Change appSlug from "${old.appSlug}" to "${config.appSlug}"? That's the book's address on availabooks.org, and its ` +
+          "narration clips' namespace, so links to the old address stop working once it's published.",
+      );
+    }
+  },
+  onSaved: () => {
+    renderTarget().catch(() => {});
+  },
+});
+
+const agentsEditor = createFileEditor($("agents-editor"), {
+  gh: () => state.gh,
+  log,
+  spellcheck: true,
+  validate(text, before) {
+    if (managedBlock(text) !== managedBlock(before)) {
+      throw new Error(
+        "Not saved: the part between the availabooks:start and availabooks:end markers is kept by this page " +
+          "(Instructions for AI assistants, above). Change only what's outside it, or press Reload.",
+      );
+    }
+  },
+});
+
+async function renderConfigure() {
+  const { repo, branch } = state;
+  await Promise.all([
+    configEditor.load(repo, branch, "config.json"),
+    agentsEditor.load(repo, branch, "AGENTS.md"),
+    renderInstructions(),
+  ]);
+}
+
+// ---------------------------------------------------------------------------
+// Chapters
+// ---------------------------------------------------------------------------
+
+const chapters = createChaptersPanel({ gh: () => state.gh, log });
 
 // ---------------------------------------------------------------------------
 // AI instructions
@@ -985,6 +1199,7 @@ $("instr-update").addEventListener("click", async () => {
       ? `Committed to ${MANUSCRIPT_BRANCH} (${result.commitSha.slice(0, 7)}). AI sessions started from ${MANUSCRIPT_BRANCH} now follow them; an open session picks them up once it merges ${MANUSCRIPT_BRANCH}.`
       : "Nothing to change.";
     log(`Updated the AI instructions in ${repo}.`, "ok");
+    if (state.branch === MANUSCRIPT_BRANCH && !agentsEditor.isDirty()) agentsEditor.load(repo, MANUSCRIPT_BRANCH, "AGENTS.md");
     await renderInstructions();
     checkSetup().catch(() => {});
   } catch (err) {
@@ -1000,8 +1215,6 @@ $("instr-update").addEventListener("click", async () => {
 // ---------------------------------------------------------------------------
 
 $("new-book-open").addEventListener("click", () => {
-  $("repo-empty").hidden = true;
-  $("repo-panel").hidden = true;
   $("new-book").hidden = false;
   $("new-book-form").hidden = false;
   $("nb-done").hidden = true;
@@ -1037,8 +1250,6 @@ $("nb-title").addEventListener("input", () => {
 });
 $("nb-cancel").addEventListener("click", () => {
   $("new-book").hidden = true;
-  if (state.repo) $("repo-panel").hidden = false;
-  else $("repo-empty").hidden = false;
 });
 
 $("new-book-form").addEventListener("submit", async (event) => {
@@ -1074,7 +1285,7 @@ $("new-book-form").addEventListener("submit", async (event) => {
     }
     const repo = made.full_name;
     state.access.set(repo, true);
-    state.isBook[repo] = true;
+    state.books[repo] = { pushedAt: made.pushed_at, isBook: true };
     log(`Made ${repo}.`, "ok");
 
     steps.progress("Adding the starter book and the AI instructions");
@@ -1135,6 +1346,7 @@ const audio = createAudioPanel({
 // ---------------------------------------------------------------------------
 
 (async () => {
+  renderLogSummary();
   audio.start();
   startServiceWorker().catch((err) => log(err.message, "err"));
   fetchCatalog();

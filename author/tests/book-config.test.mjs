@@ -1,0 +1,49 @@
+// js/book-config.js: what marks a repository as a book, and Configure's
+// checks on an edited config.json. Also js/chapters.js's chapter order.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { checkConfigText, isBookConfig } from "../js/book-config.js";
+import { chapterPaths } from "../js/chapters.js";
+
+const good = { availabooksVersion: 1, title: "A Book", authors: ["Ada"], appSlug: "a-book", versions: {} };
+
+test("a config.json with a numeric availabooksVersion marks a book", () => {
+  assert.equal(isBookConfig(JSON.stringify(good)), true);
+  assert.equal(isBookConfig(JSON.stringify({ availabooksVersion: 2 })), true);
+});
+
+test("without a numeric availabooksVersion it isn't a book", () => {
+  assert.equal(isBookConfig(JSON.stringify({ title: "A Book", authors: ["Ada"], appSlug: "a-book" })), false);
+  assert.equal(isBookConfig(JSON.stringify({ availabooksVersion: "1" })), false);
+  assert.equal(isBookConfig("{ not json"), false);
+  assert.equal(isBookConfig("null"), false);
+  assert.equal(isBookConfig(""), false);
+});
+
+test("Configure accepts a complete config.json", () => {
+  const { config, problems } = checkConfigText(JSON.stringify(good, null, 2));
+  assert.deepEqual(problems, []);
+  assert.equal(config.appSlug, "a-book");
+});
+
+test("Configure names each missing or wrong field", () => {
+  const { problems } = checkConfigText(JSON.stringify({ title: "", authors: "Ada" }));
+  assert.equal(problems.length, 4);
+  assert.match(problems.join(" "), /availabooksVersion/);
+  assert.match(problems.join(" "), /title/);
+  assert.match(problems.join(" "), /authors/);
+  assert.match(problems.join(" "), /appSlug/);
+});
+
+test("Configure refuses text that isn't a JSON object", () => {
+  assert.match(checkConfigText("{ oops").problems[0], /valid JSON/);
+  assert.match(checkConfigText("[1, 2]").problems[0], /object/);
+});
+
+test("chapters are listed in natural file-name order, only .md files directly in chapters/", () => {
+  const files = Object.fromEntries(
+    ["chapters/10-end.md", "chapters/2-middle.md", "chapters/01-start.md", "chapters/notes.txt", "chapters/old/x.md", "README.md"].map((p) => [p, {}]),
+  );
+  assert.deepEqual(chapterPaths(files), ["chapters/01-start.md", "chapters/2-middle.md", "chapters/10-end.md"]);
+});

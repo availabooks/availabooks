@@ -103,6 +103,20 @@ test("check reports broken references with their lines", { skip }, async () => {
   assert.ok(report.errors >= 4);
 });
 
+test("check warns when config.json has no availabooksVersion, which Author Tools lists books by", { skip }, async () => {
+  const files = readBookFolder(join(fixtures, "book")).files;
+  const config = JSON.parse(new TextDecoder().decode(files.get("config.json")));
+  const warned = (book) =>
+    checkBook(new BookFiles(book), { pandoc: null }).problems.some((p) => p.rule === "config" && /availabooksVersion/.test(p.message));
+  const without = new Map(files);
+  delete config.availabooksVersion;
+  without.set("config.json", JSON.stringify(config));
+  assert.equal(warned(without), true);
+  const marked = new Map(files);
+  marked.set("config.json", JSON.stringify({ ...config, availabooksVersion: 1 }));
+  assert.equal(warned(marked), false);
+});
+
 test("the fixture book checks clean apart from warnings", { skip }, async () => {
   const report = checkBook(readBookFolder(join(fixtures, "book")), { pandoc: await pandoc() });
   assert.deepEqual(report.problems.filter((p) => p.severity === "error"), []);
