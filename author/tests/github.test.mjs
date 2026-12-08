@@ -3,7 +3,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createGitHub } from "../js/github.js";
+import { branchRuleMatches, createGitHub } from "../js/github.js";
 
 /** Just enough of api.github.com for one repository. */
 function fakeGitHub() {
@@ -253,4 +253,46 @@ test("fileAt reads a file's text and blob sha on a branch, and null for a missin
   assert.equal(found.text, text);
   assert.equal(found.sha, made.files["config.json"]);
   assert.equal(await gh.fileAt("o/r", "missing.json", "draft"), null);
+});
+
+test("branchRuleMatches follows GitHub's branch patterns", () => {
+  assert.ok(branchRuleMatches("manuscript", "manuscript"));
+  assert.ok(!branchRuleMatches("beta", "manuscript"));
+  assert.ok(branchRuleMatches("*", "manuscript"));
+  assert.ok(branchRuleMatches("release/*", "release/a"));
+  assert.ok(!branchRuleMatches("release/*", "release/a/b"));
+  assert.ok(branchRuleMatches("**", "release/a/b"));
+  assert.ok(!branchRuleMatches("a.b", "axb"));
+});
+
+/** A github-pages environment with these branch rules (null: no environment; "all": no rule). */
+function pagesEnvironment(rules) {
+  const posted = [];
+  const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const fetch = async (url, { method, body }) => {
+    const path = new URL(url).pathname;
+    if (path === "/repos/o/r/environments/github-pages" && method === "GET") {
+      if (rules === null) return json(404, { message: "Not Found" });
+      return json(200, { deployment_branch_policy: rules === "all" ? null : { protected_branches: false, custom_branch_policies: true } });
+    }
+    if (path === "/repos/o/r/environments/github-pages/deployment-branch-policies") {
+      if (method === "GET") return json(200, { branch_policies: rules.map((name) => ({ name, type: "branch" })) });
+      posted.push(JSON.parse(body));
+      return json(200, { name: JSON.parse(body).name });
+    }
+    return json(404, { message: "Not Found" });
+  };
+  return { gh: createGitHub("t", { fetch }), posted };
+}
+
+test("allowPagesBranch adds the branch only when the environment's rules leave it out", async () => {
+  const stale = pagesEnvironment(["beta", "draft-gove-allen"]);
+  assert.equal(await stale.gh.allowPagesBranch("o/r", "manuscript"), true);
+  assert.deepEqual(stale.posted, [{ name: "manuscript", type: "branch" }]);
+
+  for (const rules of [["manuscript"], ["*"], "all", null]) {
+    const env = pagesEnvironment(rules);
+    assert.equal(await env.gh.allowPagesBranch("o/r", "manuscript"), false, JSON.stringify(rules));
+    assert.deepEqual(env.posted, []);
+  }
 });

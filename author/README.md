@@ -28,7 +28,10 @@ The GitHub token stays in the browser, or in the author's own UseMyCloud hub (`j
 4. **Stage** builds `manuscript` the same way and replaces the `site` branch with the build (one commit, no history; unchanged pages, images and narration
    clips reuse their blobs). Then it starts the book's `pages.yml`, which adds the Pagefind search index and deploys
    to the repository's GitHub Pages. Stage installs `pages.yml` on `manuscript` if it's missing; it runs on
-   `workflow_dispatch` from `manuscript`, because the `site` branch has no workflow files. For a book not in
+   `workflow_dispatch` from `manuscript`, because the `site` branch has no workflow files. If the repository's
+   `github-pages` environment only lets certain branches deploy and `manuscript` isn't one (left from older setups),
+   Stage adds it (this needs the token's Administration permission; without it, Stage warns and says where to add
+   it by hand). For a book not in
    `site/catalog.json`, that's where readers find it, and the build serves its narration from its own `audio/`
    folder. A listed book's build plays narration from audio.availabooks.org instead (every availabooks.org deploy
    copies the `audio` branch there), so its staged copy stays small and is the same build availabooks.org serves.
