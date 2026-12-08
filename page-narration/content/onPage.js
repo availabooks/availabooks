@@ -26,6 +26,7 @@
   const PROGRESS_KEY = "pageNarrationLoadProgress";
   const HIDE_KEY = "availaNarrationHideMarks"; // { [siteBase]: true }
   const SHOWN_KEY = "pageNarrationShown"; // false: the toolbar button hid the tools
+  const VOLUME_KEY = "pageNarrationVolume"; // { volume: 0..1, muted }, for every book and tab
   const HELLO_EVERY_MS = 30000;
   const MARK = "data-availa-narration";
 
@@ -44,6 +45,7 @@
   let shown = true;
   let notice = ""; // a request's error, until the next request
   let broken = false; // the extension was reloaded or removed since this page opened
+  let volume = { volume: 1, muted: false };
 
   // ---------------------------------------------------------------------------
   // Talking to the worker
@@ -138,6 +140,10 @@
       display: block; margin: 0 0 1em; padding: 8px 12px; border: 1px solid #cfd6e0; border-radius: 8px;
       background: #f6f8fb;
     }
+    .bar .volume { float: right; display: flex; gap: 6px; align-items: center; margin-left: 12px; color: #5b6575; font-size: 12px; }
+    .bar .volume input { width: 90px; margin: 0; accent-color: #2f7de1; cursor: pointer; }
+    .bar .volume .level { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+    .bar .volume .mute { width: 26px; padding: 0; }
     .bar .head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
     .bar .name { font-weight: 600; }
     .bar .line { margin-top: 4px; }
@@ -314,7 +320,7 @@
     if (chooser.sample) chooser.sample.audio.pause();
     chooser.sample = null;
     if (!same && voice?.sample) {
-      const audio = new Audio(voice.sample);
+      const audio = withVolume(new Audio(voice.sample));
       chooser.sample = { key, audio };
       const stop = () => {
         if (chooser.sample?.audio === audio) chooser.sample = null;
@@ -479,8 +485,52 @@
     return lines;
   }
 
+  // ---------------------------------------------------------------------------
+  // Volume: for the clips played from the hover toolbar and the voices'
+  // samples. Built once, outside the redrawn part of the bar, so a redraw
+  // doesn't interrupt dragging it. Kept in storage, so every page and book
+  // shares it.
+  // ---------------------------------------------------------------------------
+
+  const effectiveVolume = () => (volume.muted ? 0 : volume.volume);
+
+  /** An Audio at the current volume. */
+  function withVolume(audio) {
+    audio.volume = effectiveVolume();
+    return audio;
+  }
+
+  const volumeSlider = h("input", { type: "range", min: "0", max: "100", step: "1", "aria-label": "Volume" });
+  const volumeLevel = h("span", { class: "level" });
+  const muteButton = h("button", { class: "mute" });
+  const volumeEl = h("div", { class: "volume" }, muteButton, volumeSlider, volumeLevel);
+
+  function renderVolume() {
+    const percent = Math.round(volume.volume * 100);
+    volumeSlider.value = String(percent);
+    volumeLevel.textContent = volume.muted ? "Muted" : `${percent}%`;
+    muteButton.textContent = volume.muted || percent === 0 ? "🔇" : percent < 50 ? "🔉" : "🔊";
+    muteButton.title = volume.muted ? "Unmute" : "Mute";
+    muteButton.setAttribute("aria-label", muteButton.title);
+    for (const audio of [playing?.audio, chooser.sample?.audio]) if (audio) audio.volume = effectiveVolume();
+  }
+
+  function setVolume(change) {
+    volume = { ...volume, ...change };
+    renderVolume();
+    chrome.storage.local.set({ [VOLUME_KEY]: volume }).catch(() => {});
+  }
+
+  volumeSlider.addEventListener("input", () => setVolume({ volume: Number(volumeSlider.value) / 100, muted: false }));
+  muteButton.addEventListener("click", () => setVolume(volume.muted || volume.volume === 0 ? { muted: false, volume: volume.volume || 1 } : { muted: true }));
+
+  function cleanVolume(value) {
+    const level = Number(value?.volume);
+    return { volume: Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 1, muted: Boolean(value?.muted) };
+  }
+
   const barStatus = h("div");
-  bar.body.append(h("div", { class: "bar" }, barStatus, voicesBox));
+  bar.body.append(h("div", { class: "bar" }, volumeEl, barStatus, voicesBox));
 
   function renderBar() {
     const lines = [];
@@ -619,7 +669,7 @@
       playing = null;
       if (same) return renderTools();
     }
-    const audio = new Audio(audioUrl(item.id, item.audioVersion));
+    const audio = withVolume(new Audio(audioUrl(item.id, item.audioVersion)));
     playing = { id: item.id, audio };
     toolsNote = "";
     audio.addEventListener("ended", () => { playing = null; renderTools(); });
@@ -730,11 +780,17 @@
     if (changes[PROGRESS_KEY]) progress = changes[PROGRESS_KEY].newValue || "";
     if (changes[HIDE_KEY]) hiddenFor = changes[HIDE_KEY].newValue || {};
     if (changes[SHOWN_KEY]) shown = changes[SHOWN_KEY].newValue !== false;
+    if (changes[VOLUME_KEY]) {
+      volume = cleanVolume(changes[VOLUME_KEY].newValue);
+      renderVolume();
+    }
     if (changes[JOB_KEY] || changes[PROGRESS_KEY] || changes[HIDE_KEY] || changes[SHOWN_KEY]) render();
   });
 
-  chrome.storage.local.get([JOB_KEY, PROGRESS_KEY, HIDE_KEY, SHOWN_KEY]).then((stored) => {
+  chrome.storage.local.get([JOB_KEY, PROGRESS_KEY, HIDE_KEY, SHOWN_KEY, VOLUME_KEY]).then((stored) => {
     shown = stored[SHOWN_KEY] !== false;
+    volume = cleanVolume(stored[VOLUME_KEY]);
+    renderVolume();
     job = stored[JOB_KEY] || null;
     progress = stored[PROGRESS_KEY] || "";
     hiddenFor = stored[HIDE_KEY] || {};
