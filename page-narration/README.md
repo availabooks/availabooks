@@ -11,27 +11,32 @@ from a list. Both can be installed at once.
 ## Install (unpacked)
 
 1. `chrome://extensions` → **Developer mode** → **Load unpacked** → select this folder.
-2. Pin it if you like: its icon (a red microphone) opens the Options page.
+2. Pin it: its icon (a red microphone) shows or hides the narration tools on the book's pages. On any other page it
+   says to begin by opening a book preview (a staged book).
 
 ## Before you start
 
-- **Author Tools** open in a tab and signed in to GitHub. It says which clips exist, and commits new ones.
-- **VoiceWave** open in a tab and logged in. Clips are made through that tab.
-- **The voices in `config.json`**, then stage the book (Stage copies `config.json` into the staged `book.json`,
-  which is where the extension reads them):
+- **Author Tools** (`https://author.availabooks.org/`), signed in to GitHub. It says which clips exist, commits new
+  ones, and saves the voices. When a book page opens and Author Tools isn't open, it is opened in a background tab
+  and signs in with its saved token. (If you close it, it isn't opened again by itself for five minutes; a button
+  that needs it opens it.)
+- **VoiceWave**, logged in. Clips are made through its tab, which is opened in the background when clips are asked
+  for (or the voices listed) and none is open. Log in there the first time.
 
-  ```json
-  "narration": {
-    "voices": { "heading": "<VoiceWave voice id>", "body": "<VoiceWave voice id>" },
-    "speed": 1
-  }
-  ```
+The book's voices are in its `config.json` (on `manuscript`, which is what Stage builds):
 
-  `heading` reads headings, callouts and learning objectives; `body` reads everything else. `speed` (0.5 to 2) is
-  optional; without it, the Options page's speed is used. **VoiceWave voices** on the page lists the voices and their
-  ids, to copy into `config.json`. A role `config.json` leaves out falls back to `narration.json` on the `audio`
-  branch (where the side panel extension saves its choices), and the page says so. The build's check and Author
-  Tools' Configure step warn about a malformed `narration`.
+```json
+"narration": {
+  "voices": { "heading": "<VoiceWave voice id>", "body": "<VoiceWave voice id>" },
+  "speed": 1
+}
+```
+
+`heading` reads headings, callouts and learning objectives; `body` reads everything else. `speed` (0.5 to 2) is
+optional; without it, the Options page's speed is used. Choose them on the page (**Voices**, below) rather than by
+hand. A role `config.json` leaves out falls back to `narration.json` on the `audio` branch (where the side panel
+extension saves its choices), and the page says so. The build's check and Author Tools' Configure step warn about a
+malformed `narration`.
 
 The pronunciation list is the book's `pronunciations.json` on the `audio` branch, edited in the side panel
 extension; this extension applies it the same way.
@@ -56,11 +61,23 @@ pause that.
 Hovering a block shows **▶ Play** (from `raw.githubusercontent.com`, once Author Tools has committed it) and
 **Generate**, or **Regenerate** for a clip that exists. A bar above the chapter's heading counts the chapter's clips
 and the book's, shows the voices, and has **Generate missing in this chapter**, **Generate missing in the whole
-book**, **Pause** / **Resume**, **Clear queue**, **Hide marks** (remembered per book), **VoiceWave voices** and
-**Refresh**.
+book**, **Pause** / **Resume**, **Clear queue**, **Hide marks** (remembered per book), **Voices** and **Refresh**.
 
 **On the table of contents**, the bar counts the whole book, and each chapter shows its counts with a **Generate
-missing** button.
+missing** button. The contents page's bar also has **Settings** (the Options page: VoiceWave's requests and pacing).
+
+**Voices** opens the voice chooser, in one column:
+
+- three cards: **Selected** (the voice clicked in the list), **Heading voice** and **Body voice**, each with the
+  voice's avatar and **▶** / **❚❚** for its sample;
+- VoiceWave's voices by name, with a box to find one. Clicking a name fills the Selected card and plays its sample;
+- **Set as heading voice** and **Set as body voice**, which save the selected voice in `config.json` on `manuscript`
+  (one commit, through Author Tools). Clips made from then on use it; existing clips keep their voice until made
+  again (Regenerate, or select them in the side panel extension).
+
+The chooser reads VoiceWave's voice list (the Options page's Voice list request) through the VoiceWave tab; avatars
+and samples are the URLs in that list, and an avatar it leaves out is VoiceWave's
+`library/avatars/<voice id>-80px.png`.
 
 What is asked for joins a queue, ahead of what was there: the latest request is made first, then the rest in book
 order. **Pause** keeps the queue; **Resume**, or any Generate, carries on. **Clear queue** forgets what wasn't made.
@@ -76,8 +93,11 @@ bar says so. Readers get them the next time the book is published.
 - `background/worker.js`: loads the book for the pages, keeps the queue, and runs it: each clip made with VoiceWave
   and handed to Author Tools.
 - `background/queue.js`: which clip is made next, and how a request joins the queue.
-- `background/voices.js`: the voices, from `config.json` (as staged) and then `narration.json`. The rules
-  `config.json` must follow are in `../build/narration-config.js`.
+- `background/voices.js`: the voices, from `config.json` (on `manuscript` through Author Tools, else as staged) and
+  then `narration.json`. The rules `config.json` must follow are in `../build/narration-config.js`; Author Tools
+  saves a voice with `withNarrationVoice` (`../author/js/book-config.js`).
+- `background/voiceLibrary.js`: VoiceWave's voices for the chooser (names, avatars, samples).
+- `popup/`: the toolbar button: show or hide the tools, or say to open a book.
 - `background/state.js`: the job (one book), in `chrome.storage.local`, where the pages read it.
 - `content/onPage.js`: the marks, the hover toolbar, the chapter bar and the table of contents' counts.
 - `content/summary.js`: what each clip shows as, and the counts.

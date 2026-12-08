@@ -10,7 +10,7 @@
 // The work itself is the worker's (background/worker.js): it makes each clip
 // with VoiceWave and hands it to Author Tools to commit. This script only asks
 // (PAGE_HELLO, PAGE_GENERATE, PAUSE, RESUME, CLEAR_QUEUE, OPEN_MANAGER,
-// OPEN_VOICEWAVE, LIST_VOICES) and draws the job (background/state.js), read
+// OPEN_VOICEWAVE, OPEN_OPTIONS, VOICE_LIBRARY, SET_VOICE) and draws the job (background/state.js), read
 // from storage, again whenever it changes. Counting is content/summary.js.
 
 (() => {
@@ -25,6 +25,7 @@
   const JOB_KEY = "pageNarrationJob";
   const PROGRESS_KEY = "pageNarrationLoadProgress";
   const HIDE_KEY = "availaNarrationHideMarks"; // { [siteBase]: true }
+  const SHOWN_KEY = "pageNarrationShown"; // false: the toolbar button hid the tools
   const HELLO_EVERY_MS = 30000;
   const MARK = "data-availa-narration";
 
@@ -40,6 +41,7 @@
   let hello = null; // the last PAGE_HELLO answer
   let progress = "";
   let hiddenFor = {};
+  let shown = true;
   let notice = ""; // a request's error, until the next request
   let broken = false; // the extension was reloaded or removed since this page opened
 
@@ -158,11 +160,36 @@
     }
     .tools .state { color: #5b6575; }
     .tools .error { max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
-    .bar .voices {
-      margin-top: 6px; max-height: 220px; overflow: auto; padding: 6px 8px; border: 1px solid #dfe4ec; border-radius: 6px;
-      background: #fff; font-size: 12px; columns: 2 260px;
+    [hidden] { display: none !important; }
+    .chooser {
+      margin-top: 8px; padding: 8px; max-width: 420px; border: 1px solid #dfe4ec; border-radius: 8px; background: #fff;
     }
-    .bar code { font: 12px ui-monospace, Consolas, monospace; user-select: all; }
+    .chooser .cards { display: flex; flex-direction: column; gap: 6px; }
+    .chooser .card {
+      display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid #e3e8ef; border-radius: 8px;
+    }
+    .chooser .card.picked { border-color: #d32f2f; background: #fff7f7; }
+    .chooser .avatar {
+      flex: none; width: 40px; height: 40px; border-radius: 50%; object-fit: cover; background: #e9edf3;
+      display: inline-flex; align-items: center; justify-content: center; font-weight: 600; color: #5b6575;
+    }
+    .chooser .who { flex: 1; min-width: 0; }
+    .chooser .label { font-size: 11px; color: #5b6575; text-transform: uppercase; letter-spacing: .04em; }
+    .chooser .voice-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chooser .play { width: 32px; height: 28px; padding: 0; font-size: 12px; }
+    .chooser input[type="search"] {
+      box-sizing: border-box; width: 100%; margin-top: 8px; padding: 4px 8px; font: inherit; border: 1px solid #b8c2d0; border-radius: 5px;
+    }
+    .chooser .voice-list {
+      display: flex; flex-direction: column; margin-top: 6px; max-height: 260px; overflow-y: auto;
+      border: 1px solid #e3e8ef; border-radius: 6px;
+    }
+    .chooser .voice {
+      display: flex; justify-content: space-between; gap: 8px; text-align: left; border: 0; border-bottom: 1px solid #f0f2f6;
+      border-radius: 0; padding: 5px 8px; font-size: 13px;
+    }
+    .chooser .voice.chosen { background: #fde8e8; }
+    .chooser .roles { color: #5b6575; font-size: 11px; }
     .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
     .dot.has { background: #2e9e5b; } .dot.missing { background: #e0a100; } .dot.failed { background: #d64545; }
     .dot.working, .dot.queued { background: #2f7de1; }
@@ -201,7 +228,7 @@
   document.head.append(h("style", { "data-availa-narration-ui": "" }, MARK_CSS));
 
   function renderMarks() {
-    const show = ready() && job.clipsChecked && !marksHidden();
+    const show = shown && ready() && job.clipsChecked && !marksHidden();
     const items = show ? itemsById() : null;
     for (const el of document.querySelectorAll("[data-audio-id]")) {
       const item = items?.get(el.getAttribute("data-audio-id"));
@@ -229,48 +256,189 @@
     return chapter ? chapter.label || chapter.title : null;
   }
 
-  // VoiceWave's voices, listed on request so their ids can go in config.json:
-  // null (hidden), { loading }, { voices }, or { error }.
-  let voiceList = null;
+  // ---------------------------------------------------------------------------
+  // The voice chooser: three cards (the voice picked in the list, the heading
+  // voice, the body voice), each with its avatar and a sample to play; the
+  // list of VoiceWave's voices; and Set as heading / body voice, which write
+  // config.json on manuscript through Author Tools. Built once and kept, so
+  // the bar's redraws don't reset its list, filter or scroll.
+  // ---------------------------------------------------------------------------
 
-  async function showVoices() {
-    if (voiceList) {
-      voiceList = null;
-      return render();
-    }
-    voiceList = { loading: true };
-    render();
-    const answer = await send({ type: "LIST_VOICES" });
-    voiceList = answer?.ok ? { voices: answer.voices } : { error: answer?.error || "Couldn't list VoiceWave's voices." };
-    render();
+  const LIBRARY_BASE = "https://eu-central-1.linodeobjects.com/voicewave-ai/";
+  const prettyName = (text) => {
+    const spaced = String(text || "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+    return spaced === spaced.toLowerCase() ? spaced.replace(/\b\p{L}/gu, (letter) => letter.toUpperCase()) : spaced;
+  };
+
+  const chooser = {
+    open: false,
+    library: null, // null | "loading" | { id, name, avatar, sample }[] | { error }
+    selected: null, // a voice id
+    filter: "",
+    saving: false,
+    status: null, // { text, error }
+    sample: null, // { key, audio } playing now
+  };
+
+  /** A voice's details: from VoiceWave's list, else made from its id. */
+  function voiceDetails(id) {
+    if (!id) return null;
+    const known = Array.isArray(chooser.library) ? chooser.library.find((voice) => voice.id === id) : null;
+    return known || { id, name: prettyName(id), avatar: `${LIBRARY_BASE}library/avatars/${encodeURIComponent(id)}-80px.png`, sample: null };
   }
 
-  /** "Voices: headings x, body y (config.json)" and how to set what's missing. */
+  const currentVoices = () => hello?.narration?.voices || { heading: "", body: "" };
+
+  function playSample(key, voice) {
+    const same = chooser.sample?.key === key;
+    if (chooser.sample) chooser.sample.audio.pause();
+    chooser.sample = null;
+    if (!same && voice?.sample) {
+      const audio = new Audio(voice.sample);
+      chooser.sample = { key, audio };
+      const stop = () => {
+        if (chooser.sample?.audio === audio) chooser.sample = null;
+        renderCards();
+      };
+      audio.addEventListener("ended", stop);
+      audio.addEventListener("error", stop);
+      audio.play().catch(stop);
+    }
+    renderCards();
+  }
+
+  const voicesBox = h("div", { class: "chooser" });
+  voicesBox.hidden = true;
+  const cardsEl = h("div", { class: "cards" });
+  const filterEl = h("input", { type: "search", placeholder: "Find a voice", "aria-label": "Find a voice" });
+  const listEl = h("div", { class: "voice-list", role: "listbox", "aria-label": "VoiceWave's voices" });
+  const setHeading = h("button", { onclick: () => setVoice("heading") }, "Set as heading voice");
+  const setBody = h("button", { onclick: () => setVoice("body") }, "Set as body voice");
+  const chooserStatus = h("div", { class: "note" });
+  voicesBox.append(cardsEl, filterEl, listEl, h("div", { class: "buttons" }, setHeading, setBody), chooserStatus);
+  filterEl.addEventListener("input", () => {
+    chooser.filter = filterEl.value;
+    renderList();
+  });
+
+  function card(key, label, id, emptyText) {
+    const voice = voiceDetails(id);
+    const playing = chooser.sample?.key === key;
+    const avatar = voice ? h("img", { class: "avatar", src: voice.avatar, alt: "" }) : h("span", { class: "avatar empty" });
+    if (voice) avatar.addEventListener("error", () => avatar.replaceWith(h("span", { class: "avatar empty" }, voice.name.slice(0, 1))));
+    return h("div", { class: `card${key === "selected" ? " picked" : ""}` },
+      avatar,
+      h("div", { class: "who" }, h("div", { class: "label" }, label), h("div", { class: "voice-name" }, voice ? voice.name : emptyText)),
+      h("button", {
+        class: "play",
+        disabled: !voice?.sample,
+        title: voice?.sample ? (playing ? "Pause the sample" : "Play the sample") : Array.isArray(chooser.library) ? "VoiceWave has no sample for this voice" : "Open the voice list to hear samples",
+        "aria-label": playing ? "Pause" : "Play",
+        onclick: () => playSample(key, voice),
+      }, playing ? "❚❚" : "▶"),
+    );
+  }
+
+  function renderCards() {
+    const { heading, body } = currentVoices();
+    cardsEl.replaceChildren(
+      card("selected", "Selected", chooser.selected, "Click a voice below"),
+      card("heading", "Heading voice", heading, "None set"),
+      card("body", "Body voice", body, "None set"),
+    );
+    const busy = chooser.saving || !chooser.selected || !job?.repository;
+    setHeading.disabled = busy || chooser.selected === heading;
+    setBody.disabled = busy || chooser.selected === body;
+    chooserStatus.className = chooser.status?.error ? "line error" : "note";
+    chooserStatus.textContent = chooser.status?.text || "";
+  }
+
+  function renderList() {
+    listEl.replaceChildren();
+    if (chooser.library === "loading") return listEl.append(h("div", { class: "note" }, "Asking VoiceWave for its voices… (it opens in a tab if it isn't open)"));
+    if (chooser.library?.error) {
+      return listEl.append(h("div", { class: "line error" }, chooser.library.error), h("button", { onclick: loadLibrary }, "Try again"));
+    }
+    if (!Array.isArray(chooser.library)) return;
+    const needle = chooser.filter.trim().toLowerCase();
+    const shown = chooser.library.filter((voice) => !needle || voice.name.toLowerCase().includes(needle));
+    if (shown.length === 0) listEl.append(h("div", { class: "note" }, "No voice has that name."));
+    const { heading, body } = currentVoices();
+    for (const voice of shown) {
+      const roles = [voice.id === heading ? "heading" : null, voice.id === body ? "body" : null].filter(Boolean);
+      listEl.append(
+        h("button", {
+          class: `voice${voice.id === chooser.selected ? " chosen" : ""}`,
+          role: "option",
+          "aria-selected": voice.id === chooser.selected ? "true" : "false",
+          onclick: (event) => {
+            chooser.selected = voice.id;
+            chooser.status = null;
+            for (const el of listEl.querySelectorAll(".voice")) {
+              el.classList.toggle("chosen", el === event.currentTarget);
+              el.setAttribute("aria-selected", el === event.currentTarget ? "true" : "false");
+            }
+            playSample("selected", voice);
+          },
+        }, voice.name, roles.length ? h("span", { class: "roles" }, roles.join(" · ")) : null),
+      );
+    }
+  }
+
+  async function loadLibrary() {
+    chooser.library = "loading";
+    renderList();
+    const answer = await send({ type: "VOICE_LIBRARY" });
+    chooser.library = answer?.ok ? answer.voices : { error: answer?.error || "Couldn't list VoiceWave's voices." };
+    renderList();
+    renderCards();
+  }
+
+  function toggleChooser() {
+    chooser.open = !chooser.open;
+    voicesBox.hidden = !chooser.open;
+    if (!chooser.open && chooser.sample) playSample(chooser.sample.key);
+    if (chooser.open && !Array.isArray(chooser.library) && chooser.library !== "loading") loadLibrary();
+    renderCards();
+    renderBar();
+  }
+
+  async function setVoice(role) {
+    const voice = voiceDetails(chooser.selected);
+    if (!voice) return;
+    chooser.saving = true;
+    chooser.status = { text: `Saving the ${role} voice in config.json…` };
+    renderCards();
+    const answer = await send({ type: "SET_VOICE", role, voice: voice.id });
+    chooser.saving = false;
+    if (answer?.ok) {
+      hello = { ...hello, narration: answer.narration };
+      chooser.status = { text: `${voice.name} is now the ${role} voice (config.json on ${answer.branch}). Clips made from now on use it.` };
+      render();
+      renderList();
+    } else {
+      chooser.status = { text: answer?.error || "Couldn't save the voice.", error: true };
+      renderCards();
+    }
+  }
+
+  /** "Voices: headings x; body y", with where they came from when not config.json. */
   function voiceLines() {
     const narration = hello?.narration;
     if (!narration) return [];
     const { voices, sources } = narration;
-    const describe = (role) => (voices[role] ? `${voices[role]}${sources[role] === "narration.json" ? " (from narration.json)" : ""}` : "none set");
+    const describe = (role) => (voices[role] ? `${voiceDetails(voices[role]).name}${sources[role] === "narration.json" ? " (from narration.json)" : ""}` : "none set");
     const lines = [h("div", { class: "note" }, `Voices: headings ${describe("heading")}; body ${describe("body")}.`)];
-    if (!voices.heading || !voices.body || Object.values(sources).includes("narration.json")) {
-      lines.push(h("div", { class: "note" }, 'Set them in config.json as "narration": { "voices": { "heading": "<voice id>", "body": "<voice id>" } }, then stage the book again.'));
-    }
-    if (voiceList?.loading) lines.push(h("div", { class: "note" }, "Asking VoiceWave for its voices…"));
-    if (voiceList?.error) lines.push(h("div", { class: "line error" }, voiceList.error));
-    if (voiceList?.voices) {
-      lines.push(
-        h("div", { class: "voices" },
-          voiceList.voices.length === 0 ? "VoiceWave listed no voices (see the Options page's Voice list)." : null,
-          voiceList.voices.map((voice) => h("div", {}, h("code", {}, voice.id), voice.name && voice.name !== voice.id ? ` ${voice.name}` : "")),
-        ),
-      );
+    if (!chooser.open && (!voices.heading || !voices.body)) {
+      lines.push(h("div", { class: "note" }, "Choose them with Voices."));
     }
     return lines;
   }
 
+  const barStatus = h("div");
+  bar.body.append(h("div", { class: "bar" }, barStatus, voicesBox));
+
   function renderBar() {
-    const body = bar.body;
-    body.replaceChildren();
     const lines = [];
     const buttons = [];
     let name = "Narration";
@@ -306,7 +474,7 @@
         buttons.push(openManager);
       }
       if (hello.voicewave === false) {
-        lines.push(h("div", { class: "line" }, "VoiceWave isn't open. Clips are made through a VoiceWave tab you are logged in to."));
+        lines.push(h("div", { class: "note" }, "VoiceWave isn't open; it opens in a tab when clips are made. Log in to it there."));
         buttons.push(openVoicewave);
       }
       if (job.clipsChecked) {
@@ -336,11 +504,14 @@
         }
       }
       lines.push(...voiceLines());
-      buttons.push(h("button", { onclick: showVoices, title: "List VoiceWave's voices and their ids, for config.json" }, voiceList ? "Hide voices" : "VoiceWave voices"));
+      const { heading, body } = currentVoices();
+      buttons.push(h("button", { class: !chooser.open && (!heading || !body) ? "primary" : null, onclick: toggleChooser, title: "Hear VoiceWave's voices and choose the book's" }, chooser.open ? "Hide voices" : "Voices"));
       buttons.push(refresh);
     }
+    // The contents page's bar is the main one: Settings lives there.
+    if (!isChapter && !broken) buttons.push(h("button", { onclick: () => ask({ type: "OPEN_OPTIONS" }), title: "VoiceWave's requests and pacing" }, "Settings"));
     if (notice) lines.push(h("div", { class: "line error" }, notice));
-    body.append(h("div", { class: "bar" }, h("div", { class: "head" }, h("span", { class: "name" }, name)), lines, buttons.length ? h("div", { class: "buttons" }, buttons) : null));
+    barStatus.replaceChildren(h("div", { class: "head" }, h("span", { class: "name" }, name)), ...lines, buttons.length ? h("div", { class: "buttons" }, buttons) : "");
   }
 
   async function toggleMarks() {
@@ -483,12 +654,24 @@
   // ---------------------------------------------------------------------------
 
   function render() {
+    // The toolbar button (popup/) hides everything: marks, bars and counts.
+    bar.host.style.display = shown ? "" : "none";
+    for (const { ui } of rows) ui.host.style.display = shown ? "" : "none";
+    if (!shown && chooser.sample) playSample(chooser.sample.key);
     renderMarks();
     renderBar();
+    if (chooser.open) renderCards();
     renderRows();
     if (hovered && !hovered.hasAttribute(MARK)) hover(null);
     else renderTools();
   }
+
+  // The toolbar button asks whether this tab is a book (to show or hide the tools here).
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type !== "PAGE_NARRATION_PING") return undefined;
+    sendResponse({ book: true, shown });
+    return undefined;
+  });
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
@@ -502,10 +685,12 @@
     }
     if (changes[PROGRESS_KEY]) progress = changes[PROGRESS_KEY].newValue || "";
     if (changes[HIDE_KEY]) hiddenFor = changes[HIDE_KEY].newValue || {};
-    if (changes[JOB_KEY] || changes[PROGRESS_KEY] || changes[HIDE_KEY]) render();
+    if (changes[SHOWN_KEY]) shown = changes[SHOWN_KEY].newValue !== false;
+    if (changes[JOB_KEY] || changes[PROGRESS_KEY] || changes[HIDE_KEY] || changes[SHOWN_KEY]) render();
   });
 
-  chrome.storage.local.get([JOB_KEY, PROGRESS_KEY, HIDE_KEY]).then((stored) => {
+  chrome.storage.local.get([JOB_KEY, PROGRESS_KEY, HIDE_KEY, SHOWN_KEY]).then((stored) => {
+    shown = stored[SHOWN_KEY] !== false;
     job = stored[JOB_KEY] || null;
     progress = stored[PROGRESS_KEY] || "";
     hiddenFor = stored[HIDE_KEY] || {};
