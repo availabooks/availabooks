@@ -63,7 +63,7 @@ export const DEFAULT_SETTINGS = {
     failedPath: "",
   },
 
-  // Blank listPath/idField/nameField are worked out from the response (see
+  // Blank listPath/idField/nameField/genderField are worked out from the response (see
   // voicewave.js's listVoices); VoiceWave's ids look like
   // "relaxed_fisherman_storyteller".
   voices: {
@@ -73,6 +73,7 @@ export const DEFAULT_SETTINGS = {
     listPath: "", // path to the array in the response; blank = find it
     idField: "", // blank = the field holding snake_case ids
     nameField: "", // blank = name, display_name, title or label
+    genderField: "", // blank = a gender or sex field, else a "male"/"female" tag (Page Narration's chooser)
   },
 
   speed: 1,

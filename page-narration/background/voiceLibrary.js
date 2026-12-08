@@ -4,7 +4,7 @@
 // the request on the Options page ("Voice list"). The shared listVoices
 // returns only ids and names, so this reads the whole list itself.
 //
-// The pure functions (voiceEntries, prettyName) are tested in Node.
+// The pure functions (voiceEntries, voiceGender, prettyName) are tested in Node.
 
 // Where VoiceWave keeps its library (avatars, samples); relative paths in its
 // list are taken to be under it.
@@ -83,6 +83,35 @@ function getPath(value, path) {
   return path.split(".").reduce((current, key) => (current == null ? undefined : current[key]), value);
 }
 
+const GENDERS = {
+  male: "male", man: "male", masculine: "male", m: "male",
+  female: "female", woman: "female", feminine: "female", f: "female",
+};
+
+/** "Female", " MALE " → "female", "male"; anything else → null. */
+function genderWord(value, allowLetters) {
+  const word = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (!allowLetters && word.length === 1) return null;
+  return GENDERS[word] || null;
+}
+
+/**
+ * A voice's gender from its entry in VoiceWave's list: the Options page's
+ * field when set, else a field named gender or sex (a few levels down), else
+ * a tag or label saying "male" or "female".
+ * @param {object} entry - One voice in the list.
+ * @param {string} [genderField] - A dotted path, from the Options page; blank = worked out.
+ * @returns {"male" | "female" | null}
+ */
+export function voiceGender(entry, genderField = "") {
+  if (genderField) return genderWord(getPath(entry, genderField), true);
+  const found = strings(entry);
+  const named = found.find(({ path }) => /(^|\.)(gender|sex)$/i.test(path));
+  if (named) return genderWord(named.value, true);
+  const tagged = found.find(({ path, value }) => /(^|\.)(tags?|labels?|categor(y|ies)|traits?)(\.\d+)?$/i.test(path) && genderWord(value, false));
+  return tagged ? genderWord(tagged.value, false) : null;
+}
+
 /** The field holding VoiceWave's snake_case voice ids. */
 function guessIdField(list) {
   const looksLikeId = (value) => typeof value === "string" && /^[a-z0-9]+(?:[_-][a-z0-9]+)+$/.test(value);
@@ -98,9 +127,9 @@ function guessIdField(list) {
 /**
  * The chooser's voices from VoiceWave's voice-list response, sorted by name.
  * @param {any} json - The response.
- * @param {{ listPath?: string, idField?: string, nameField?: string }} fields - Options page settings; blank = worked out.
+ * @param {{ listPath?: string, idField?: string, nameField?: string, genderField?: string }} fields - Options page settings; blank = worked out.
  * @param {string} origin - VoiceWave's origin, for paths starting with "/".
- * @returns {{ id: string, name: string, avatar: string, sample: string | null }[]}
+ * @returns {{ id: string, name: string, avatar: string, sample: string | null, gender: "male" | "female" | null }[]}
  */
 export function voiceEntries(json, fields = {}, origin = "https://space.voicewave.ai") {
   const list = fields.listPath ? getPath(json, fields.listPath) : largestObjectArray(json);
@@ -120,6 +149,7 @@ export function voiceEntries(json, fields = {}, origin = "https://space.voicewav
       name: prettyName(name || id),
       avatar: findUrl(entry, IMAGE, ["avatar", "image", "photo", "picture", "thumb"], origin) || defaultAvatar(id),
       sample: sampleUrl(id),
+      gender: voiceGender(entry, fields.genderField),
     });
   }
   return voices.sort((a, b) => a.name.localeCompare(b.name));

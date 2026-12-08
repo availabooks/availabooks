@@ -71,7 +71,11 @@ missing** button. The contents page's bar also has **Settings** (the Options pag
 **Voices** opens the voice chooser:
 
 - on the left, a narrow column: the **Selected** voice (avatar, name, **▶ Play** / **❚❚ Pause** for its sample), a
-  box to find a voice, and VoiceWave's voices by name. Clicking a name selects it and plays its sample;
+  box to find a voice, **Male** and **Female** boxes (uncheck one to hide those voices; a voice whose gender the list
+  doesn't give is always shown; remembered between pages), and VoiceWave's voices by name. Clicking a name selects it
+  and plays its sample. The gender comes from a `gender` or `sex` field in VoiceWave's voice list, or a "male" /
+  "female" tag; if it is somewhere else, name the field in Options (**Voice gender field**). With none found, the
+  boxes are greyed out and say so;
 - to its right (below it, on a narrow page), a tile each for the **Heading voice** and the **Body voice**: a large
   avatar, the name, **▶ Play** for the sample, and **Use selected**, which saves the selected voice in `config.json`
   on `manuscript` (one commit, through Author Tools). Clips made from then on use it; existing clips keep their
