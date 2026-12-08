@@ -27,6 +27,7 @@
   const HIDE_KEY = "availaNarrationHideMarks"; // { [siteBase]: true }
   const SHOWN_KEY = "pageNarrationShown"; // false: the toolbar button hid the tools
   const VOLUME_KEY = "pageNarrationVolume"; // { volume: 0..1, muted }, for every book and tab
+  const GENDERS_KEY = "pageNarrationVoiceGenders"; // { male, female }: the chooser's boxes
   const HELLO_EVERY_MS = 30000;
   const MARK = "data-availa-narration";
 
@@ -206,6 +207,10 @@
     }
     .chooser .voice.chosen { background: #fde8e8; }
     .chooser .roles { color: #5b6575; font-size: 11px; }
+    .chooser .genders { display: flex; gap: 12px; margin-top: 6px; font-size: 12px; }
+    .chooser .genders label { display: inline-flex; gap: 4px; align-items: center; cursor: pointer; }
+    .chooser .genders input { margin: 0; accent-color: #2f7de1; }
+    .chooser .genders input:disabled + span { opacity: .5; }
     .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
     .dot.has { background: #2e9e5b; } .dot.missing { background: #e0a100; } .dot.failed { background: #d64545; }
     .dot.working, .dot.queued { background: #2f7de1; }
@@ -299,6 +304,7 @@
     saving: false,
     status: null, // { text, error }
     sample: null, // { key, audio } playing now
+    genders: { male: true, female: true }, // the boxes; a voice whose gender isn't known is always listed
   };
 
   /** A voice's details: from VoiceWave's list, else made from its id. */
@@ -341,10 +347,26 @@
   voicesBox.hidden = true;
   const selectedEl = h("div");
   const filterEl = h("input", { type: "search", placeholder: "Find a voice", "aria-label": "Find a voice" });
+  const genderBoxes = {
+    male: h("input", { type: "checkbox", checked: true }),
+    female: h("input", { type: "checkbox", checked: true }),
+  };
+  const gendersEl = h("div", { class: "genders" },
+    h("label", {}, genderBoxes.male, h("span", {}, "Male")),
+    h("label", {}, genderBoxes.female, h("span", {}, "Female")),
+  );
+  for (const [gender, box] of Object.entries(genderBoxes)) {
+    box.addEventListener("change", () => {
+      chooser.genders = { ...chooser.genders, [gender]: box.checked };
+      chrome.storage.local.set({ [GENDERS_KEY]: chooser.genders }).catch(() => {});
+      renderList();
+    });
+  }
+  const genderNote = h("div", { class: "hint" });
   const listEl = h("div", { class: "voice-list", role: "listbox", "aria-label": "VoiceWave's voices" });
   const chooserStatus = h("div", { class: "note" });
   const tilesEl = h("div", { class: "tiles" });
-  voicesBox.append(h("div", { class: "picker" }, selectedEl, filterEl, listEl, chooserStatus), tilesEl);
+  voicesBox.append(h("div", { class: "picker" }, selectedEl, filterEl, gendersEl, genderNote, listEl, chooserStatus), tilesEl);
   filterEl.addEventListener("input", () => {
     chooser.filter = filterEl.value;
     renderList();
@@ -409,13 +431,19 @@
     if (chooser.library?.error) {
       return listEl.append(h("div", { class: "line error" }, chooser.library.error), h("button", { onclick: loadLibrary }, "Try again"));
     }
+    for (const [gender, box] of Object.entries(genderBoxes)) box.checked = chooser.genders[gender] !== false;
     if (!Array.isArray(chooser.library)) return;
+    // The boxes only work when VoiceWave's list says which voices are which.
+    const known = chooser.library.some((voice) => voice.gender);
+    for (const box of Object.values(genderBoxes)) box.disabled = !known;
+    genderNote.textContent = known ? "" : "VoiceWave's list doesn't say which voices are male or female; set the Voice gender field on the Options page.";
     const needle = chooser.filter.trim().toLowerCase();
-    const shown = chooser.library.filter((voice) => !needle || voice.name.toLowerCase().includes(needle));
-    if (shown.length === 0) listEl.append(h("div", { class: "note" }, "No voice has that name."));
+    const shown = chooser.library.filter((voice) =>
+      (!needle || voice.name.toLowerCase().includes(needle)) && (!known || !voice.gender || chooser.genders[voice.gender] !== false));
+    if (shown.length === 0) listEl.append(h("div", { class: "note" }, "No voice matches."));
     const { heading, body } = currentVoices();
     for (const voice of shown) {
-      const roles = [voice.id === heading ? "heading" : null, voice.id === body ? "body" : null].filter(Boolean);
+      const roles = [voice.gender, voice.id === heading ? "heading" : null, voice.id === body ? "body" : null].filter(Boolean);
       listEl.append(
         h("button", {
           class: `voice${voice.id === chooser.selected ? " chosen" : ""}`,
@@ -780,6 +808,10 @@
     if (changes[PROGRESS_KEY]) progress = changes[PROGRESS_KEY].newValue || "";
     if (changes[HIDE_KEY]) hiddenFor = changes[HIDE_KEY].newValue || {};
     if (changes[SHOWN_KEY]) shown = changes[SHOWN_KEY].newValue !== false;
+    if (changes[GENDERS_KEY]) {
+      chooser.genders = { male: true, female: true, ...changes[GENDERS_KEY].newValue };
+      renderList();
+    }
     if (changes[VOLUME_KEY]) {
       volume = cleanVolume(changes[VOLUME_KEY].newValue);
       renderVolume();
@@ -787,7 +819,8 @@
     if (changes[JOB_KEY] || changes[PROGRESS_KEY] || changes[HIDE_KEY] || changes[SHOWN_KEY]) render();
   });
 
-  chrome.storage.local.get([JOB_KEY, PROGRESS_KEY, HIDE_KEY, SHOWN_KEY, VOLUME_KEY]).then((stored) => {
+  chrome.storage.local.get([JOB_KEY, PROGRESS_KEY, HIDE_KEY, SHOWN_KEY, VOLUME_KEY, GENDERS_KEY]).then((stored) => {
+    chooser.genders = { male: true, female: true, ...stored[GENDERS_KEY] };
     shown = stored[SHOWN_KEY] !== false;
     volume = cleanVolume(stored[VOLUME_KEY]);
     renderVolume();
