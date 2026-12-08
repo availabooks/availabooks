@@ -1,5 +1,5 @@
 // VoiceWave's voices for the page's voice chooser: each voice's id, a
-// readable name, its avatar and its audio sample. VoiceWave's list is asked
+// readable name, its avatar and its audio sample (library/audio/<id>_en.mp3). VoiceWave's list is asked
 // for from the logged-in VoiceWave tab (as voicewave.js asks for clips), with
 // the request on the Options page ("Voice list"). The shared listVoices
 // returns only ids and names, so this reads the whole list itself.
@@ -9,6 +9,11 @@
 // Where VoiceWave keeps its library (avatars, samples); relative paths in its
 // list are taken to be under it.
 export const LIBRARY_BASE = "https://eu-central-1.linodeobjects.com/voicewave-ai/";
+
+/** A voice's audio sample: VoiceWave names them after the voice id. */
+export function sampleUrl(id) {
+  return `${LIBRARY_BASE}library/audio/${encodeURIComponent(id)}_en.mp3`;
+}
 
 /** An avatar for a voice whose list entry has none: VoiceWave names them after the voice. */
 export function defaultAvatar(id) {
@@ -26,7 +31,6 @@ export function prettyName(text) {
 }
 
 const IMAGE = /\.(png|jpe?g|webp|gif|svg)(\?.*)?$/i;
-const AUDIO = /\.(mp3|wav|ogg|m4a|aac)(\?.*)?$/i;
 
 /** Every string in a voice entry with its key path ("preview.audio"), a few levels down. */
 function strings(value, path = "", out = [], depth = 0) {
@@ -53,24 +57,6 @@ function findUrl(entry, pattern, preferredKeys, origin) {
   };
   found.sort((a, b) => rank(a) - rank(b));
   return found.length ? absolute(found[0].value, origin) : null;
-}
-
-/**
- * A sample named but not given as a URL: a value under a sample-ish key
- * ("sample", "preview", "demo", "audio") such as "academic_logic_depths" or
- * "library/audio/academic_logic_depths_en", made into VoiceWave's library
- * address (library/audio/<name>_<language>.mp3).
- */
-function sampleFromName(entry) {
-  const language = String(entry.language || entry.lang || entry.locale || "en").slice(0, 2).toLowerCase() || "en";
-  const candidates = strings(entry).filter(
-    ({ path, value }) => /(sample|preview|demo|audio)[^.]*$/i.test(path) && /^[a-z0-9][\w/-]*_[\w/-]+$/i.test(value) && value.length > 4,
-  );
-  for (const { value } of candidates) {
-    if (value.includes("/")) return absolute(`${value}.mp3`, "");
-    return `${LIBRARY_BASE}library/audio/${value}${/_[a-z]{2}$/i.test(value) ? "" : `_${language}`}.mp3`;
-  }
-  return null;
 }
 
 /** The longest array of objects anywhere in a JSON value (the voice list), joining same-shaped groups. */
@@ -129,14 +115,11 @@ export function voiceEntries(json, fields = {}, origin = "https://space.voicewav
     if (!id || seen.has(id)) continue;
     seen.add(id);
     const name = nameField ? String(getPath(entry, nameField) ?? "") : "";
-    const sample = findUrl(entry, AUDIO, ["sample", "preview", "demo", "audio"], origin) || sampleFromName(entry);
     voices.push({
       id,
       name: prettyName(name || id),
       avatar: findUrl(entry, IMAGE, ["avatar", "image", "photo", "picture", "thumb"], origin) || defaultAvatar(id),
-      sample,
-      // No sample found: the entry as VoiceWave sent it, so the page can offer to copy it.
-      ...(sample ? {} : { entry: JSON.stringify(entry, null, 2).slice(0, 4000) }),
+      sample: sampleUrl(id),
     });
   }
   return voices.sort((a, b) => a.name.localeCompare(b.name));

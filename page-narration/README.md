@@ -76,10 +76,9 @@ missing** button. The contents page's bar also has **Settings** (the Options pag
   voice until made again (Regenerate, or select them in the side panel extension).
 
 The chooser reads VoiceWave's voice list (the Options page's Voice list request) through the VoiceWave tab; avatars
-and samples are the URLs in that list (or, for a sample named without a URL, VoiceWave's
-`library/audio/<name>_<language>.mp3`), and an avatar it leaves out is VoiceWave's
-`library/avatars/<voice id>-80px.png`. When no sample can be found for a voice, the Selected card says so and offers
-to copy the voice's entry from VoiceWave's list, so `background/voiceLibrary.js` can be taught where it is.
+come from that list (an avatar it leaves out is VoiceWave's `library/avatars/<voice id>-80px.png`), and every
+voice's sample is VoiceWave's `library/audio/<voice id>_en.mp3`
+(`https://eu-central-1.linodeobjects.com/voicewave-ai/…`). A voice with no sample there says so when played.
 
 What is asked for joins a queue, ahead of what was there: the latest request is made first, then the rest in book
 order. **Pause** keeps the queue; **Resume**, or any Generate, carries on. **Clear queue** forgets what wasn't made.

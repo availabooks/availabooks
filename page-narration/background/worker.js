@@ -411,6 +411,13 @@ async function setVoice(role, voice) {
     await updateJob((current) => ({ ...current, narration: configNarration.data }));
     return { ok: true, branch, narration: await narrationFor(await getJob()) };
   } catch (err) {
+    // An Author Tools tab opened before the deploy that added the call.
+    if (/^Unknown call/.test(err.message)) {
+      return {
+        ok: false,
+        error: "The Author Tools tab is running an older version that can't save voices. Reload it with Ctrl+Shift+R (Cmd+Shift+R on a Mac), then try again.",
+      };
+    }
     return { ok: false, error: err.message };
   }
 }
