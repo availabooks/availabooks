@@ -66,18 +66,20 @@ book**, **Pause** / **Resume**, **Clear queue**, **Hide marks** (remembered per 
 **On the table of contents**, the bar counts the whole book, and each chapter shows its counts with a **Generate
 missing** button. The contents page's bar also has **Settings** (the Options page: VoiceWave's requests and pacing).
 
-**Voices** opens the voice chooser, in one column:
+**Voices** opens the voice chooser:
 
-- three cards: **Selected** (the voice clicked in the list), **Heading voice** and **Body voice**, each with the
-  voice's avatar and **▶** / **❚❚** for its sample;
-- VoiceWave's voices by name, with a box to find one. Clicking a name fills the Selected card and plays its sample;
-- **Set as heading voice** and **Set as body voice**, which save the selected voice in `config.json` on `manuscript`
-  (one commit, through Author Tools). Clips made from then on use it; existing clips keep their voice until made
-  again (Regenerate, or select them in the side panel extension).
+- on the left, a narrow column: the **Selected** voice (avatar, name, **▶ Play** / **❚❚ Pause** for its sample), a
+  box to find a voice, and VoiceWave's voices by name. Clicking a name selects it and plays its sample;
+- to its right (below it, on a narrow page), a tile each for the **Heading voice** and the **Body voice**: a large
+  avatar, the name, **▶ Play** for the sample, and **Use selected**, which saves the selected voice in `config.json`
+  on `manuscript` (one commit, through Author Tools). Clips made from then on use it; existing clips keep their
+  voice until made again (Regenerate, or select them in the side panel extension).
 
 The chooser reads VoiceWave's voice list (the Options page's Voice list request) through the VoiceWave tab; avatars
-and samples are the URLs in that list, and an avatar it leaves out is VoiceWave's
-`library/avatars/<voice id>-80px.png`.
+and samples are the URLs in that list (or, for a sample named without a URL, VoiceWave's
+`library/audio/<name>_<language>.mp3`), and an avatar it leaves out is VoiceWave's
+`library/avatars/<voice id>-80px.png`. When no sample can be found for a voice, the Selected card says so and offers
+to copy the voice's entry from VoiceWave's list, so `background/voiceLibrary.js` can be taught where it is.
 
 What is asked for joins a queue, ahead of what was there: the latest request is made first, then the rest in book
 order. **Pause** keeps the queue; **Resume**, or any Generate, carries on. **Clear queue** forgets what wasn't made.

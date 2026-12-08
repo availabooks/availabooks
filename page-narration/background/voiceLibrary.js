@@ -55,6 +55,24 @@ function findUrl(entry, pattern, preferredKeys, origin) {
   return found.length ? absolute(found[0].value, origin) : null;
 }
 
+/**
+ * A sample named but not given as a URL: a value under a sample-ish key
+ * ("sample", "preview", "demo", "audio") such as "academic_logic_depths" or
+ * "library/audio/academic_logic_depths_en", made into VoiceWave's library
+ * address (library/audio/<name>_<language>.mp3).
+ */
+function sampleFromName(entry) {
+  const language = String(entry.language || entry.lang || entry.locale || "en").slice(0, 2).toLowerCase() || "en";
+  const candidates = strings(entry).filter(
+    ({ path, value }) => /(sample|preview|demo|audio)[^.]*$/i.test(path) && /^[a-z0-9][\w/-]*_[\w/-]+$/i.test(value) && value.length > 4,
+  );
+  for (const { value } of candidates) {
+    if (value.includes("/")) return absolute(`${value}.mp3`, "");
+    return `${LIBRARY_BASE}library/audio/${value}${/_[a-z]{2}$/i.test(value) ? "" : `_${language}`}.mp3`;
+  }
+  return null;
+}
+
 /** The longest array of objects anywhere in a JSON value (the voice list), joining same-shaped groups. */
 function largestObjectArray(value) {
   let best = null;
@@ -111,11 +129,14 @@ export function voiceEntries(json, fields = {}, origin = "https://space.voicewav
     if (!id || seen.has(id)) continue;
     seen.add(id);
     const name = nameField ? String(getPath(entry, nameField) ?? "") : "";
+    const sample = findUrl(entry, AUDIO, ["sample", "preview", "demo", "audio"], origin) || sampleFromName(entry);
     voices.push({
       id,
       name: prettyName(name || id),
       avatar: findUrl(entry, IMAGE, ["avatar", "image", "photo", "picture", "thumb"], origin) || defaultAvatar(id),
-      sample: findUrl(entry, AUDIO, ["sample", "preview", "demo", "audio"], origin),
+      sample,
+      // No sample found: the entry as VoiceWave sent it, so the page can offer to copy it.
+      ...(sample ? {} : { entry: JSON.stringify(entry, null, 2).slice(0, 4000) }),
     });
   }
   return voices.sort((a, b) => a.name.localeCompare(b.name));

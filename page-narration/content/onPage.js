@@ -162,26 +162,36 @@
     .tools .error { max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
     [hidden] { display: none !important; }
     .chooser {
-      margin-top: 8px; padding: 8px; max-width: 420px; border: 1px solid #dfe4ec; border-radius: 8px; background: #fff;
+      display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; margin-top: 8px; padding: 8px;
+      border: 1px solid #dfe4ec; border-radius: 8px; background: #fff;
     }
-    .chooser .cards { display: flex; flex-direction: column; gap: 6px; }
+    .chooser .picker { flex: 0 1 250px; min-width: 200px; }
+    .chooser .tiles { display: flex; flex-wrap: wrap; gap: 12px; }
     .chooser .card {
-      display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid #e3e8ef; border-radius: 8px;
+      display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid #d32f2f; border-radius: 8px;
+      background: #fff7f7;
     }
-    .chooser .card.picked { border-color: #d32f2f; background: #fff7f7; }
-    .chooser .avatar {
-      flex: none; width: 40px; height: 40px; border-radius: 50%; object-fit: cover; background: #e9edf3;
+    .chooser .tile {
+      display: flex; flex-direction: column; align-items: center; gap: 6px; width: 150px; padding: 10px 8px;
+      border: 1px solid #e3e8ef; border-radius: 8px; text-align: center;
+    }
+    .chooser .avatar, .chooser .big-avatar {
+      flex: none; border-radius: 50%; object-fit: cover; background: #e9edf3;
       display: inline-flex; align-items: center; justify-content: center; font-weight: 600; color: #5b6575;
     }
+    .chooser .avatar { width: 40px; height: 40px; }
+    .chooser .big-avatar { width: 112px; height: 112px; font-size: 36px; }
     .chooser .who { flex: 1; min-width: 0; }
     .chooser .label { font-size: 11px; color: #5b6575; text-transform: uppercase; letter-spacing: .04em; }
-    .chooser .voice-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .chooser .play { width: 32px; height: 28px; padding: 0; font-size: 12px; }
+    .chooser .voice-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+    .chooser .hint { font-size: 11px; color: #5b6575; }
+    .chooser .tile button { width: 100%; }
+    .chooser .play { padding: 2px 8px; }
     .chooser input[type="search"] {
       box-sizing: border-box; width: 100%; margin-top: 8px; padding: 4px 8px; font: inherit; border: 1px solid #b8c2d0; border-radius: 5px;
     }
     .chooser .voice-list {
-      display: flex; flex-direction: column; margin-top: 6px; max-height: 260px; overflow-y: auto;
+      display: flex; flex-direction: column; margin-top: 6px; max-height: 300px; overflow-y: auto;
       border: 1px solid #e3e8ef; border-radius: 6px;
     }
     .chooser .voice {
@@ -243,8 +253,12 @@
 
   const bar = shadowHost("div", "availa-narration-bar");
   if (isChapter) {
-    const heading = document.querySelector("h1");
-    if (heading) heading.before(bar.host);
+    // Below the chapter's heading in the text (not the page header's title),
+    // so it scrolls away with the chapter.
+    const content = document.querySelector(".entry-content, [data-pagefind-body]");
+    const heading = content?.querySelector("h1") || document.querySelector("[data-audio-id]:is(h1, h2)");
+    if (heading) heading.after(bar.host);
+    else if (content) content.prepend(bar.host);
     else document.body.prepend(bar.host);
   } else {
     tocEl.prepend(bar.host);
@@ -257,11 +271,12 @@
   }
 
   // ---------------------------------------------------------------------------
-  // The voice chooser: three cards (the voice picked in the list, the heading
-  // voice, the body voice), each with its avatar and a sample to play; the
-  // list of VoiceWave's voices; and Set as heading / body voice, which write
-  // config.json on manuscript through Author Tools. Built once and kept, so
-  // the bar's redraws don't reset its list, filter or scroll.
+  // The voice chooser. On the left, a narrow column: the voice picked in the
+  // list (avatar, name, sample), a search box and VoiceWave's voices by name.
+  // To its right (below it, on a narrow page), a tile each for the heading
+  // and body voices: a large avatar, the sample, and Use selected, which
+  // writes config.json on manuscript through Author Tools. Built once and
+  // kept, so the bar's redraws don't reset its list, filter or scroll.
   // ---------------------------------------------------------------------------
 
   const LIBRARY_BASE = "https://eu-central-1.linodeobjects.com/voicewave-ai/";
@@ -309,46 +324,85 @@
 
   const voicesBox = h("div", { class: "chooser" });
   voicesBox.hidden = true;
-  const cardsEl = h("div", { class: "cards" });
+  const selectedEl = h("div");
   const filterEl = h("input", { type: "search", placeholder: "Find a voice", "aria-label": "Find a voice" });
   const listEl = h("div", { class: "voice-list", role: "listbox", "aria-label": "VoiceWave's voices" });
-  const setHeading = h("button", { onclick: () => setVoice("heading") }, "Set as heading voice");
-  const setBody = h("button", { onclick: () => setVoice("body") }, "Set as body voice");
   const chooserStatus = h("div", { class: "note" });
-  voicesBox.append(cardsEl, filterEl, listEl, h("div", { class: "buttons" }, setHeading, setBody), chooserStatus);
+  const tilesEl = h("div", { class: "tiles" });
+  voicesBox.append(h("div", { class: "picker" }, selectedEl, filterEl, listEl, chooserStatus), tilesEl);
   filterEl.addEventListener("input", () => {
     chooser.filter = filterEl.value;
     renderList();
   });
 
-  function card(key, label, id, emptyText) {
-    const voice = voiceDetails(id);
+  function avatarFor(voice, className) {
+    if (!voice) return h("span", { class: `${className} empty` });
+    const img = h("img", { class: className, src: voice.avatar, alt: "" });
+    img.addEventListener("error", () => img.replaceWith(h("span", { class: `${className} empty` }, voice.name.slice(0, 1))));
+    return img;
+  }
+
+  function playButton(key, voice) {
     const playing = chooser.sample?.key === key;
-    const avatar = voice ? h("img", { class: "avatar", src: voice.avatar, alt: "" }) : h("span", { class: "avatar empty" });
-    if (voice) avatar.addEventListener("error", () => avatar.replaceWith(h("span", { class: "avatar empty" }, voice.name.slice(0, 1))));
-    return h("div", { class: `card${key === "selected" ? " picked" : ""}` },
-      avatar,
-      h("div", { class: "who" }, h("div", { class: "label" }, label), h("div", { class: "voice-name" }, voice ? voice.name : emptyText)),
+    const title = voice?.sample
+      ? playing ? "Pause the sample" : "Play the sample"
+      : Array.isArray(chooser.library) ? "VoiceWave's list has no sample for this voice" : "Open the voice list to hear samples";
+    return h("button", { class: "play", disabled: !voice?.sample, title, "aria-label": playing ? "Pause" : "Play", onclick: () => playSample(key, voice) },
+      playing ? "❚❚ Pause" : "▶ Play");
+  }
+
+  /** The voice picked in the list. */
+  function selectedCard() {
+    const voice = voiceDetails(chooser.selected);
+    const missingSample = voice && Array.isArray(chooser.library) && !voice.sample;
+    return h("div", { class: "card picked" },
+      avatarFor(voice, "avatar"),
+      h("div", { class: "who" },
+        h("div", { class: "label" }, "Selected"),
+        h("div", { class: "voice-name" }, voice ? voice.name : "Click a voice below"),
+        missingSample
+          ? h("div", { class: "hint" }, "No sample found in VoiceWave's list. ",
+              voice.entry ? h("a", { href: "#", onclick: (event) => { event.preventDefault(); copyEntry(voice); } }, "Copy its entry") : null)
+          : null,
+      ),
+      playButton("selected", voice),
+    );
+  }
+
+  /** The voice's raw entry from VoiceWave, to send when its sample can't be found. */
+  async function copyEntry(voice) {
+    try {
+      await navigator.clipboard.writeText(voice.entry);
+      chooser.status = { text: "Copied. Paste it to whoever maintains Page Narration so samples can be found." };
+    } catch {
+      console.info("Page Narration: VoiceWave's entry for", voice.id, voice.entry);
+      chooser.status = { text: "Couldn't copy; it's in this page's console (F12)." };
+    }
+    renderCards();
+  }
+
+  /** A tile for the heading or body voice. */
+  function roleTile(role, label) {
+    const id = currentVoices()[role];
+    const voice = voiceDetails(id);
+    const usable = chooser.selected && chooser.selected !== id && !chooser.saving && job?.repository;
+    return h("div", { class: "tile" },
+      h("div", { class: "label" }, label),
+      avatarFor(voice, "big-avatar"),
+      h("div", { class: "voice-name" }, voice ? voice.name : "None set"),
+      playButton(role, voice),
       h("button", {
-        class: "play",
-        disabled: !voice?.sample,
-        title: voice?.sample ? (playing ? "Pause the sample" : "Play the sample") : Array.isArray(chooser.library) ? "VoiceWave has no sample for this voice" : "Open the voice list to hear samples",
-        "aria-label": playing ? "Pause" : "Play",
-        onclick: () => playSample(key, voice),
-      }, playing ? "❚❚" : "▶"),
+        class: "use",
+        disabled: !usable,
+        title: chooser.selected ? `Make ${voiceDetails(chooser.selected).name} the ${role} voice (saved in config.json)` : "Click a voice in the list first",
+        onclick: () => setVoice(role),
+      }, "Use selected"),
     );
   }
 
   function renderCards() {
-    const { heading, body } = currentVoices();
-    cardsEl.replaceChildren(
-      card("selected", "Selected", chooser.selected, "Click a voice below"),
-      card("heading", "Heading voice", heading, "None set"),
-      card("body", "Body voice", body, "None set"),
-    );
-    const busy = chooser.saving || !chooser.selected || !job?.repository;
-    setHeading.disabled = busy || chooser.selected === heading;
-    setBody.disabled = busy || chooser.selected === body;
+    selectedEl.replaceChildren(selectedCard());
+    tilesEl.replaceChildren(roleTile("heading", "Heading voice"), roleTile("body", "Body voice"));
     chooserStatus.className = chooser.status?.error ? "line error" : "note";
     chooserStatus.textContent = chooser.status?.text || "";
   }

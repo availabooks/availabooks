@@ -59,7 +59,25 @@ test("VoiceWave's voice list becomes names, avatars and samples", async () => {
       avatar: "https://eu-central-1.linodeobjects.com/voicewave-ai/library/avatars/academic_lecturer_experienced-80px.png",
       sample: "https://eu-central-1.linodeobjects.com/voicewave-ai/library/audio/academic_logic_depths_en.mp3",
     },
-    { id: "bold_host", name: "Bold Host", avatar: "https://space.voicewave.ai/img/bold.png", sample: null },
+    {
+      id: "bold_host",
+      name: "Bold Host",
+      avatar: "https://space.voicewave.ai/img/bold.png",
+      sample: null,
+      // No sample: the entry is kept, for the page to offer to copy.
+      entry: JSON.stringify(response.data.voices[1], null, 2),
+    },
+  ]);
+  // A sample given by name only: VoiceWave's library address, with the language.
+  const named = voiceEntries([
+    { voice: "academic_lecturer_experienced", name: "Academic", sample: "academic_logic_depths", language: "en-US" },
+    { voice: "bold_host_x", name: "Bold", preview_audio: "library/audio/bold_intro_fr" },
+    { voice: "calm_reader_x", name: "Calm", audio_format: "mp3" },
+  ]);
+  assert.deepEqual(named.map((voice) => voice.sample), [
+    "https://eu-central-1.linodeobjects.com/voicewave-ai/library/audio/academic_logic_depths_en.mp3",
+    "https://eu-central-1.linodeobjects.com/voicewave-ai/library/audio/bold_intro_fr.mp3",
+    null,
   ]);
   // No avatar in the list: VoiceWave's naming.
   assert.equal(voiceEntries([{ id: "x_y", name: "X" }, { id: "y_z", name: "Y" }])[0].avatar, defaultAvatar("x_y"));
