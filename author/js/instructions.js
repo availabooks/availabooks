@@ -22,6 +22,11 @@ const MARKER = /^# availabooks-workflow: (\S+) (\d+)\s*$/m;
  * }} Bundle
  */
 
+/** AGENTS.md's managed block (the part this app keeps), or null when it has none. */
+export function managedBlock(text) {
+  return BLOCK.exec(text || "")?.[0] ?? null;
+}
+
 /** The skill version a book has installed (its VERSION file's text), or null. */
 export async function installedVersion(files, readText) {
   if (!files[`${SKILL_DIR}/VERSION`]) return null;

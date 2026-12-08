@@ -73,6 +73,14 @@ function fakeGitHub() {
       blobs.set(s, bytes);
       return json(201, { sha: s });
     }
+    if ((m = /^\/repos\/o\/r\/contents\/(.+)$/.exec(path)) && method === "GET") {
+      const ref = new URLSearchParams(fullPath.split("?")[1] || "").get("ref") || "manuscript";
+      const head = refs.get(`heads/${ref}`);
+      const file = head && trees.get(commits.get(head).tree).get(decodeURIComponent(m[1]));
+      if (!file) return json(404, { message: "Not Found" });
+      const content = Buffer.from(blobs.get(file)).toString("base64").replace(/(.{60})/g, "$1\n");
+      return json(200, { type: "file", encoding: "base64", content, sha: file });
+    }
     if ((m = /^\/repos\/o\/r\/git\/blobs\/(\w+)$/.exec(path))) {
       return new Response(blobs.get(m[1]), { status: 200 });
     }
@@ -230,4 +238,19 @@ test("replaceBranch sends a { tree } entry as a folder", async () => {
     { path: "index.html", mode: "100644", type: "blob", sha: "b1" },
     { path: "audio", mode: "040000", type: "tree", sha: "audiotree" },
   ]);
+});
+
+test("fileAt reads a file's text and blob sha on a branch, and null for a missing one", async () => {
+  const fake = fakeGitHub();
+  const gh = createGitHub("token", { fetch: fake.fetch });
+  const text = `{
+  "availabooksVersion": 1,
+  "title": "Café ${"x".repeat(80)}"
+}
+`;
+  const made = await gh.commitToBranch("o/r", "draft", async () => ({ message: "m", putText: { "config.json": text } }));
+  const found = await gh.fileAt("o/r", "config.json", "draft");
+  assert.equal(found.text, text);
+  assert.equal(found.sha, made.files["config.json"]);
+  assert.equal(await gh.fileAt("o/r", "missing.json", "draft"), null);
 });

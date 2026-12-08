@@ -1,4 +1,5 @@
 {
+  "availabooksVersion": 1,
   "title": "{{title}}",
   "authors": [
     "{{author}}"

@@ -135,6 +135,24 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
     return Boolean(result);
   }
 
+  /**
+   * A text file at a branch (or the default branch): its text and blob sha, or
+   * null when there is no such file. One call for files up to 1 MB.
+   * @returns {Promise<{ text: string, sha: string } | null>}
+   */
+  async function fileAt(fullName, path, ref) {
+    const info = await call("GET", `/repos/${fullName}/contents/${encodePath(path)}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`, null, {
+      allow404: true,
+    });
+    if (!info || Array.isArray(info) || info.type !== "file") return null;
+    // Over 1 MB the contents API leaves the content out; the blob has it.
+    const text =
+      info.encoding === "base64" && typeof info.content === "string"
+        ? new TextDecoder().decode(bytesFromBase64(info.content.replace(/\s/g, "")))
+        : await blobText(fullName, info.sha);
+    return { text, sha: info.sha };
+  }
+
   // ----- Branches, trees and blobs -----------------------------------------------
 
   /** A branch's head commit sha, or null when the branch doesn't exist. */
@@ -503,6 +521,7 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
     branchFiles,
     blobBytes,
     blobText,
+    fileAt,
     createBlob,
     createTextBlob,
     createBlobs,

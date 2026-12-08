@@ -5,6 +5,16 @@ writes with their own AI assistant (such as Claude Code on the web), which edits
 app the author previews any branch, publishes, keeps the book's AI instructions current, and manages narration. It
 replaces the VS Code extension (`book-tools/author/vscode`) and the audio manager.
 
+The page is eight numbered steps that open and close: **1 Connect** (a GitHub token, pasted or from the author's
+UseMyCloud hub), **2 Choose the book**, then for that book **3 Configure** (`config.json`, `AGENTS.md` and the AI
+instructions), **4 Chapters** (edit the chapter markdown directly), **5 Preview**, **6 Publish** (merge, stage and
+publish), **7 Audio**, and **8 Activity log**. Once a book is open, Connect and Choose fold away, and a bar at the top
+holds the book's links and the branch that Configure, Chapters, Preview and Merge work on. Which steps are open is
+remembered between visits.
+
+A repository is a book when its `config.json` has a numeric top-level `"availabooksVersion"` (now `1`). Choose the
+book lists only those; New book adds it, and the build's check warns when it's missing.
+
 Everything runs in the browser and talks only to GitHub (and availabooks.org for page templates and the catalog).
 The GitHub token stays in the browser, or in the author's own UseMyCloud hub (`js/vault.js`).
 
@@ -14,7 +24,7 @@ The GitHub token stays in the browser, or in the author's own UseMyCloud hub (`j
 2. **Preview** downloads that branch's source and builds the whole book in a Web Worker with pandoc.wasm and the build
    library in the repository's `build/`. The built pages are served to an iframe by a service worker (`sw.js`). The check panel lists
    broken links, figure references, images and so on, with links to the lines.
-3. **Merge into manuscript** merges the branch into `manuscript`, a separate step on the Stage & publish tab.
+3. **Merge into manuscript** merges the branch into `manuscript`, a separate action in the Publish step.
 4. **Stage** builds `manuscript` the same way and replaces the `site` branch with the build (one commit, no history; unchanged pages, images and narration
    clips reuse their blobs). Then it starts the book's `pages.yml`, which adds the Pagefind search index and deploys
    to the repository's GitHub Pages. Stage installs `pages.yml` on `manuscript` if it's missing; it runs on
@@ -35,7 +45,11 @@ be published.
 
 | Path | What it is |
 | --- | --- |
-| `index.html`, `js/app.js`, `css/app.css` | The app: sign-in, book list, and a book's Preview, Publish, AI instructions and Audio tabs; New book |
+| `index.html`, `js/app.js`, `css/app.css` | The app: the eight steps above, and New book |
+| `js/steps-ui.js` | Opens, closes, disables and remembers the numbered steps |
+| `js/file-editor.js` | Edits one file on a branch and saves it as one commit, refusing if the file changed on GitHub meanwhile. Used for `config.json`, `AGENTS.md` and chapters |
+| `js/chapters.js` | The Chapters step: the branch's `chapters/*.md`, the editor, and New chapter |
+| `js/book-config.js` | What makes a repository a book (`availabooksVersion`), and the checks on an edited `config.json` |
 | `start.html` | Getting started, for authors |
 | `js/github.js` | GitHub's REST and Git Data APIs: commits with retry, `replaceBranch`, merges, Pages, workflows, the audio branch |
 | `js/book-source.js`, `js/blob-cache.js` | Loading a branch's source; blobs cached in IndexedDB by sha |
@@ -46,7 +60,7 @@ be published.
 | `js/audio/` | Narration (moved from the audio manager): clip list, commit queue, VoiceWave extension bridge |
 | `../build/` | **The book build library** (package `availabooks-build`): book files in, site files out. Runs in browsers and Node. `build/index.js` describes it. The page loads it at `build/` through an import map |
 | `../instructions/` | What AI assistants follow: `skill/` (installed as `.claude/skills/availabooks/`), `agents-block.md` (the managed part of each book's `AGENTS.md`), `new-book/` (a new book's starter files), `workflows/` (the workflows Author Tools installs in book repositories) |
-| `extension/` | The VoiceWave Narration Chrome extension, which sends clips to the Audio tab |
+| `extension/` | The VoiceWave Narration Chrome extension, which sends clips to the Audio step |
 | `scripts/` | `bundle` (makes `gen/`) and `serve`. The build's own scripts are in `../build/scripts/` |
 | `tests/` | `npm test`; `tests/browser/*.html` are smoke tests to open in a browser |
 
@@ -58,7 +72,7 @@ reads it: the block Author Tools keeps in each book's `AGENTS.md` tells every as
 
 1. Edit the files in `instructions/skill/`. Regenerate `references/components.md` from the runtime's component list
    (`runtime/components.json`) with `node instructions/scripts/write-components.mjs`.
-2. Bump `instructions/skill/VERSION`. Books then show "out of date", and the AI instructions tab updates them with one
+2. Bump `instructions/skill/VERSION`. Books then show "out of date", and the Configure step updates them with one
    commit to `manuscript`.
 
 The workflows carry a version in their marker line (`# availabooks-workflow: pages 1`); bump it when you change one,

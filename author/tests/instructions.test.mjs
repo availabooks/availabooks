@@ -8,6 +8,7 @@ import {
   applyAgentsBlock,
   installedVersion,
   instructionsChanges,
+  managedBlock,
   newBookFiles,
   slugify,
   workflowChanges,
@@ -116,4 +117,17 @@ test("slugify", () => {
   assert.equal(slugify("An Introduction to First-Person History!"), "an-introduction-to-first-person-history");
   assert.equal(slugify("Café Société"), "cafe-societe");
   assert.equal(slugify("???"), "book");
+});
+
+test("a new book's config.json has availabooksVersion 1, so Author Tools lists it", () => {
+  const files = newBookFiles(bundle, { title: "T", slug: "t", author: "A" });
+  assert.equal(JSON.parse(files["config.json"]).availabooksVersion, 1);
+});
+
+test("managedBlock finds the part of AGENTS.md this app keeps, or null", () => {
+  const text = applyAgentsBlock("# My book\n\nMy own rules.\n", bundle.agentsBlock);
+  assert.equal(managedBlock(text), bundle.agentsBlock.trim());
+  assert.equal(managedBlock(text.replace("My own rules.", "Changed rules.")), managedBlock(text));
+  assert.equal(managedBlock("# Just mine\n"), null);
+  assert.equal(managedBlock(null), null);
 });

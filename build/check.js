@@ -344,6 +344,9 @@ function checkConfig(book, bases, report) {
   if (!config.appSlug) {
     report({ severity: "warning", rule: "config", file, message: "config.json has no \"appSlug\" — publishing needs it." });
   }
+  if (typeof config.availabooksVersion !== "number") {
+    report({ severity: "warning", rule: "config", file, message: "config.json has no \"availabooksVersion\": 1, so Author Tools won't list this book." });
+  }
   const versions = versionNames(config);
   if (!versions.length) {
     report({ severity: "error", rule: "config", file, message: "config.json has no \"versions\", so the build has no chapters to publish." });
