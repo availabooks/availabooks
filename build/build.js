@@ -75,6 +75,48 @@ export function clipIdsInHtml(html, into = new Set()) {
   return into;
 }
 
+const MANIFEST_PATTERN = /<script type="application\/json" id="audio-manifest">[^]*?<\/script>/g;
+const CLIP_IN_PAGE_PATTERN = /data-audio-id="([0-9a-z]{4,12}(?:-[0-9]+)?)"|\/audio\/[_A-Za-z0-9][_A-Za-z0-9-]*\/([0-9a-z]{4,12}(?:-[0-9]+)?)\.mp3/g;
+
+/**
+ * A chapter's clip ids in the order a reader meets them: narrated blocks
+ * (data-audio-id), and lesson and act lines (their clip paths), where they
+ * sit in the page. The narration manifest at the end is left out: it repeats them.
+ */
+export function clipIdsInReadingOrder(html) {
+  const ids = new Set();
+  for (const match of html.replace(MANIFEST_PATTERN, "").matchAll(CLIP_IN_PAGE_PATTERN)) ids.add(match[1] || match[2]);
+  return [...ids];
+}
+
+/** The start of a clip's words, enough to find it in the chapter. */
+function clipSnippet(text) {
+  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  return clean.length > 140 ? `${clean.slice(0, 139)}…` : clean;
+}
+
+/**
+ * clip-order.json: every chapter's narration clips in reading order, with the
+ * start of each clip's words. Author Tools lists a book's clips from the
+ * staged copy's file. A clip in two versions is listed once, where it comes first.
+ * @param {{ page: string, title: string, clips: { id: string, text: string }[] }[]} order
+ * @param {{ commit?: string }} source
+ */
+function clipOrderJson(order, source) {
+  const seen = new Set();
+  const chapters = order.map((chapter) => ({
+    ...chapter,
+    clips: chapter.clips.filter(({ id }) => !seen.has(id) && seen.add(id)),
+  }));
+  // One clip per line, so a change to the book shows as a small diff.
+  const chapterLines = chapters.map((chapter) => {
+    const head = `  { "page": ${JSON.stringify(chapter.page)}, "title": ${JSON.stringify(chapter.title)}, "clips": [`;
+    if (!chapter.clips.length) return `${head}] }`;
+    return `${head}\n${chapter.clips.map((clip) => `    ${JSON.stringify(clip)}`).join(",\n")}\n  ] }`;
+  });
+  return `{\n "commit": ${JSON.stringify(source.commit || null)},\n "chapters": [\n${chapterLines.join(",\n")}\n ]\n}\n`;
+}
+
 // edge-tts made constant-bitrate 48 kbps clips; a clip without a measured
 // length in clips.json is estimated from its size that way.
 const ESTIMATE_BITS_PER_MS = 48;
@@ -179,6 +221,8 @@ export async function buildBook(options) {
   const audio = {
     clipBase: target === "pages" ? (flat ? "audio/" : "../audio/") : null,
     clipIds: new Set(),
+    texts: new Map(), // clip id -> its words, for clip-order.json
+    order: [], // each chapter's clips in reading order, for clip-order.json
   };
 
   for (const versionName of allVersionNames) {
@@ -197,6 +241,10 @@ export async function buildBook(options) {
     const chooserHtml = `<div class="book-title">${config.title || ""}</div>\n<div class="book-toc"><div class="book-chapters">\n${links}\n</div></div>`;
     const chooserPage = splicePage(templateHtml, chooserHtml, config.title || "Choose a version");
     site.files.set("index.html", insertChapterModuleScripts(chooserPage, [], systemVersion, systemFilesBase));
+  }
+
+  if (audio.order.some((chapter) => chapter.clips.length)) {
+    site.files.set("clip-order.json", clipOrderJson(audio.order, source));
   }
 
   for (const id of [...audio.clipIds].sort()) {
@@ -294,6 +342,8 @@ async function buildOneVersion(ctx) {
     // so the block-id and narration passes below never see its text.
     const tutor = injectTutorLessons(entry.html, slug, usedAudioIds, chapter.title);
     const acts = injectTutorActs(tutor.html, chapter.title, slug, usedAudioIds);
+    for (const clip of [...tutor.tutorClips, ...acts.clips]) audio.texts.set(clip.id, clip.text);
+    entry.heading = heading;
     tutor.html = acts.html;
     entry.hasTutor = tutor.tutorClips.length > 0;
     entry.hasActs = acts.count > 0;
@@ -313,9 +363,10 @@ async function buildOneVersion(ctx) {
       entry.audioClips = [];
       continue;
     }
-    const { html: withAudioIds, audioClips } = injectChapterAudio(headed, slug, usedAudioIds, {
+    const { html: withAudioIds, audioClips, texts } = injectChapterAudio(headed, slug, usedAudioIds, {
       chunkWords: config.audioChunkWords,
     });
+    for (const [id, text] of texts) audio.texts.set(id, text);
     entry.html = withAudioIds + buildAudioManifestScript(audioClips);
     entry.audioClips = audioClips;
   }
@@ -327,6 +378,12 @@ async function buildOneVersion(ctx) {
   for (const entry of built) {
     entry.html = rewriteFigureLinks(entry.html, figureNumbers, versionChapters);
     clipIdsInHtml(entry.html, audio.clipIds);
+    const ids = clipIdsInReadingOrder(entry.html);
+    audio.order.push({
+      page: `${prefix}${entry.chapter.filename}`,
+      title: entry.heading,
+      clips: ids.map((id) => ({ id, text: clipSnippet(audio.texts.get(id)) })),
+    });
   }
 
   for (const { chapter, base, html, audioClips, hasTutor, hasActs } of built) {

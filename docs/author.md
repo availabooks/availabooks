@@ -30,7 +30,7 @@ what is still open. Status as of December 2026.
 | `js/publish.js`, `js/github.js`, `js/live-watch.js` | Merge into `manuscript`; Stage (build, replace the `site` branch in one commit, start the book's `pages.yml`); Publish (point `published` at the staged commit, ask publish.availabooks.org to deploy, watch for it going live) |
 | `instructions/` | What AI assistants follow: the house writing guide (`skill/`, installed in each book as `.claude/skills/availabooks/`), the managed block of each book's `AGENTS.md`, and a new book's starter files |
 | `instructions/workflows/` | `pages.yml`, the workflow Stage installs in book repos: puts the `site` branch on the book's GitHub Pages with a search index |
-| `js/audio/`, `extension/` | Narration: the clip list and commit queue for a book's `audio` branch, and the VoiceWave Narration Chrome extension that sends clips to the Audio step |
+| `js/audio/`, `extension/` | Narration: the book's clips in reading order (from the staged build's `clip-order.json`), each with its words and an Upload button; the commit queue for the book's `audio` branch; and the VoiceWave Narration Chrome extension that sends clips to the Audio step |
 | `js/vault.js` | Optionally keeps the author's GitHub token in their own useMyCloud hub (below) |
 
 ## How it works
@@ -69,6 +69,10 @@ what is still open. Status as of December 2026.
   stays at the top.
 - **A book says it's a book.** A repository is listed when its `config.json` has a numeric top-level
   `"availabooksVersion"` (now `1`), not merely a `config.json`. The number leaves room to change the format later.
+- **The clip list comes from the build.** Clip ids are hashes of the words, so only the build knows which clips a
+  book has and in what order. It writes `clip-order.json` (each chapter's clips in reading order, with the start of
+  their words) into the site, and the Audio step reads the staged copy's. Nothing extra is committed to the `audio`
+  branch, and the list always matches the book as staged; stage again after changing the book.
 - **GitHub is the backend.** Books, their built sites and their narration are branches of the book repo (`manuscript`,
   `site`, `published`, `audio`). The app has no server and no database of its own.
 - **The token stays with the author.** It is kept in the browser, or encrypted in the author's own useMyCloud hub, never

@@ -1,9 +1,11 @@
-// The Audio tab: a book's narration clips on its audio branch, uploads, the
-// commit queue, and the bridge to the VoiceWave Narration extension. Moved
+// The Audio step: a book's narration clips, listed in book order from the
+// staged build's clip-order.json, each with an Upload button; the commit
+// queue for the audio branch; and the bridge to the VoiceWave Narration
+// extension. Moved
 // from the retired audio-manager app, which this page replaces (the
 // extension still finds it by the availabooks-audio-manager meta tag).
 
-import { AUDIO_BRANCH, CLIPS_FILE, CLIP_NAME, parseClips, bytesFromBase64 } from "../github.js";
+import { AUDIO_BRANCH, CLIPS_FILE, CLIP_NAME, SITE_BRANCH, parseClips, bytesFromBase64 } from "../github.js";
 import { addPending, allPending, removePending, markPendingError } from "./queue.js";
 import { looksLikeMp3, durationMs } from "./mp3.js";
 
@@ -13,6 +15,8 @@ const BATCH_WAIT_MS = 20000;
 const BATCH_MAX = 25;
 const COMMIT_CHECK_MS = 3000;
 const CLIP_PAGE = 300;
+// Written by the build (build/build.js): every chapter's clips in reading order.
+const CLIP_ORDER_FILE = "clip-order.json";
 
 // JSON files the extension may read and write on a book's audio branch.
 const NARRATION_FILE = "narration.json";
@@ -47,6 +51,7 @@ export function createAudioPanel(app) {
     files: {},
     clips: {},
     narration: null, // narration.json: the voices the extension uses for this book
+    order: null, // the staged build's clip-order.json: { commit, chapters: [{ page, title, clips: [{ id, text }] }] }
     branchExists: false,
     pending: [],
     committing: false,
@@ -63,6 +68,7 @@ export function createAudioPanel(app) {
       state.selected.clear();
       state.clipLimit = CLIP_PAGE;
       $("clip-filter").value = "";
+      state.order = null;
     }
     state.repo = repo;
     $("repo-branch-link").href = `https://github.com/${repo}/tree/${AUDIO_BRANCH}`;
@@ -75,13 +81,18 @@ export function createAudioPanel(app) {
     if (!repo || !app.gh()) return;
     $("repo-summary").textContent = "Loading…";
     try {
-      const { files, commitSha } = await app.gh().branchFiles(repo, AUDIO_BRANCH);
+      const [{ files, commitSha }, orderFile] = await Promise.all([
+        app.gh().branchFiles(repo, AUDIO_BRANCH),
+        app.gh().fileAt(repo, CLIP_ORDER_FILE, SITE_BRANCH).catch(() => null),
+      ]);
       const clips = files[CLIPS_FILE] ? parseClips(await app.gh().blobText(repo, files[CLIPS_FILE].sha)) : {};
       const narration = files[NARRATION_FILE] ? parseJson(await app.gh().blobText(repo, files[NARRATION_FILE].sha)) : null;
       if (state.repo !== repo) return;
       state.files = files;
       state.clips = clips;
       state.narration = narration;
+      const order = orderFile ? parseJson(orderFile.text) : null;
+      state.order = Array.isArray(order?.chapters) ? order : null;
       state.branchExists = Boolean(commitSha);
     } catch (err) {
       $("repo-summary").textContent = err.message;
@@ -105,9 +116,14 @@ export function createAudioPanel(app) {
     const ids = committedIds();
     const bytes = ids.reduce((sum, id) => sum + (state.files[`${id}.mp3`]?.size || 0), 0);
     const ms = ids.reduce((sum, id) => sum + (state.clips[id]?.ms || 0), 0);
-    $("repo-summary").textContent = state.branchExists
-      ? `${ids.length} clips · ${formatBytes(bytes)}${ms ? ` · about ${Math.round(ms / 60000)} min of audio` : ""}`
-      : "No audio branch yet. The first clip saved creates it.";
+    const inBook = bookClipIds();
+    const have = new Set(ids);
+    const coverage = inBook.length ? `${inBook.filter((id) => have.has(id)).length} of the book's ${inBook.length} clips have audio. ` : "";
+    $("repo-summary").textContent =
+      coverage +
+      (state.branchExists
+        ? `The audio branch has ${ids.length} clips · ${formatBytes(bytes)}${ms ? ` · about ${Math.round(ms / 60000)} min of audio` : ""}`
+        : "No audio branch yet. The first clip saved creates it.");
     renderVoices(ids);
   }
 
@@ -134,44 +150,158 @@ export function createAudioPanel(app) {
     $("narration-voices").textContent = parts.join(" ");
   }
 
+  /** The staged book's clip ids, in book order. */
+  function bookClipIds() {
+    return (state.order?.chapters || []).flatMap((chapter) => (chapter.clips || []).map((clip) => clip.id));
+  }
+
+  /**
+   * The list as groups: each chapter of the staged book with its clips, then
+   * the audio branch's clips the book doesn't use. Without clip-order.json
+   * (not staged since it was added), just the audio branch's clips by id.
+   */
+  function clipGroups() {
+    const listed = new Set();
+    const groups = [];
+    for (const chapter of state.order?.chapters || []) {
+      const clips = (chapter.clips || []).filter((clip) => CLIP_ID.test(clip.id || ""));
+      for (const clip of clips) listed.add(clip.id);
+      groups.push({ title: chapter.title || chapter.page, clips });
+    }
+    const extra = committedIds().filter((id) => !listed.has(id));
+    if (extra.length) {
+      groups.push({
+        title: state.order ? "On the audio branch, but not in the staged book" : "On the audio branch",
+        extra: Boolean(state.order),
+        clips: extra.map((id) => ({ id, text: "" })),
+      });
+    }
+    return groups;
+  }
+
+  function renderClipSource() {
+    const order = state.order;
+    $("clip-source").textContent = order
+      ? `In book order, from the staged copy${order.commit ? ` (manuscript ${String(order.commit).slice(0, 7)})` : ""}. ` +
+        "After changing the book, stage it again to update this list."
+      : "Stage the book (step 6) to list its clips in book order, each with its words. Until then, these are the clips " +
+        "already on the audio branch, by id. (A book with narration off has no clips to list.)";
+  }
+
   function renderClips() {
+    renderClipSource();
     const filter = $("clip-filter").value.trim().toLowerCase();
-    const all = committedIds();
-    const ids = all.filter((id) => !filter || id.includes(filter) || (state.clips[id]?.voice || "").toLowerCase().includes(filter));
-    $("clip-count").textContent = `(${all.length})`;
+    const missingOnly = $("clip-missing-only").checked;
+    const committed = new Set(committedIds());
+    const pending = new Map(state.pending.filter((clip) => clip.repo === state.repo).map((clip) => [clip.id, clip]));
+    const matches = (clip) =>
+      (!missingOnly || (!committed.has(clip.id) && !pending.has(clip.id))) &&
+      (!filter ||
+        clip.id.includes(filter) ||
+        (clip.text || "").toLowerCase().includes(filter) ||
+        (state.clips[clip.id]?.voice || "").toLowerCase().includes(filter));
+
+    const groups = clipGroups();
+    const total = new Set(groups.flatMap((group) => group.clips.map((clip) => clip.id))).size;
+    $("clip-count").textContent = `(${total})`;
     const list = $("clip-list");
     list.innerHTML = "";
-    for (const id of ids.slice(0, state.clipLimit)) {
-      const info = state.clips[id] || {};
+    let shown = 0;
+    let hidden = 0;
+    for (const group of groups) {
+      const clips = group.clips.filter(matches);
+      if (!clips.length) continue;
+      const head = document.createElement("li");
+      head.className = "clip-chapter";
+      const recorded = group.clips.filter((clip) => committed.has(clip.id)).length;
+      head.textContent = group.extra || !state.order ? `${group.title} (${group.clips.length})` : `${group.title} · ${recorded} of ${group.clips.length} have audio`;
+      if (group.extra) {
+        const all = document.createElement("button");
+        all.className = "link-btn small";
+        all.textContent = "select all";
+        all.addEventListener("click", () => {
+          for (const clip of group.clips) state.selected.add(clip.id);
+          renderClips();
+        });
+        head.append(" ", all);
+      }
+      if (shown < state.clipLimit) list.appendChild(head);
+      for (const clip of clips) {
+        if (shown >= state.clipLimit) {
+          hidden++;
+          continue;
+        }
+        list.appendChild(clipRow(clip, committed.has(clip.id), pending.get(clip.id)));
+        shown++;
+      }
+    }
+    if (!total) {
       const li = document.createElement("li");
-      const box = document.createElement("input");
+      li.className = "muted clip-chapter";
+      li.textContent = "No clips yet.";
+      list.appendChild(li);
+    }
+    $("clip-more").hidden = hidden === 0;
+    $("delete-selected").disabled = state.selected.size === 0;
+  }
+
+  /** One clip's line: select (to delete), id, words and state, play, upload. */
+  function clipRow(clip, isCommitted, pendingClip) {
+    const { id } = clip;
+    const info = state.clips[id] || {};
+    const li = document.createElement("li");
+    li.className = isCommitted || pendingClip ? "has-audio" : "no-audio";
+    let box = document.createElement("span");
+    if (isCommitted) {
+      box = document.createElement("input");
       box.type = "checkbox";
+      box.title = "Select to delete";
       box.checked = state.selected.has(id);
       box.addEventListener("change", () => {
         if (box.checked) state.selected.add(id);
         else state.selected.delete(id);
         $("delete-selected").disabled = state.selected.size === 0;
       });
-      const idEl = document.createElement("span");
-      idEl.className = "id";
-      idEl.textContent = id;
-      const meta = document.createElement("span");
-      meta.className = "meta";
-      meta.textContent = [
-        formatBytes(state.files[`${id}.mp3`]?.size || info.bytes || 0),
-        formatMs(info.ms),
-        info.voice ? `${info.role ? `${info.role}: ` : ""}${info.voice}` : "",
-        info.added ? `added ${info.added}` : "",
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      const repo = state.repo;
-      const play = playButton(() => app.gh().blobBytes(repo, state.files[`${id}.mp3`].sha));
-      li.append(box, idEl, meta, play, document.createElement("span"));
-      list.appendChild(li);
     }
-    $("clip-more").hidden = ids.length <= state.clipLimit;
-    $("delete-selected").disabled = state.selected.size === 0;
+    const idEl = document.createElement("span");
+    idEl.className = "id";
+    idEl.textContent = id;
+    const body = document.createElement("span");
+    body.className = "clip-body";
+    if (clip.text) {
+      const words = document.createElement("span");
+      words.className = "words";
+      words.textContent = clip.text;
+      body.appendChild(words);
+    }
+    const meta = document.createElement("span");
+    meta.className = "meta";
+    meta.textContent = pendingClip
+      ? `waiting to commit (${formatBytes(pendingClip.bytes.byteLength)}${pendingClip.ms ? `, ${formatMs(pendingClip.ms)}` : ""})`
+      : isCommitted
+        ? [
+            formatBytes(state.files[`${id}.mp3`]?.size || info.bytes || 0),
+            formatMs(info.ms),
+            info.voice ? `${info.role ? `${info.role}: ` : ""}${info.voice}` : "",
+            info.added ? `added ${info.added}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : "no audio yet";
+    body.appendChild(meta);
+    const repo = state.repo;
+    const play = pendingClip
+      ? playButton(async () => pendingClip.bytes)
+      : isCommitted
+        ? playButton(() => app.gh().blobBytes(repo, state.files[`${id}.mp3`].sha))
+        : document.createElement("span");
+    const upload = document.createElement("button");
+    upload.className = "small-btn";
+    upload.textContent = isCommitted || pendingClip ? "Replace" : "Upload";
+    upload.title = `Choose an MP3 file to save as ${id}.mp3`;
+    upload.addEventListener("click", () => chooseFileFor(id));
+    li.append(box, idEl, body, play, upload);
+    return li;
   }
 
   let playing = null;
@@ -211,6 +341,10 @@ export function createAudioPanel(app) {
   }
 
   $("clip-filter").addEventListener("input", () => {
+    state.clipLimit = CLIP_PAGE;
+    renderClips();
+  });
+  $("clip-missing-only").addEventListener("change", () => {
     state.clipLimit = CLIP_PAGE;
     renderClips();
   });
@@ -262,76 +396,30 @@ export function createAudioPanel(app) {
     }
   });
 
-  // ----- Uploading files from this page ---------------------------------------------
+  // ----- Uploading a file as one clip ------------------------------------------------
 
-  const renameQueue = [];
+  let uploadFor = null; // the clip id the file chooser is open for
 
-  async function queueFiles(fileList) {
-    if (!state.repo) return;
-    let queued = 0;
-    for (const file of [...fileList]) {
-      const match = /^(.*)\.mp3$/i.exec(file.name);
-      const id = match ? match[1].toLowerCase() : "";
-      if (!CLIP_ID.test(id)) {
-        renameQueue.push(file);
-        continue;
-      }
-      if (await queueFile(file, id)) queued++;
-    }
-    $("upload-status").textContent = queued ? `${queued} file(s) added to the commit queue.` : "";
-    if (queued) scheduleCommit(true);
-    showNextRename();
+  function chooseFileFor(id) {
+    uploadFor = { repo: state.repo, id };
+    $("clip-file").click();
   }
 
-  async function queueFile(file, id) {
+  $("clip-file").addEventListener("change", async (event) => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    const target = uploadFor;
+    uploadFor = null;
+    if (!file || !target) return;
     const bytes = await file.arrayBuffer();
     if (!looksLikeMp3(bytes)) {
-      log(`${file.name} isn't an MP3 file, so it was skipped.`, "err");
-      return false;
-    }
-    await addPending({ repo: state.repo, id, bytes, ms: await durationMs(bytes), source: "upload" });
-    log(`Queued ${id}.mp3 for ${state.repo} (from ${file.name}).`);
-    await refreshPending();
-    return true;
-  }
-
-  function showNextRename() {
-    const file = renameQueue[0];
-    $("rename-box").hidden = !file;
-    if (!file) return;
-    $("rename-file").textContent = file.name;
-    $("rename-id").value = "";
-    $("rename-id").focus();
-  }
-
-  $("rename-ok").addEventListener("click", async () => {
-    const id = $("rename-id").value.trim().toLowerCase().replace(/\.mp3$/, "");
-    if (!CLIP_ID.test(id)) {
-      log(`"${id}" isn't a clip id: 4–12 lowercase letters or digits, optionally followed by -<number>.`, "err");
+      log(`${file.name} isn't an MP3 file, so it wasn't saved as ${target.id}.`, "err");
       return;
     }
-    const file = renameQueue.shift();
-    if (await queueFile(file, id)) scheduleCommit(true);
-    showNextRename();
-  });
-  $("rename-skip").addEventListener("click", () => {
-    renameQueue.shift();
-    showNextRename();
-  });
-  $("file-input").addEventListener("change", (event) => {
-    queueFiles(event.target.files);
-    event.target.value = "";
-  });
-  const dropzone = $("dropzone");
-  dropzone.addEventListener("dragover", (event) => {
-    event.preventDefault();
-    dropzone.classList.add("over");
-  });
-  dropzone.addEventListener("dragleave", () => dropzone.classList.remove("over"));
-  dropzone.addEventListener("drop", (event) => {
-    event.preventDefault();
-    dropzone.classList.remove("over");
-    queueFiles(event.dataTransfer.files);
+    await addPending({ repo: target.repo, id: target.id, bytes, ms: await durationMs(bytes), source: "upload" });
+    log(`Queued ${file.name} as ${target.id}.mp3 for ${target.repo}.`);
+    scheduleCommit(true);
+    await refreshPending();
   });
 
   // ----- The commit queue -------------------------------------------------------------
@@ -339,6 +427,7 @@ export function createAudioPanel(app) {
   async function refreshPending() {
     state.pending = await allPending();
     renderPending();
+    if (state.repo) renderClips();
   }
 
   function renderPending() {

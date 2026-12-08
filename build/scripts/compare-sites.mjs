@@ -1,8 +1,9 @@
 // Compares two built sites of the same book, file by file, ignoring what is
 // expected to differ between builds: Pagefind's index (made by the publish
-// workflow, not the build), build.json, the encryption of assessments (random
-// each time, so they're compared decrypted), and the clip-fallback meta tag the
-// old builder added for R2-served books.
+// workflow, not the build), build.json and clip-order.json (which only this
+// build makes, for Author Tools), the encryption of assessments (random each
+// time, so they're compared decrypted), and the clip-fallback meta tag the old
+// builder added for R2-served books.
 //
 //   node build/scripts/compare-sites.mjs <site A> <site B>
 // Exits 1 when they differ.
@@ -12,7 +13,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { decryptJwe } from "../assessmentCrypto.js";
 
-const IGNORED = [/^pagefind\//, /(^|\/)build\.json$/, /^_redirects$/];
+const IGNORED = [/^pagefind\//, /(^|\/)build\.json$/, /^clip-order\.json$/, /^_redirects$/];
 
 function list(dir, prefix = "") {
   const out = [];
