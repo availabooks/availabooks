@@ -175,9 +175,32 @@ function clearStoredToken() {
 
 const SOURCE_LABELS = { local: "token saved in this browser", session: "token for this tab only", cloud: "token from your cloud" };
 
+/** Rejects with message if the promise hasn't settled within ms. */
+function withTimeout(promise, ms, message) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+const STARTUP_WAIT_MS = 20000;
+
+/** What the Connect step is waiting for, while it waits; empty hides it. */
+function connectStatus(text) {
+  $("connect-status").textContent = text;
+  $("connect-status").hidden = !text;
+  if (text) sections.summary("connect", text);
+}
+
 async function signIn(token, { store }) {
   const gh = createGitHub(token);
-  const user = await gh.user();
+  const user = await withTimeout(
+    gh.user(),
+    STARTUP_WAIT_MS,
+    "GitHub didn't answer within 20 seconds. Check your connection, or githubstatus.com, then reload the page.",
+  );
+  connectStatus("");
   state.gh = gh;
   state.user = user;
   state.token = token;
@@ -215,6 +238,7 @@ function renderTokenSource() {
 }
 
 function showSignIn() {
+  connectStatus("");
   $("cloud-hub").value = vault.lastHub;
   $("user-box").hidden = true;
   $("cloud-offer").hidden = true;
@@ -277,7 +301,11 @@ async function saveTokenToCloud() {
 
 /** Signs in with the hub's token; false when there's nothing saved there yet. */
 async function signInFromCloud() {
-  const saved = await vault.loadToken();
+  const saved = await withTimeout(
+    vault.loadToken(),
+    STARTUP_WAIT_MS,
+    `Your cloud (${vault.lastHub || "UseMyCloud"}) didn't answer within 20 seconds. Try Connect my cloud again, or paste your token.`,
+  );
   if (!saved) return false;
   try {
     await signIn(saved.token, { store: "cloud" });
@@ -1352,22 +1380,33 @@ const audio = createAudioPanel({
   fetchCatalog();
   const stored = storedToken();
   if (stored) {
+    connectStatus(`Signing in to GitHub with the ${SOURCE_LABELS[stored.store]}…`);
     try {
       await signIn(stored.token, { store: stored.store });
     } catch (err) {
+      if (state.gh) return; // signed in; something after that failed and has said so
+      log(`Couldn't sign in with the saved token: ${err.message}`, "err");
       showSignIn();
       $("sign-in-error").textContent = `Couldn't sign in with the saved token: ${err.message}`;
     }
     return;
   }
   if (vault.connected) {
+    connectStatus(`Getting your GitHub token from your cloud (${vault.lastHub || "UseMyCloud"})…`);
     try {
       if (await signInFromCloud()) return;
     } catch (err) {
+      if (state.gh) return;
+      log(`Couldn't get the token from your cloud: ${vaultMessage(err)}`, "err");
       showSignIn();
       $("cloud-error").textContent = vaultMessage(err);
       return;
     }
   }
   showSignIn();
-})();
+})().catch((err) => {
+  // Anything unexpected: say so, and leave a way in.
+  log(`Author Tools couldn't start: ${err.message}`, "err");
+  console.error(err);
+  if (!state.gh) showSignIn();
+});
