@@ -13,6 +13,7 @@ import { mp3DurationMs } from "./audio.js";
 import { getSettings } from "./settings.js";
 import { currentPronunciations } from "./pronunciations.js";
 import { fetchVoiceLibrary } from "./voiceLibrary.js";
+import { rememberClip } from "./clipCache.js";
 
 // The toolbar button's popup (popup/) shows or hides the tools on a book's
 // page, or says to open one.
@@ -555,7 +556,10 @@ async function runLoop() {
         continue;
       }
 
-      await setItemStatus(chapterIndex, item.id, "done", null, { audioVersion: Date.now(), hasExistingAudio: true });
+      // A copy for the page's Play, which then plays it at once (Author Tools commits it a little later).
+      const audioVersion = Date.now();
+      await rememberClip(job.repository, item.id, audioBase64, audioVersion);
+      await setItemStatus(chapterIndex, item.id, "done", null, { audioVersion, hasExistingAudio: true });
       const settings = await getSettings();
       await sleep(settings.delayMs);
     }

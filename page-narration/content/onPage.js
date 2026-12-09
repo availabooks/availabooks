@@ -47,6 +47,7 @@
   let notice = ""; // a request's error, until the next request
   let broken = false; // the extension was reloaded or removed since this page opened
   let volume = { volume: 1, muted: false };
+  const regenRoles = { heading: true, body: true }; // the Regenerate block's boxes
 
   // ---------------------------------------------------------------------------
   // Talking to the worker
@@ -149,6 +150,11 @@
     .bar .name { font-weight: 600; }
     .bar .line { margin-top: 4px; }
     .bar .buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .bar .regen { margin-top: 8px; padding-top: 6px; border-top: 1px solid #dfe4ec; }
+    .bar .regen .title { font-weight: 600; }
+    .bar .regen .options { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-top: 4px; }
+    .bar .regen label { display: inline-flex; gap: 4px; align-items: center; cursor: pointer; }
+    .bar .regen input { margin: 0; accent-color: #2f7de1; }
     .bar .note { margin-top: 4px; color: #5b6575; font-size: 12px; }
     .bar .error, .tools .error { color: #b42318; }
     button {
@@ -626,8 +632,10 @@
           const ids = summary.missingIds(chapter.items, job);
           buttons.push(h("button", { class: "primary", disabled: ids.length === 0, onclick: () => ask({ type: "PAGE_GENERATE", ids }) }, `Generate missing in this chapter (${ids.length})`));
         }
-        const bookIds = summary.missingIds(job.chapters.flatMap((c) => c.items), job);
-        buttons.push(h("button", { class: chapter ? null : "primary", disabled: bookIds.length === 0, onclick: () => ask({ type: "PAGE_GENERATE", ids: bookIds }) }, `Generate missing in the whole book (${bookIds.length})`));
+        if (!chapter) {
+          const bookIds = summary.missingIds(job.chapters.flatMap((c) => c.items), job);
+          buttons.push(h("button", { class: "primary", disabled: bookIds.length === 0, onclick: () => ask({ type: "PAGE_GENERATE", ids: bookIds }) }, `Generate missing in the whole book (${bookIds.length})`));
+        }
         if (job.running) buttons.push(h("button", { onclick: () => ask({ type: "PAUSE" }) }, "Pause"));
         if (!job.running && book.queued) buttons.push(h("button", { onclick: () => ask({ type: "RESUME" }) }, "Resume"));
         if (book.queued) buttons.push(h("button", { onclick: () => ask({ type: "CLEAR_QUEUE" }), title: "Forget the clips queued but not made yet" }, "Clear queue"));
@@ -646,7 +654,36 @@
     // The contents page's bar is the main one: Settings lives there.
     if (!isChapter && !broken) buttons.push(h("button", { onclick: () => ask({ type: "OPEN_OPTIONS" }), title: "VoiceWave's requests and pacing" }, "Settings"));
     if (notice) lines.push(h("div", { class: "line error" }, notice));
-    barStatus.replaceChildren(h("div", { class: "head" }, h("span", { class: "name" }, name)), ...lines, buttons.length ? h("div", { class: "buttons" }, buttons) : "");
+    const regen = !broken && ready() && job.clipsChecked ? regenerateBlock(currentChapter()) : "";
+    barStatus.replaceChildren(h("div", { class: "head" }, h("span", { class: "name" }, name)), ...lines, buttons.length ? h("div", { class: "buttons" }, buttons) : "", regen);
+  }
+
+  /**
+   * "Regenerate All Chapter Audio" (or Book, on the contents page): makes every
+   * clip again, headings, text or both, in the voices set now.
+   */
+  function regenerateBlock(chapter) {
+    const items = chapter ? chapter.items : job.chapters.flatMap((c) => c.items);
+    const where = chapter ? "this chapter" : "the whole book";
+    const roles = Object.keys(regenRoles).filter((role) => regenRoles[role]);
+    const ids = summary.roleIds(items, job, roles);
+    const box = (role, label) =>
+      h("label", {},
+        h("input", { type: "checkbox", checked: regenRoles[role], onchange: (event) => { regenRoles[role] = event.target.checked; renderBar(); } }),
+        `${label} (${summary.roleIds(items, job, [role]).length})`);
+    const go = () => {
+      const what = roles.length === 2 ? "heading and text" : roles[0] === "heading" ? "heading" : "text";
+      if (!window.confirm(`Make all ${ids.length} ${what} clip(s) in ${where} again with VoiceWave, in the voices set now? Clips that exist are replaced.`)) return;
+      ask({ type: "PAGE_GENERATE", ids });
+    };
+    return h("div", { class: "regen" },
+      h("div", { class: "title" }, chapter ? "Regenerate All Chapter Audio" : "Regenerate All Book Audio"),
+      h("div", { class: "options" },
+        box("heading", "Headings"),
+        box("body", "Text"),
+        h("button", { disabled: ids.length === 0, onclick: go, title: `Make every chosen clip in ${where} again` }, `Regenerate (${ids.length})`),
+      ),
+    );
   }
 
   async function toggleMarks() {
@@ -695,7 +732,7 @@
   document.body.append(tools.host);
   let hovered = null;
   let hideTimer = null;
-  let playing = null; // { id, audio }
+  let playing = null; // { id, audio, objectUrl }: objectUrl when playing this browser's copy
   let toolsNote = "";
 
   function audioUrl(id, version) {
@@ -703,19 +740,47 @@
     return version ? `${base}?v=${version}` : base;
   }
 
-  function play(item) {
+  /**
+   * The copy of a clip this browser made (background/clipCache.js), as an
+   * object URL, when it is the latest made; else null.
+   */
+  async function localClipUrl(item) {
+    try {
+      const key = `pageNarrationClip:${job.repository}:${item.id}`;
+      const copy = (await chrome.storage.local.get(key))[key];
+      if (!copy?.base64 || (item.audioVersion && copy.version < item.audioVersion)) return null;
+      const bytes = Uint8Array.from(atob(copy.base64), (char) => char.charCodeAt(0));
+      return URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
+    } catch {
+      return null;
+    }
+  }
+
+  function stopPlaying() {
+    if (!playing) return;
+    playing.audio.pause();
+    if (playing.objectUrl) URL.revokeObjectURL(playing.objectUrl);
+    playing = null;
+  }
+
+  async function play(item) {
     if (playing) {
-      playing.audio.pause();
       const same = playing.id === item.id;
-      playing = null;
+      stopPlaying();
       if (same) return renderTools();
     }
-    const audio = withVolume(new Audio(audioUrl(item.id, item.audioVersion)));
-    playing = { id: item.id, audio };
+    // A clip made here plays from this browser's copy: at once, and in its new voice.
+    const objectUrl = await localClipUrl(item);
+    if (playing) stopPlaying(); // another Play was pressed meanwhile
+    const audio = withVolume(new Audio(objectUrl || audioUrl(item.id, item.audioVersion)));
+    playing = { id: item.id, audio, objectUrl };
     toolsNote = "";
-    audio.addEventListener("ended", () => { playing = null; renderTools(); });
+    audio.addEventListener("ended", () => {
+      if (playing?.audio === audio) stopPlaying();
+      renderTools();
+    });
     audio.addEventListener("error", () => {
-      playing = null;
+      if (playing?.audio === audio) stopPlaying();
       toolsNote = "Not on the audio branch yet: Author Tools commits new clips every few. Try again shortly.";
       renderTools();
     });

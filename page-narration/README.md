@@ -58,15 +58,24 @@ pause that.
 | Light blue | Queued |
 | Red | Making it failed; hover to see why |
 
-Hovering a block shows **▶ Play** (from `raw.githubusercontent.com`, once Author Tools has committed it) and
-**Generate**, or **Regenerate** for a clip that exists. A bar above the chapter's heading counts the chapter's clips
-and the book's, shows the voices, and has **Generate missing in this chapter**, **Generate missing in the whole
-book**, **Pause** / **Resume**, **Clear queue**, **Hide marks** (remembered per book), **Voices** and **Refresh**. At the
-bar's top right, a **volume** slider and mute button set how loud clips and voice samples play; the setting is shared
-by every page and book (and the contents page's bar has it too).
+Hovering a block shows **▶ Play** and **Generate**, or **Regenerate** for a clip that exists. A clip made in this
+browser plays at once from the extension's own copy (kept for 7 days, the newest 300), so it can be heard before
+Author Tools commits it, and in the new voice after a Regenerate; any other clip plays from
+`raw.githubusercontent.com`, once Author Tools has committed it. A bar above the chapter's heading counts the chapter's clips
+and the book's, shows the voices, and has **Generate missing in this chapter**, **Pause** / **Resume**, **Clear
+queue**, **Hide marks** (remembered per book), **Voices** and **Refresh**. At the bar's top right, a **volume** slider
+and mute button set how loud clips and voice samples play; the setting is shared by every page and book (and the
+contents page's bar has it too).
 
-**On the table of contents**, the bar counts the whole book, and each chapter shows its counts with a **Generate
-missing** button. The contents page's bar also has **Settings** (the Options page: VoiceWave's requests and pacing).
+At the bottom of the bar, **Regenerate All Chapter Audio** makes every clip in the chapter again, in the voices set
+now (after a voice change, say): **Headings** and **Text** boxes choose which (each with its count; headings,
+callouts and learning objectives are the heading voice's, the rest is text), and **Regenerate** asks to confirm
+first, since existing clips are replaced. Clips that don't exist yet are made too.
+
+**On the table of contents**, the bar counts the whole book and has **Generate missing in the whole book**, and each
+chapter shows its counts with a **Generate missing** button. Its **Regenerate All Book Audio** block does the same as
+the chapter's, for every chapter. The contents page's bar also has **Settings** (the Options page: VoiceWave's
+requests and pacing).
 
 **Voices** opens the voice chooser:
 
@@ -101,6 +110,7 @@ bar says so. Readers get them the next time the book is published.
 - `background/worker.js`: loads the book for the pages, keeps the queue, and runs it: each clip made with VoiceWave
   and handed to Author Tools.
 - `background/queue.js`: which clip is made next, and how a request joins the queue.
+- `background/clipCache.js`: a copy of each clip made lately, in `chrome.storage.local`, for the page's Play.
 - `background/voices.js`: the voices, from `config.json` (on `manuscript` through Author Tools, else as staged) and
   then `narration.json`. The rules `config.json` must follow are in `../build/narration-config.js`; Author Tools
   saves a voice with `withNarrationVoice` (`../author/js/book-config.js`).
