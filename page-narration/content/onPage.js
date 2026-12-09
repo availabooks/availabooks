@@ -191,6 +191,7 @@
     .chooser .who { flex: 1; min-width: 0; }
     .chooser .label { font-size: 11px; color: #5b6575; text-transform: uppercase; letter-spacing: .04em; }
     .chooser .voice-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+    .chooser .tile .voice-name { white-space: normal; overflow: visible; overflow-wrap: break-word; }
     .chooser .hint { font-size: 11px; color: #5b6575; }
     .chooser .tile button { width: 100%; }
     .chooser .play { padding: 2px 8px; }
@@ -302,6 +303,7 @@
     selected: null, // a voice id
     filter: "",
     saving: false,
+    pending: null, // { role, id }: shown in its tile while config.json is being saved
     status: null, // { text, error }
     sample: null, // { key, audio } playing now
     genders: { male: true, female: true }, // the boxes; a voice whose gender isn't known is always listed
@@ -319,7 +321,11 @@
     };
   }
 
-  const currentVoices = () => hello?.narration?.voices || { heading: "", body: "" };
+  /** The book's voices, with the one being saved already in its place. */
+  function currentVoices() {
+    const voices = hello?.narration?.voices || { heading: "", body: "" };
+    return chooser.pending ? { ...voices, [chooser.pending.role]: chooser.pending.id } : voices;
+  }
 
   function playSample(key, voice) {
     const same = chooser.sample?.key === key;
@@ -484,19 +490,25 @@
   async function setVoice(role) {
     const voice = voiceDetails(chooser.selected);
     if (!voice) return;
+    // The tile shows the new voice now; config.json follows.
     chooser.saving = true;
+    chooser.pending = { role, id: voice.id };
     chooser.status = { text: `Saving the ${role} voice in config.json…` };
-    renderCards();
+    render();
+    renderList();
     const answer = await send({ type: "SET_VOICE", role, voice: voice.id });
     chooser.saving = false;
+    chooser.pending = null;
     if (answer?.ok) {
       hello = { ...hello, narration: answer.narration };
       chooser.status = { text: `${voice.name} is now the ${role} voice (config.json on ${answer.branch}). Clips made from now on use it.` };
       render();
       renderList();
     } else {
-      chooser.status = { text: answer?.error || "Couldn't save the voice.", error: true };
-      renderCards();
+      // Back to the voice config.json still has.
+      chooser.status = { text: `${answer?.error || "Couldn't save the voice."} The ${role} voice is unchanged.`, error: true };
+      render();
+      renderList();
     }
   }
 
@@ -504,8 +516,9 @@
   function voiceLines() {
     const narration = hello?.narration;
     if (!narration) return [];
-    const { voices, sources } = narration;
-    const describe = (role) => (voices[role] ? `${voiceDetails(voices[role]).name}${sources[role] === "narration.json" ? " (from narration.json)" : ""}` : "none set");
+    const { sources } = narration;
+    const voices = currentVoices();
+    const describe = (role) => (voices[role] ? `${voiceDetails(voices[role]).name}${sources[role] === "narration.json" && chooser.pending?.role !== role ? " (from narration.json)" : ""}` : "none set");
     const lines = [h("div", { class: "note" }, `Voices: headings ${describe("heading")}; body ${describe("body")}.`)];
     if (!chooser.open && (!voices.heading || !voices.body)) {
       lines.push(h("div", { class: "note" }, "Choose them with Voices."));
