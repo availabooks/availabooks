@@ -78,7 +78,8 @@ missing** button. The contents page's bar also has **Settings** (the Options pag
   boxes are greyed out and say so;
 - to its right (below it, on a narrow page), a tile each for the **Heading voice** and the **Body voice**: a large
   avatar, the name, **▶ Play** for the sample, and **Use selected**, which saves the selected voice in `config.json`
-  on `manuscript` (one commit, through Author Tools). Clips made from then on use it; existing clips keep their
+  on `manuscript` (one commit, through Author Tools). The tile shows the new voice at once (the full name, wrapped),
+  and goes back to the old one if saving fails. Clips made from then on use it; existing clips keep their
   voice until made again (Regenerate, or select them in the side panel extension).
 
 The chooser reads VoiceWave's voice list (the Options page's Voice list request) through the VoiceWave tab; avatars
