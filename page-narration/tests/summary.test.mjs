@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { askForClips, clearQueue, nextItem } from "../background/queue.js";
 
 await import("../content/summary.js");
-const { itemState, chapterCounts, bookCounts, missingIds, countsText } = globalThis.availaNarrationSummary;
+const { itemState, chapterCounts, bookCounts, missingIds, roleIds, countsText } = globalThis.availaNarrationSummary;
 
 const item = (id, extra = {}) => ({ id, text: `Words of ${id}`, role: "body", hasExistingAudio: false, selected: false, status: "pending", error: null, ...extra });
 
@@ -94,4 +94,14 @@ test("Clear queue forgets what wasn't made, and leaves the clip being made", () 
   const cleared = clearQueue(askForClips(sampleJob(true), ["b"], 5));
   assert.deepEqual(ids(cleared, (i) => i.selected), ["c"]);
   assert.equal(nextItem(cleared), null);
+});
+
+test("roleIds: every clip read in the chosen roles, made or not, once, skipping what's being made", () => {
+  const job = sampleJob();
+  job.chapters[0].items[0].role = "heading";
+  const items = job.chapters.flatMap((chapter) => chapter.items);
+  assert.deepEqual(roleIds(items, job, ["heading"]), ["a"]);
+  assert.deepEqual(roleIds(items, job, ["body"]), ["b", "key-terms", "d", "e", "f"]);
+  assert.deepEqual(roleIds(items, job, ["heading", "body"]), ["a", "b", "key-terms", "d", "e", "f"]);
+  assert.deepEqual(roleIds(items, job, []), []);
 });

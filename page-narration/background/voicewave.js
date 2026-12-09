@@ -124,16 +124,28 @@ async function send(tabId, spec, vars, { retry = true } = {}) {
   const retryDelays = retry ? RETRY_DELAYS_MS : [];
   for (let attempt = 0; ; attempt++) {
     let result;
-    try {
+    const run = async () => {
       const [injection] = await chrome.scripting.executeScript({
         target: { tabId },
         world: "MAIN",
         func: pageRequest,
         args: [spec, vars],
       });
-      result = injection?.result;
+      return injection?.result;
+    };
+    try {
+      result = await run();
     } catch (err) {
-      throw new FatalError(`Couldn't run in the VoiceWave tab (${err.message}). Reload it, or grant access on the Options page.`);
+      // Most often the tab was loading or redirecting just then: once more when it has loaded.
+      if (await waitForTab(tabId)) {
+        try {
+          result = await run();
+        } catch (again) {
+          throw new FatalError(await whyNoAccess(tabId, again));
+        }
+      } else {
+        throw new FatalError(await whyNoAccess(tabId, err));
+      }
     }
     if (!result) {
       throw new Error("The VoiceWave tab returned no result. Was it reloaded mid-request?");
@@ -156,6 +168,40 @@ async function send(tabId, spec, vars, { retry = true } = {}) {
     }
     return result;
   }
+}
+
+/** Waits (up to 15 s) for the tab to finish loading; false when it's gone. */
+async function waitForTab(tabId) {
+  for (let waited = 0; waited < 15000; waited += 500) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab) return false;
+    if (tab.status === "complete") return true;
+    await sleep(500);
+  }
+  return true;
+}
+
+/** Why the extension couldn't run in the VoiceWave tab, and what to do. */
+async function whyNoAccess(tabId, err) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  let host = "";
+  try {
+    host = new URL(tab?.url || "").origin;
+  } catch {
+    // no URL (the tab is gone, or Chrome won't say)
+  }
+  if (!tab) return "The VoiceWave tab was closed. Open VoiceWave, log in, and try again.";
+  if (!/^https?:/.test(host)) {
+    return `The VoiceWave tab isn't showing VoiceWave (${tab.url || "a blank page"}). Reload it, log in, and try again.`;
+  }
+  const allowed = await chrome.permissions.contains({ origins: [`${host}/*`] }).catch(() => true);
+  if (!allowed) {
+    return (
+      `Chrome isn't letting this extension into ${host}. In chrome://extensions, open the extension's Details and set ` +
+      `Site access to "On all sites" (or add ${host}), or grant it on the Options page; then try again.`
+    );
+  }
+  return `Couldn't run in the VoiceWave tab at ${host} (${err.message}). Reload that tab and try again.`;
 }
 
 /** The clip's bytes as base64, from VoiceWave's page first (cookies), else from here (no CORS). */

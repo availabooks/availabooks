@@ -64,6 +64,23 @@
   }
 
   /**
+   * The clips "Regenerate" asks for: every clip read in one of `roles`
+   * ("heading", "body"), made or not, with words to read, each once, in book
+   * order. Clips being made now are left out (they're being made already).
+   * @param {any[]} items
+   * @param {any} job
+   * @param {string[]} roles
+   */
+  function roleIds(items, job, roles) {
+    const wanted = new Set(roles);
+    const ids = new Set();
+    for (const item of items) {
+      if (item.text && wanted.has(item.role || "body") && itemState(item, job) !== "working") ids.add(item.id);
+    }
+    return [...ids];
+  }
+
+  /**
    * "42 of 50 have audio · 8 missing", plus what is being made, queued or failed.
    * @param {ReturnType<typeof countItems>} counts
    */
@@ -76,5 +93,5 @@
     return parts.join(" · ");
   }
 
-  globalThis.availaNarrationSummary = { itemState, countItems, chapterCounts, bookCounts, missingIds, countsText };
+  globalThis.availaNarrationSummary = { itemState, countItems, chapterCounts, bookCounts, missingIds, roleIds, countsText };
 })();

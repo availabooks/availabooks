@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Availabooks VoiceWave Narration",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Narrates a whole Availabooks book from its published site with VoiceWave, one voice for headings and callouts and another for body text, and hands each clip to Availabooks Author Tools to commit to the book's audio branch.",
   "icons": {
     "16": "icons/icon-16.png",
