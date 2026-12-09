@@ -24,12 +24,12 @@ and when running locally, it overwrites what ever is imported from the blog */
 --accent: var(--avb-ink);
 --accent-strong: var(--avb-navy-ground);
 --accent-soft: color-mix(in srgb, var(--avb-ink) 10%, #FFFFFF);
-/* Links: navy ink text (14:1 on white) marked by a copper underline, the brand's accent. Thin copper text was
-hard to read at body size. */
+/* Links: navy ink text (14:1 on white) on a light copper wash, the brand's accent. Thin copper text was
+hard to read at body size. --link-bg marks links in running text; --link-soft is the stronger hover wash. */
 --link: var(--avb-ink);
 --link-strong: var(--avb-navy-ground);
---link-underline: var(--avb-ai);
---link-soft: color-mix(in srgb, var(--avb-ai) 12%, #FFFFFF);
+--link-bg: color-mix(in srgb, var(--avb-ai) 12%, #FFFFFF);
+--link-soft: color-mix(in srgb, var(--avb-ai) 24%, #FFFFFF);
 --danger: #b91c1c;
 --warning: #fef3c7;
 --border: #DCE0E7;
@@ -578,15 +578,18 @@ a:link {color: var(--link); text-decoration:none}
 a:visited {color: var(--link);}
 a:hover {background-color: var(--link-soft); color: var(--link-strong); border-radius:.25rem;}
 a:active {color: var(--link-strong);}
-/* Links in running text: navy with a thick copper underline (so they aren't told apart by color alone, WCAG 1.4.1).
-The offset keeps the line clear of descenders. */
+/* Links in running text: navy on a light copper background (so they aren't told apart by text color alone,
+WCAG 1.4.1). box-decoration-break keeps the padding and rounding on each line when a link wraps. */
 .post-body :is(p, li, dd, td, blockquote, figcaption, .book-chapter) a:not([class]):link,
 .post-body :is(p, li, dd, td, blockquote, figcaption, .book-chapter) a:not([class]):visited {
-text-decoration: underline;
-text-decoration-color: var(--link-underline);
-text-decoration-thickness: 2px;
-text-underline-offset: 0.2em;
-text-decoration-skip-ink: auto;
+background-color: var(--link-bg);
+padding: 0 .15em;
+border-radius: .25rem;
+-webkit-box-decoration-break: clone;
+box-decoration-break: clone;
+}
+.post-body :is(p, li, dd, td, blockquote, figcaption, .book-chapter) a:not([class]):hover {
+background-color: var(--link-soft);
 }
 /* TOC page background image (config.json's heroImage — see toc.js). Fixed
 behind the whole page; the ::after veil is the page color at high opacity,
