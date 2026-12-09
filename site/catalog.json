@@ -1,6 +1,7 @@
 {
   "books": [
     { "slug": "interpretation", "repository": "availabooks/interpretation" },
-    { "slug": "fithian", "repository": "availabooks/fithian" }
+    { "slug": "fithian", "repository": "availabooks/fithian" },
+    { "slug": "sql", "repository": "availabooks/sql" }
   ]
 }
