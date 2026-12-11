@@ -17,6 +17,7 @@ import { fetchCatalog, fetchTemplate, loadAudio, pagesUrl, publishTarget, runBui
 import { buildInfo, mergeIntoManuscript, publishStaged, PublishError, stage, withNarrationOn } from "./publish.js";
 import { stepList } from "./steps.js";
 import { requestDeploy, watchLive } from "./live-watch.js";
+import { readDeepLink, withoutDeepLink } from "./deep-link.js";
 import {
   PAGES_WORKFLOW,
   installedVersion,
@@ -41,6 +42,10 @@ const REPO_NAME = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 const NOT_DRAFTS = new Set([SITE_BRANCH, PUBLISHED_BRANCH, AUDIO_BRANCH, "gh-pages"]);
 
 const $ = (id) => document.getElementById(id);
+
+// A link that names a book and branch (js/deep-link.js), used at the first sign-in and then dropped.
+let deepLink = readDeepLink(location.search);
+if (deepLink) history.replaceState(null, "", withoutDeepLink(location.href));
 
 const state = {
   gh: null,
@@ -222,10 +227,14 @@ async function signIn(token, { store }) {
   sections.enable(["choose"]);
   sections.close("connect");
   const last = localStorage.getItem(LAST_REPO_KEY);
-  if (!last) sections.open("choose");
+  const link = deepLink;
+  deepLink = null;
+  if (!last && !link) sections.open("choose");
   renderChooseSummary();
   const reposLoaded = loadRepos();
-  if (!state.repo && last) {
+  if (link) {
+    openLinked(link).catch(() => sections.open("choose"));
+  } else if (!state.repo && last) {
     openRepo(last).catch(() => sections.open("choose"));
   }
   await reposLoaded;
@@ -567,6 +576,18 @@ async function openRepo(repo, { tab, branch } = {}) {
   checkSetup().catch((err) => log(err.message, "err"));
   if (tab) sections.open(tab, { scroll: true });
   reloadSteps();
+}
+
+/** Opens the book and branch a link names (js/deep-link.js), and builds its preview if asked. */
+async function openLinked({ repo, branch, step, build }) {
+  log(`Opening ${repo}${branch ? ` on ${branch}` : ""} from a link.`);
+  await openRepo(repo, { branch, tab: step || (build ? "preview" : null) });
+  if (state.repo !== repo) return;
+  if (branch && state.branch !== branch) {
+    log(`${repo} has no branch ${branch}, so ${state.branch} is open instead.`, "err");
+    return;
+  }
+  if (build && !state.busy) $("preview-build").click();
 }
 
 function rememberedBranch(repo) {

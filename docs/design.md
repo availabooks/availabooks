@@ -73,7 +73,8 @@ keeps none of it.
 - **[Teather](https://github.com/availabooks/teather/blob/main/docs/design.md)** and
   **[useMyCloud](https://github.com/availabooks/useMyCloud/blob/main/docs/design.md)** are where readers keep their
   data (`runtime/system/reader-store.js`); the author app can keep an author's GitHub token, encrypted, in their
-  useMyCloud hub.
+  useMyCloud hub. Authors can also install the authoring package (`author-hub/`, from CODE) in their hub. It gives
+  their AI assistant tools for their books over MCP ([author.md](author.md)).
 - **[AvailaBooks and PrivaCourse](https://github.com/technology-learning-company/ed-tech-design/blob/master/availabooks-privacourse-integration.md)**
   covers licensing books to courseware providers, who run assessments on their own copies.
 - **availabooks/app** (accounts and courses) is being retired once the grading project has what it needs;
@@ -85,6 +86,7 @@ keeps none of it.
 | --- | --- |
 | 7 Dec 2026 | Repo created from availabooks/author-tools and availabooks/site (with history) and book-tools' runtime. author.availabooks.org and availabooks.org deploy from here. Book betas (a `beta` branch built by book-tools for GitHub Pages) dropped. Publishing split into Stage (the book's GitHub Pages, a shareable staged copy) and Publish (availabooks.org, from a `published` branch, deployed at once through publish.availabooks.org); this also covers the planned shareable drafts |
 | 8 Dec | Narration on the book: the Page Narration extension (`page-narration/`) marks which paragraphs of a staged book have audio and makes missing clips from the page. Books name their narration voices in `config.json` (`"narration"`), chosen and saved from that extension ([author.md](author.md)) |
+| 11 Dec | The authoring package (`author-hub/`): a useMyCloud app, published to CODE, that gives an author's AI assistant tools for their books; Author Tools deep links ([author.md](author.md)) |
 
 ## Open questions
 

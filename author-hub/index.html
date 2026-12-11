@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Availabooks author</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>Availabooks author</h1>
+    <p class="lead">Your AI assistant can work on your Availabooks books through your own cloud. It reads your
+      book repositories on GitHub, writes on its own branches, and gives you a link to preview its work in
+      <a href="https://author.availabooks.org">Author Tools</a>. Merging, staging and publishing stay with you.</p>
+
+    <section id="status" hidden>
+      <p id="token-missing" class="warn" hidden>No GitHub token yet. Add one in step 1 before your assistant can see your books.</p>
+    </section>
+
+    <h2>Set up</h2>
+    <ol class="setup">
+      <li>
+        <h3>Give the app a GitHub token</h3>
+        <p>Make a <a href="https://github.com/settings/personal-access-tokens/new">fine-grained token</a> on GitHub.
+          Under <em>Repository access</em>, choose your book repositories. Under <em>Permissions</em>, set
+          <em>Contents</em> to <em>Read and write</em>. Then paste it into this app's <strong>GITHUB_TOKEN</strong>
+          setting in your cloud's dashboard, under Apps. The token is sent only to GitHub.</p>
+      </li>
+      <li>
+        <h3>Connect your AI assistant to your cloud</h3>
+        <p>Add your cloud as a connector (an MCP server) in your assistant. Its address is your cloud's address
+          followed by <code>/mcp</code>, as your dashboard shows under AI assistants. This app's tools then
+          appear as <code>availabooks-author__list_books</code> and so on. If your assistant was already
+          connected, reconnect it so it sees the new tools.</p>
+      </li>
+      <li>
+        <h3>Optional: add the skill</h3>
+        <p>The skill tells your assistant how to use these tools well: work on its own branch, read the book's
+          writing guide first, and hand you a preview link. In Claude, add it under Settings, Capabilities, Skills.</p>
+        <p><a class="button" href="availabooks-author-skill.zip" download>Download the skill</a></p>
+      </li>
+    </ol>
+
+    <h2>Try it</h2>
+    <p>Ask your assistant: <q>List my Availabooks books.</q> Then: <q>Draft a new section for chapter 3 on a
+      branch and give me the preview link.</q></p>
+
+    <h2>What your assistant has done</h2>
+    <p id="activity-empty" class="quiet">Nothing yet.</p>
+    <table id="activity" hidden>
+      <thead><tr><th>When</th><th>What</th><th>Book</th><th>Branch</th><th>File</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

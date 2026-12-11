@@ -50,6 +50,7 @@ be published.
 | --- | --- |
 | `index.html`, `js/app.js`, `css/app.css` | The app: the eight steps above, and New book |
 | `js/steps-ui.js` | Opens, closes, disables and remembers the numbered steps |
+| `js/deep-link.js` | Links that open one book on one branch (`?repo=owner/book&branch=…&step=preview&build=1`), read once at sign-in. The authoring package's `preview` tool (`../author-hub/`) makes them |
 | `js/file-editor.js` | Edits one file on a branch and saves it as one commit, refusing if the file changed on GitHub meanwhile. Used for `config.json`, `AGENTS.md` and chapters |
 | `js/chapters.js` | The Chapters step: the branch's `chapters/*.md`, the editor, and New chapter |
 | `js/book-config.js` | What makes a repository a book (`availabooksVersion`), the checks on an edited `config.json` (including `narration`, from `build/narration-config.js`), and `withNarrationVoice`, which sets one narration voice in `config.json`'s text |

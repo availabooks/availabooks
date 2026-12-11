@@ -11,3 +11,6 @@ site/dist/
 site/.work/
 site/.cache/
 .wrangler/
+
+# The authoring package build (npm run build -w author-hub)
+author-hub/dist/
