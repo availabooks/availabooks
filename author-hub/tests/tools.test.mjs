@@ -134,7 +134,7 @@ test("list_books checks 100 repositories a request and lists only books", async 
   const { call } = setup({ fetch: github.fetch });
   const result = await call("list_books");
   assert.deepEqual(result.books.map((b) => b.repo), ["alice/book-a", "alice/book-b"]);
-  assert.equal(result.note, undefined);
+  assert.match(result.note, /can read.*GitHub refuses the write/);
   assert.equal(github.calls.length, 3, "250 repositories take three requests");
   assert.equal(github.calls[0].headers.Authorization, "Bearer t");
   assert.equal(github.calls[0].headers["User-Agent"], "availabooks-author-package");

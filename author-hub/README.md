@@ -16,7 +16,7 @@ The hub lists them as `availabooks-author__<tool>` (the prefix is the app's name
 
 | Tool | Does |
 | --- | --- |
-| `list_books` | Repositories the token can write to whose `config.json` has a numeric `availabooksVersion` (the rule in `author/js/book-config.js`). One GraphQL request reads 100 repositories with their `config.json`, so a call stays well under a Worker's 50 subrequests (up to 2,000 repositories) |
+| `list_books` | Repositories the token can read and the owner can push to, whose `config.json` has a numeric `availabooksVersion` (the rule in `author/js/book-config.js`). One GraphQL request reads 100 repositories with their `config.json`, so a call stays well under a Worker's 50 subrequests (up to 2,000 repositories). GitHub lets any token read public repositories and reports the owner's role, not the token's, so a fine-grained token may still be refused writes to some listed books; the result says so |
 | `list_branches`, `list_files`, `read_file` | Browse a branch; `read_file` returns the blob sha |
 | `writing_guide` | The book's `.claude/skills/availabooks/SKILL.md` (or one of its `references/`) and `AGENTS.md` |
 | `create_branch` | A working branch from `manuscript` or another branch |

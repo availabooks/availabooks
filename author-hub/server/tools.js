@@ -36,7 +36,11 @@ const BOOKS_QUERY = `query ($after: String) {
     }
   }
 }`;
+// viewerPermission is the owner's own role in a repository, not what the token may do there.
 const CAN_PUSH = new Set(["ADMIN", "MAINTAIN", "WRITE"]);
+// GitHub lets any token read public repositories and doesn't say which ones a fine-grained token may write to.
+const BOOKS_NOTE =
+  "These are the books the token can read. A fine-grained token may only be allowed to write to some of them: elsewhere GitHub refuses the write.";
 
 /** Whether config.json's text marks its repository as a book (the rule in author/js/book-config.js). */
 export function isBookConfig(text) {
@@ -140,10 +144,10 @@ export function makeTools({ createGitHub, fetch: fetchImpl }) {
         if (!repo || repo.isArchived || !CAN_PUSH.has(repo.viewerPermission) || !isBookConfig(repo.config?.text ?? "")) continue;
         books.push({ repo: repo.nameWithOwner, description: repo.description || "", private: repo.isPrivate, changed: repo.pushedAt });
       }
-      if (!repos.pageInfo?.hasNextPage) return { books };
+      if (!repos.pageInfo?.hasNextPage) return { books, note: BOOKS_NOTE };
       after = repos.pageInfo.endCursor;
     }
-    return { books, note: `Only the ${REPO_PAGES * 100} most recently changed repositories were checked.` };
+    return { books, note: `${BOOKS_NOTE} Only the ${REPO_PAGES * 100} most recently changed repositories were checked.` };
   }
 
   async function logActivity(env, entry) {
@@ -170,7 +174,7 @@ export function makeTools({ createGitHub, fetch: fetchImpl }) {
       name: "list_books",
       title: "List books",
       description:
-        "Lists the Availabooks books the GitHub token can write to (repositories whose config.json has availabooksVersion), most recently changed first.",
+        "Lists the Availabooks books the app's GitHub token can read (repositories whose config.json has availabooksVersion and where the owner can push), most recently changed first.",
       inputSchema: { type: "object", properties: {} },
       annotations: { readOnlyHint: true },
       async handler(_args, { env }) {

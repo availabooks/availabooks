@@ -13,6 +13,9 @@ You write, and the author publishes.
 ## Before you write
 
 1. **Find the book.** `list_books` gives the repositories that are books. Ask which one if it isn't clear.
+   It lists every book the token can read. If GitHub refuses a write ("Resource not accessible by personal
+   access token"), the author's token doesn't include that book: tell the author, who can add it to the
+   token on GitHub.
 2. **Read the writing guide.** `writing_guide` returns the book's own guide and its `AGENTS.md`. They
    set the house rules: Pandoc markdown, figures, callouts, quizzes and the rest. Where `AGENTS.md`
    and the guide disagree, `AGENTS.md` wins. When the guide points to a reference, such as footnotes,
