@@ -6,9 +6,10 @@ assistant tools for their books over MCP, plus a skill that says how to use them
 the author's hub gets the tools, including ones that can't run git, such as Claude in the browser or the
 desktop app.
 
-The assistant reads the author's book repositories and writes only to its own working branches. It hands
-the author a link that opens the branch in Author Tools (author.availabooks.org) and builds the preview.
-Merging, staging and publishing stay in Author Tools, with the author.
+The assistant reads the author's book repositories and writes only to its own working branches. To check
+its work, it asks the author's open Author Tools tab (author.availabooks.org) to build the branch and reads
+what the book check found; when no tab is open, it hands the author a link that opens the branch and builds
+the preview. Merging, staging and publishing stay in Author Tools, with the author.
 
 ## Tools
 
@@ -21,7 +22,8 @@ The hub lists them as `availabooks-author__<tool>` (the prefix is the app's name
 | `writing_guide` | The book's `.claude/skills/availabooks/SKILL.md` (or one of its `references/`) and `AGENTS.md` |
 | `create_branch` | A working branch from `manuscript` or another branch |
 | `write_file`, `delete_file` | One file, one commit, on a working branch. The sha the assistant read must still be current, so nobody's edit is lost |
-| `preview` | `https://author.availabooks.org/?repo=…&branch=…&step=preview&build=1` (see `author/js/deep-link.js`) |
+| `preview` | Builds the branch in an open Author Tools tab over a useMyCloud channel and returns the check's results (`built`, `build_failed`, `failed`, or `pending` with a `jobId`). With no tab listening, or a hub before 0.27.0, returns `link`: `https://author.availabooks.org/?repo=…&branch=…&step=preview&build=1` (see `author/js/deep-link.js`) |
+| `preview_result` | The result of a `pending` preview, by `jobId` (the hub keeps results for an hour) |
 
 **Never written:** `manuscript`, `site`, `published`, `audio`, `gh-pages`, `.github/` and
 `.claude/skills/availabooks/`. Writes are logged to the app's data (`activity`), and the app's page shows the log
@@ -31,7 +33,7 @@ to the owner.
 
 | Path | What it is |
 | --- | --- |
-| `code.json` | The package manifest: scopes `data`, network `api.github.com`, the MCP path, and the `GITHUB_TOKEN` setting |
+| `code.json` | The package manifest: scopes `data`, network `api.github.com`, the MCP path, the `GITHUB_TOKEN` setting, and Author Tools as a companion site (for the preview channel) |
 | `server/index.js` | `/mcp` through `env.CLOUD.mcp.serve`, and `/api/activity` for the page |
 | `server/tools.js` | The tools. They take `createGitHub` as an argument, so tests pass a stand-in |
 | `index.html`, `app.js`, `style.css` | The app's page: setup, the skill download, the activity log |
@@ -60,9 +62,16 @@ Until it's set, the GitHub tools answer that the token is missing. Older hubs (0
 3. The owner chooses **Publish** next to the app in the dashboard, with their Cloud Key, and optionally
    **List in CODE**.
 
-## Planned: live preview
+## Previews over a channel
 
-Today the assistant hands the author a link. Once useMyCloud has channels between an app and a site
-(proposed in "useMyCloud proposal: channels between apps and sites"), an open Author Tools tab will build the
-preview when the assistant asks, and send the check results back so the assistant can fix them. The
-`preview` tool will fall back to the link when no tab is open.
+`code.json` names `https://author.availabooks.org` in `usemycloud.companions`, so the app can reach an Author
+Tools tab connected to the same cloud with the `channel` scope (useMyCloud hub 0.27.0, SDK 0.7.0).
+
+1. `preview` checks `presence()`. With no tab listening it returns the link.
+2. Otherwise it posts `preview.request` `{ jobId, repo, branch }` and waits up to 25 seconds for a reply.
+3. Author Tools (`author/js/assistant-channel.js`) builds the branch one request at a time and replies with
+   `preview.result` (the check's counts and up to 100 problems, errors first) or `preview.error`, kept an hour.
+4. A build that takes longer returns `pending`; `preview_result` finds the reply by `jobId`.
+
+What the page sends is data from a web page: `readReply` keeps only the expected fields, capped, and the tools
+return it as data. A request can only build a preview, which changes nothing on GitHub.

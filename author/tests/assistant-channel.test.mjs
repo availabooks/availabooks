@@ -1,0 +1,171 @@
+// Tests js/assistant-channel.js against a stand-in channel.
+//   node --test tests/
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { answerPreviewRequests, readRequest, resultBody, ERROR, REQUEST, RESULT } from "../js/assistant-channel.js";
+
+function fakeChannel({ installed = true } = {}) {
+  const posts = [];
+  let handler = null;
+  let listenOptions = null;
+  let stopped = false;
+  return {
+    posts,
+    get options() {
+      return listenOptions;
+    },
+    get stopped() {
+      return stopped;
+    },
+    /** Delivers a message as the hub would, and waits for the answer. */
+    async deliver(msg) {
+      handler(msg);
+      for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+    },
+    installed: async () => installed,
+    post: async (type, body, options) => {
+      posts.push({ type, body, options });
+      return { id: 100 + posts.length };
+    },
+    listen: (fn, options) => {
+      handler = fn;
+      listenOptions = options;
+      return () => {
+        stopped = true;
+      };
+    },
+  };
+}
+
+const report = (problems) => ({
+  errors: problems.filter((p) => p.severity === "error").length,
+  warnings: problems.filter((p) => p.severity !== "error").length,
+  problems,
+});
+
+test("readRequest takes a job, book and branch", () => {
+  assert.deepEqual(readRequest({ jobId: "j-1", repo: "alice/book", branch: "draft/ch-3" }), {
+    jobId: "j-1",
+    repo: "alice/book",
+    branch: "draft/ch-3",
+  });
+});
+
+test("readRequest refuses anything else", () => {
+  for (const body of [
+    null,
+    "preview",
+    { repo: "alice/book", branch: "x" },
+    { jobId: "j", repo: "not a repo", branch: "x" },
+    { jobId: "j", repo: "alice/book", branch: "../main" },
+    { jobId: "j", repo: "alice/book", branch: "has space" },
+    { jobId: "<script>", repo: "alice/book", branch: "x" },
+  ]) {
+    assert.equal(readRequest(body), null, JSON.stringify(body));
+  }
+});
+
+test("resultBody lists errors first and caps the list", () => {
+  const problems = [
+    ...Array.from({ length: 150 }, (_, i) => ({ severity: "warning", file: "chapters/01.md", line: i + 1, message: "w" })),
+    { severity: "error", file: "chapters/02.md", line: 4, message: "x".repeat(1000) },
+  ];
+  const body = resultBody("j-1", { repo: "alice/book", branch: "b", commit: "abc", report: report(problems), chapterCount: 3, missingClips: 0 });
+  assert.equal(body.built, true);
+  assert.equal(body.errors, 1);
+  assert.equal(body.warnings, 150);
+  assert.equal(body.chapters, 3);
+  assert.equal(body.problems.length, 100);
+  assert.equal(body.problems[0].severity, "error");
+  assert.equal(body.problems[0].message.length, 400);
+  assert.equal(body.problemsTotal, 151);
+  assert.ok(JSON.stringify(body).length < 64 * 1024);
+});
+
+test("resultBody says when the book didn't build", () => {
+  const body = resultBody("j-1", { repo: "alice/book", branch: "b", commit: "abc", report: report([]), buildError: "pandoc failed" });
+  assert.equal(body.built, false);
+  assert.equal(body.buildError, "pandoc failed");
+});
+
+test("nothing listens when the package isn't installed", async () => {
+  const channel = fakeChannel({ installed: false });
+  assert.equal(await answerPreviewRequests({ channel, build: async () => assert.fail("no build") }), null);
+  assert.equal(channel.options, null);
+});
+
+test("a request builds the branch and posts the result as a reply", async () => {
+  const channel = fakeChannel();
+  const built = [];
+  const stop = await answerPreviewRequests({
+    channel,
+    build: async (repo, branch) => {
+      built.push([repo, branch]);
+      return { repo, branch, commit: "abc1234", report: report([{ severity: "error", file: "a.md", line: 2, message: "Unclosed div" }]), chapterCount: 2 };
+    },
+  });
+  assert.deepEqual(channel.options.types, [REQUEST]);
+  await channel.deliver({ id: 7, type: REQUEST, body: { jobId: "j-1", repo: "alice/book", branch: "draft" } });
+  assert.deepEqual(built, [["alice/book", "draft"]]);
+  assert.equal(channel.posts.length, 1);
+  const [post] = channel.posts;
+  assert.equal(post.type, RESULT);
+  assert.equal(post.options.replyTo, 7);
+  assert.equal(post.body.jobId, "j-1");
+  assert.equal(post.body.errors, 1);
+  assert.deepEqual(post.body.problems, [{ severity: "error", file: "a.md", line: 2, message: "Unclosed div" }]);
+  stop();
+  assert.equal(channel.stopped, true);
+});
+
+test("a failed build posts an error the assistant can pass on", async () => {
+  const channel = fakeChannel();
+  const logged = [];
+  await answerPreviewRequests({
+    channel,
+    build: async () => {
+      throw new Error("Author Tools is busy with another build or a publish. Ask again in a minute.");
+    },
+    log: (text, kind) => logged.push(kind),
+  });
+  await channel.deliver({ id: 8, type: REQUEST, body: { jobId: "j-2", repo: "alice/book", branch: "draft" } });
+  const [post] = channel.posts;
+  assert.equal(post.type, ERROR);
+  assert.equal(post.options.replyTo, 8);
+  assert.equal(post.body.jobId, "j-2");
+  assert.match(post.body.error, /busy/);
+  assert.ok(logged.includes("err"));
+});
+
+test("a request that names no book is answered without building", async () => {
+  const channel = fakeChannel();
+  await answerPreviewRequests({ channel, build: async () => assert.fail("no build") });
+  await channel.deliver({ id: 9, type: REQUEST, body: { jobId: "j-3", repo: "../../etc", branch: "x" } });
+  assert.equal(channel.posts[0].type, ERROR);
+  assert.equal(channel.posts[0].body.jobId, "j-3");
+});
+
+test("requests build one at a time, in order", async () => {
+  const channel = fakeChannel();
+  const events = [];
+  let release;
+  const first = new Promise((resolve) => (release = resolve));
+  await answerPreviewRequests({
+    channel,
+    build: async (repo, branch) => {
+      events.push(`start ${branch}`);
+      if (branch === "one") await first;
+      events.push(`end ${branch}`);
+      return { repo, branch, commit: "c", report: report([]) };
+    },
+  });
+  const a = channel.deliver({ id: 1, type: REQUEST, body: { jobId: "a", repo: "alice/book", branch: "one" } });
+  const b = channel.deliver({ id: 2, type: REQUEST, body: { jobId: "b", repo: "alice/book", branch: "two" } });
+  await Promise.all([a, b]);
+  assert.deepEqual(events, ["start one"]);
+  release();
+  for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(events, ["start one", "end one", "start two", "end two"]);
+  assert.deepEqual(channel.posts.map((p) => p.body.jobId), ["a", "b"]);
+});

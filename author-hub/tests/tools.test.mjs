@@ -3,9 +3,10 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { githubFetch, isBookConfig, makeTools, previewLink } from "../server/tools.js";
+import { githubFetch, isBookConfig, makeTools, previewLink, readReply } from "../server/tools.js";
 import { isBookConfig as authorIsBookConfig } from "../../author/js/book-config.js";
 import { readDeepLink } from "../../author/js/deep-link.js";
+import { answerPreviewRequests, PACKAGE_ID } from "../../author/js/assistant-channel.js";
 import { zip } from "../server/zip.js";
 
 /** One repository, "alice/book", with branches of files: branch -> path -> { sha, text }. */
@@ -223,7 +224,8 @@ test("writing_guide returns the guide and AGENTS.md, or says how to install it",
 
 test("the preview link opens the branch in Author Tools and builds it", async () => {
   const { call } = setup();
-  const { link } = await call("preview", { repo: "alice/book", branch: "draft/x" });
+  const { status, link } = await call("preview", { repo: "alice/book", branch: "draft/x" });
+  assert.equal(status, "link");
   assert.equal(link, previewLink("alice/book", "draft/x"));
   const url = new URL(link);
   assert.equal(url.origin, "https://author.availabooks.org");
@@ -252,4 +254,165 @@ test("GitHub calls from a Worker carry a User-Agent and no cache option", async 
   assert.equal(seen.cache, undefined);
   assert.equal(seen.headers["User-Agent"], "availabooks-author-package");
   assert.equal(seen.headers.Authorization, "Bearer t");
+});
+
+/**
+ * A stand-in for the hub's channel between this app and Author Tools: env.CLOUD.channels for the app,
+ * and the SDK's cloud.channel(PACKAGE_ID) for the page. wait() gives up after a few ticks instead of 25 seconds.
+ */
+function fakeChannelHub({ companions = ["https://author.availabooks.org"] } = {}) {
+  const messages = [];
+  let listener = null;
+  const ticks = async (n = 20) => {
+    for (let i = 0; i < n; i++) await new Promise((resolve) => setImmediate(resolve));
+  };
+  const post = (from) => async (type, body, options = {}) => {
+    const msg = { id: messages.length + 1, from, type, body: structuredClone(body), replyTo: options.replyTo ?? null };
+    messages.push(msg);
+    if (from === "app" && listener && (!listener.types || listener.types.includes(type))) listener.handler(structuredClone(msg));
+    return { id: msg.id };
+  };
+  const find = (from, after, types) => messages.filter((m) => m.from === from && m.id > after && (!types || types.includes(m.type)));
+  return {
+    messages,
+    ticks,
+    channels: {
+      get(origin) {
+        if (!companions.includes(origin)) throw Object.assign(new Error("not a companion"), { code: "not_companion" });
+        return {
+          presence: async () => ({ listening: Boolean(listener) }),
+          post: post("app"),
+          async list({ after = 0, types, limit = 50 } = {}) {
+            const found = find("site", after, types).slice(0, limit);
+            return { messages: found, next: found.length === limit ? found.at(-1).id : null };
+          },
+          async wait({ after = 0, types } = {}) {
+            await ticks();
+            return find("site", after, types)[0] || null;
+          },
+        };
+      },
+    },
+    /** What Author Tools sees as cloud.channel(PACKAGE_ID). */
+    page: {
+      installed: async () => true,
+      post: post("site"),
+      listen(handler, { types } = {}) {
+        listener = { handler, types };
+        return () => (listener = null);
+      },
+    },
+  };
+}
+
+function setupWithAuthorTools(build, options) {
+  const hub = fakeChannelHub(options);
+  const { env, call } = setup();
+  env.CLOUD.channels = hub.channels;
+  return { hub, env, call, open: () => answerPreviewRequests({ channel: hub.page, build }) };
+}
+
+const builtReport = (repo, branch) => ({
+  repo,
+  branch,
+  commit: "abc1234",
+  chapterCount: 4,
+  missingClips: 0,
+  report: { errors: 1, warnings: 0, problems: [{ severity: "error", file: "chapters/01.md", line: 12, message: "Figure images/a.png doesn't exist." }] },
+});
+
+test("Author Tools' package id is this package's id", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const code = JSON.parse(await readFile(new URL("../code.json", import.meta.url), "utf8"));
+  assert.equal(PACKAGE_ID, code.id);
+  assert.deepEqual(code.usemycloud.companions.map((c) => c.origin), ["https://author.availabooks.org"]);
+});
+
+test("preview builds in an open Author Tools tab and returns what the check found", async () => {
+  const asked = [];
+  const { call, open, hub } = setupWithAuthorTools(async (repo, branch) => {
+    asked.push([repo, branch]);
+    return builtReport(repo, branch);
+  });
+  await open();
+  const result = await call("preview", { repo: "alice/book", branch: "draft/x" });
+  assert.deepEqual(asked, [["alice/book", "draft/x"]]);
+  assert.equal(result.status, "built");
+  assert.equal(result.errors, 1);
+  assert.equal(result.chapters, 4);
+  assert.deepEqual(result.problems, [{ severity: "error", file: "chapters/01.md", line: 12, message: "Figure images/a.png doesn't exist." }]);
+  assert.equal(result.link, previewLink("alice/book", "draft/x"));
+  assert.equal(hub.messages[0].type, "preview.request");
+  assert.equal(hub.messages[1].replyTo, hub.messages[0].id);
+});
+
+test("preview falls back to the link when no tab is open, or the hub has no channels", async () => {
+  const { call } = setupWithAuthorTools(async () => assert.fail("no tab"));
+  const closed = await call("preview", { repo: "alice/book", branch: "draft/x" });
+  assert.equal(closed.status, "link");
+  assert.equal(closed.link, previewLink("alice/book", "draft/x"));
+
+  const { call: callOld } = setup(); // env.CLOUD has no channels (hub before 0.27.0)
+  assert.equal((await callOld("preview", { repo: "alice/book", branch: "draft/x" })).status, "link");
+
+  const { call: callNoCompanion, open } = setupWithAuthorTools(async () => assert.fail("not named"), { companions: [] });
+  await open();
+  assert.equal((await callNoCompanion("preview", { repo: "alice/book", branch: "draft/x" })).status, "link");
+});
+
+test("a slow build returns pending, and preview_result collects it", async () => {
+  let finish;
+  const done = new Promise((resolve) => (finish = resolve));
+  const { call, open, hub } = setupWithAuthorTools(async (repo, branch) => {
+    await done;
+    return builtReport(repo, branch);
+  });
+  await open();
+  const pending = await call("preview", { repo: "alice/book", branch: "draft/x" });
+  assert.equal(pending.status, "pending");
+  assert.match(pending.jobId, /^[0-9a-f-]{36}$/);
+  assert.equal((await call("preview_result", { jobId: pending.jobId })).status, "pending");
+  finish();
+  await hub.ticks();
+  const result = await call("preview_result", { jobId: pending.jobId });
+  assert.equal(result.status, "built");
+  assert.equal(result.errors, 1);
+});
+
+test("a build Author Tools couldn't run comes back as failed", async () => {
+  const { call, open } = setupWithAuthorTools(async () => {
+    throw new Error("Author Tools is busy with another build or a publish. Ask again in a minute.");
+  });
+  await open();
+  const result = await call("preview", { repo: "alice/book", branch: "draft/x" });
+  assert.equal(result.status, "failed");
+  assert.match(result.error, /busy/);
+});
+
+test("readReply keeps only the fields Author Tools sends, and caps them", () => {
+  const reply = readReply({
+    type: "preview.result",
+    body: {
+      built: true,
+      commit: "abc",
+      errors: 1,
+      warnings: "lots",
+      extra: "ignored",
+      problems: [{ severity: "error", file: "a.md", line: 3, message: "m".repeat(5000), note: "x" }, "junk"],
+    },
+  });
+  assert.equal(reply.status, "built");
+  assert.equal(reply.warnings, 0);
+  assert.equal(reply.extra, undefined);
+  assert.equal(reply.problems.length, 1);
+  assert.equal(reply.problems[0].message.length, 400);
+  assert.equal(reply.problems[0].note, undefined);
+  assert.equal(readReply({ type: "preview.result", body: { built: false, buildError: "pandoc failed" } }).status, "build_failed");
+});
+
+test("preview_result needs the jobId preview gave", async () => {
+  const { call, env } = setupWithAuthorTools(async () => {});
+  await assert.rejects(call("preview_result", { jobId: "../x" }), /jobId/);
+  delete env.CLOUD.channels;
+  await assert.rejects(call("preview_result", { jobId: "abc" }), /0\.27\.0/);
 });
