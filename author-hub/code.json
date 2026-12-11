@@ -1,0 +1,27 @@
+{
+  "id": "thegove/availabooks-author",
+  "name": "Availabooks author",
+  "version": "0.1.0",
+  "description": "Lets your AI assistant read and write your Availabooks books on GitHub, on its own branches, and hands you a link to preview its work in Author Tools.",
+  "platform": "usemycloud",
+  "permissions": { "network": ["https://api.github.com"] },
+  "funding": [],
+  "usemycloud": {
+    "scopes": ["data"],
+    "access": "private",
+    "schedules": [],
+    "mcp": {
+      "path": "/mcp",
+      "instructions": "Tools for reading and writing the owner's Availabooks books on GitHub: list books, branches and files, read files and the book's writing guide, write on working branches, and get a preview link for Author Tools."
+    },
+    "settings": [
+      {
+        "key": "GITHUB_TOKEN",
+        "label": "GitHub token",
+        "help": "A fine-grained token with Contents: Read and write on your book repositories (github.com/settings/personal-access-tokens). It is sent only to api.github.com.",
+        "secret": true,
+        "optional": false
+      }
+    ]
+  }
+}
