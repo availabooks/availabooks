@@ -511,11 +511,12 @@
             <ul id="setup-notes" class="setup-notes card" hidden></ul>
 
             <section id="about-card" class="card settings-card" aria-labelledby="about-title" aria-busy="true">
-              <div class="card-title-row">
-                <h3 id="about-title">About the book</h3>
-                <a id="about-edit" data-tab="details">All book details: cover, chapters, reader features</a>
-              </div>
+              <h3 id="about-title">About the book</h3>
               <dl id="about-list" class="about-list"></dl>
+              <div class="card-actions">
+                <a id="about-edit" class="button outline" data-tab="details">Edit book details</a>
+                <span class="hint">Title, authors, cover, chapter order and what readers can do</span>
+              </div>
             </section>
 
             <section id="ai-settings" class="card settings-card" aria-labelledby="ai-settings-title" aria-busy="true">
@@ -637,10 +638,10 @@
                         <span id="bd-cover-name" class="small"></span>
                         <label class="small">Choose from the book's pictures
                           <select id="bd-cover-pick"></select></label>
-                        <span class="small">
-                          <label class="link-btn" for="bd-cover-file">Upload a new one</label>
+                        <span class="cover-buttons">
                           <input id="bd-cover-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif" class="sr-only" />
-                          · <button id="bd-cover-remove" type="button" class="link-btn">Remove</button>
+                          <label class="button outline small-button" for="bd-cover-file">Upload a new one</label>
+                          <button id="bd-cover-remove" type="button" class="small-button">Remove</button>
                         </span>
                         <span id="bd-cover-status" class="hint" role="status"></span>
                       </div>
