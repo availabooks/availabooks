@@ -49,8 +49,10 @@ jobs:
         run: npm test -w author
         working-directory: .
 
+      # npx runs from the npm package folder (author/): name this folder's config by its full path, or
+      # wrangler uses Author Tools' (author/wrangler.jsonc).
       - name: Deploy
-        run: npx wrangler deploy --domain preview.availabooks.org
+        run: npx wrangler deploy --config "$PWD/wrangler.jsonc" --domain preview.availabooks.org
 
       - name: Check it answers
         run: |
