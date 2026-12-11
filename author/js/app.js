@@ -11,6 +11,7 @@ import { createVault, vaultMessage } from "./vault.js";
 import { createAudioPanel } from "./audio/panel.js";
 import { createSteps } from "./steps-ui.js";
 import { createViews } from "./views.js";
+import { ghost, ghostBookCard } from "./skeleton.js";
 import { NOT_DRAFTS, bookTitle, coverColor, draftBranches, editedAgo, shelfStatus, whereLine } from "./book-status.js";
 import { createFileEditor } from "./file-editor.js";
 import { createChaptersPanel } from "./chapters.js";
@@ -52,6 +53,7 @@ const state = {
   tokenSource: null, // "local" | "session" | "cloud"
   repos: [],
   books: readBookCache(),
+  loadingRepos: false, // the list of repositories is on its way from GitHub
   checkingBooks: 0, // repositories still being checked for a config.json
   shelf: new Map(), // repo -> { pushedAt, status, where } | "loading", for the shelf's cards
   access: new Map(), // repo -> true | error message
@@ -448,12 +450,17 @@ vault.onChange(() => {
 // ---------------------------------------------------------------------------
 
 async function loadRepos() {
-  $("repo-status").textContent = "Loading your repositories…";
+  state.loadingRepos = true;
+  renderRepos();
   try {
     state.repos = await state.gh.pushableRepos();
   } catch (err) {
+    state.loadingRepos = false;
+    renderRepos();
     $("repo-status").textContent = err.message;
     return;
+  } finally {
+    state.loadingRepos = false;
   }
   renderRepos();
   await checkWhichAreBooks();
@@ -502,10 +509,20 @@ function renderRepos() {
   const list = $("repo-list");
   list.innerHTML = "";
   for (const repo of shown) list.appendChild(bookCard(repo));
-  if (state.gh) list.appendChild(newBookCard());
+  // While the list or the book check is on its way, placeholder cards hold the shelf's shape.
+  const waiting = state.loadingRepos || state.checkingBooks > 0;
+  if (waiting && !filter) {
+    const expected = Object.values(state.books).filter((book) => book.isBook).length;
+    const ghosts = shown.length ? 1 : Math.min(Math.max(expected, 3), 8);
+    for (let i = 0; i < ghosts; i++) list.appendChild(ghostBookCard());
+  }
+  if (state.gh && !state.loadingRepos) list.appendChild(newBookCard());
+  list.setAttribute("aria-busy", String(waiting));
   $("repo-status").textContent = !state.gh
     ? ""
-    : state.checkingBooks
+    : state.loadingRepos
+      ? "Loading your books…"
+      : state.checkingBooks
       ? `Looking for your books (${state.checkingBooks} repositories left to check)…`
       : !shown.length && books.length
         ? "No book matches that."
@@ -538,12 +555,12 @@ function bookCard(repo) {
     chip.className = `chip chip-${known.status.kind}`;
     chip.textContent = known.status.label;
     where.textContent = `${known.where} · ${editedAgo(repo.pushedAt)}`;
+    body.append(chip, where);
   } else {
-    chip.className = "chip chip-loading";
-    chip.textContent = "Checking…";
-    where.textContent = editedAgo(repo.pushedAt);
+    // The status is still being worked out: placeholders where it will go.
+    body.append(ghost("ghost-chip"), ghost("ghost-line", { width: "85%" }));
+    link.setAttribute("aria-busy", "true");
   }
-  body.append(chip, where);
   if (repo.private) {
     const tag = document.createElement("span");
     tag.className = "muted small";

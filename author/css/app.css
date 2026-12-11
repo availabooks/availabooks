@@ -1177,3 +1177,63 @@ summary:focus-visible {
 [data-view="books"] > details.minor {
   margin-bottom: 2rem;
 }
+
+/* ----- Loading placeholders (js/skeleton.js) -----
+   Faint shapes where content will go, glowing gently until it arrives. Used on every screen that waits for data. */
+
+.ghost {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #e9ecf1 0%, #f4f6f9 40%, #e9ecf1 80%);
+  background-size: 300% 100%;
+  animation: ghost-glow 1.6s ease-in-out infinite;
+}
+
+@keyframes ghost-glow {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+.ghost-line {
+  height: 0.8rem;
+  width: 100%;
+}
+
+.ghost-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  width: 100%;
+}
+
+.ghost-chip {
+  height: 1.55rem;
+  width: 9rem;
+  border-radius: 999px;
+}
+
+.ghost-cover {
+  height: 9.5rem;
+  border-radius: 0;
+}
+
+.ghost-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  min-height: 15.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ghost {
+    animation: none;
+    background: #eceff3;
+  }
+}
