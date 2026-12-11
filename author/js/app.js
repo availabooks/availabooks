@@ -53,6 +53,7 @@ const state = {
   tokenSource: null, // "local" | "session" | "cloud"
   repos: [],
   books: readBookCache(),
+  signingIn: false, // signing in with a saved token, showing the screen it leads to meanwhile
   loadingRepos: false, // the list of repositories is on its way from GitHub
   checkingBooks: 0, // repositories still being checked for a config.json
   shelf: new Map(), // repo -> { pushedAt, status, where } | "loading", for the shelf's cards
@@ -98,14 +99,16 @@ let wanted = null;
 let opening = null;
 
 const views = createViews({
+  // Signed out, every screen but sign-in waits until signing in; the screen asked for opens after.
+  redirect(route) {
+    if (state.gh || state.signingIn || route.view === "sign-in") return null;
+    wanted = route;
+    return { view: "sign-in" };
+  },
   onChange(route) {
-    if (!state.gh && route.view !== "sign-in") {
-      if (route.view) wanted = route;
-      views.go({ view: "sign-in" }, { replace: true });
-      return;
-    }
     if (route.view === "books") renderRepos();
-    if (route.view === "book" && route.repo && route.repo !== state.repo && route.repo !== opening) {
+    // While signing in, the book opens once signed in (signIn), not now.
+    if (route.view === "book" && state.gh && route.repo && route.repo !== state.repo && route.repo !== opening) {
       showBook(route.repo);
     }
   },
@@ -120,9 +123,9 @@ function showBook(repo) {
 if (views.requested().view && views.requested().view !== "sign-in") wanted = views.requested();
 
 /** The screen to show once signed in: the one asked for, else the last book, else the shelf. */
-function firstScreen() {
+function firstScreen({ keep = false } = {}) {
   const asked = wanted ?? views.requested();
-  wanted = null;
+  if (!keep) wanted = null;
   if (asked.view === "book" || asked.view === "books") return asked;
   const last = localStorage.getItem(LAST_REPO_KEY);
   return last ? { view: "book", repo: last } : { view: "books" };
@@ -232,14 +235,23 @@ function withTimeout(promise, ms, message) {
 
 const STARTUP_WAIT_MS = 20000;
 
-/** What signing in is waiting for, while it waits; empty hides it. */
+/**
+ * Signing in with a saved token or the author's cloud: the screen it leads to
+ * shows straight away, with placeholders, so a reload doesn't flash the sign-in
+ * screen. text says what it's waiting for, to screen readers; empty ends the wait.
+ */
 function connectStatus(text) {
   $("connect-status").textContent = text;
-  $("connect-status").hidden = !text;
-  if (text) {
-    $("sign-in").hidden = true;
-    views.go({ view: "sign-in" }, { replace: true });
+  state.signingIn = Boolean(text);
+  if (!text) return;
+  const next = firstScreen({ keep: true });
+  if (next.view === "book") {
+    $("repo-title").replaceChildren(ghost("ghost-title"));
+  } else {
+    state.loadingRepos = true;
+    renderRepos();
   }
+  views.go(next, { replace: true });
 }
 
 async function signIn(token, { store }) {
@@ -288,6 +300,7 @@ function renderTokenSource() {
 
 function showSignIn() {
   connectStatus("");
+  state.loadingRepos = false;
   $("cloud-hub").value = vault.lastHub;
   $("user-box").hidden = true;
   $("user-box").open = false;

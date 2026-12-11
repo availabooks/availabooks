@@ -32,10 +32,11 @@
 
     <main>
       <!-- Each screen is a <section class="view">; js/views.js shows one at a time. -->
+      <!-- What signing in is waiting for, for screen readers; the screen it leads to shows placeholders meanwhile. -->
+      <p id="connect-status" class="sr-only" role="status"></p>
 
       <!-- Sign in -->
       <section class="view" data-view="sign-in" hidden>
-        <p id="connect-status" class="hint" role="status" hidden></p>
         <div id="sign-in" class="sign-in" hidden>
           <div class="sign-in-main">
             <h1 class="display">Write your book with your own AI. We'll put it online.</h1>

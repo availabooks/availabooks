@@ -2,7 +2,9 @@
 // shown at a time, chosen by the address's hash so Back and reload work:
 //   #/sign-in, #/books, #/book/<owner>/<repo>
 //
-// onChange({ view, repo }) runs whenever the shown screen changes.
+// redirect(route) may name another screen to show instead (such as sign-in
+// when signed out), before anything is shown. onChange({ view, repo }) runs
+// whenever the shown screen changes.
 
 /** Reads a hash such as "#/book/availabooks/sql" into { view, repo }. */
 export function parseRoute(hash) {
@@ -20,13 +22,19 @@ export function routeHash({ view, repo = null }) {
 }
 
 /**
- * @param {{ onChange: (route: { view: string, repo: string | null }) => void }} options
+ * @param {{
+ *   onChange: (route: { view: string, repo: string | null }) => void,
+ *   redirect?: (route: { view: string, repo: string | null }) => ({ view: string, repo?: string | null } | null),
+ * }} options
  */
-export function createViews({ onChange }) {
+export function createViews({ onChange, redirect = () => null }) {
   const views = new Map([...document.querySelectorAll("section.view")].map((el) => [el.dataset.view, el]));
   let current = { view: null, repo: null };
 
-  function show(route) {
+  function show(asked) {
+    const instead = redirect(asked);
+    const route = instead ? { view: instead.view, repo: instead.repo ?? null } : asked;
+    if (instead && location.hash !== routeHash(route)) history.replaceState(null, "", routeHash(route));
     for (const [name, el] of views) el.hidden = name !== route.view;
     const changed = route.view !== current.view || route.repo !== current.repo;
     current = route;

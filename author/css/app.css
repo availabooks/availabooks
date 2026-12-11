@@ -1237,3 +1237,10 @@ summary:focus-visible {
     background: #eceff3;
   }
 }
+
+.ghost-title {
+  display: inline-block;
+  height: 1.5rem;
+  width: 12rem;
+  vertical-align: middle;
+}
