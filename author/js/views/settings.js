@@ -210,9 +210,10 @@ export function createSettings(app) {
     button.disabled = app.isBusy();
   }
 
+  /** Adds or updates the house style on manuscript: one commit, only when the author clicks. */
   async function updateHouseStyle() {
-    if (app.isBusy()) return;
-    const repo = s.repo;
+    if (app.isBusy()) throw new Error("Something else is running for this book. Try again when it's done.");
+    const repo = s.repo || app.repo();
     app.busy(true);
     $("house-result").textContent = "Updating…";
     try {
@@ -224,10 +225,11 @@ export function createSettings(app) {
         : "It was already up to date.";
       app.log(`Updated the AI instructions in ${repo}${result ? ` (${result.commitSha.slice(0, 7)})` : ""}.`, "ok");
       app.onInstructions();
-      await loadAi(repo, s.loads);
+      if (s.repo === repo) await loadAi(repo, s.loads);
     } catch (err) {
       $("house-result").textContent = `Couldn't update it: ${err.message}`;
       app.log(`Couldn't update the AI instructions in ${repo}: ${err.message}`, "err");
+      throw err;
     } finally {
       app.busy(false);
     }
@@ -313,7 +315,7 @@ export function createSettings(app) {
 
   // ----- Events ----------------------------------------------------------------
 
-  $("house-update").addEventListener("click", updateHouseStyle);
+  $("house-update").addEventListener("click", () => updateHouseStyle().catch(() => {}));
   $("remember").addEventListener("input", () => saveRememberSoon(TYPING_PAUSE));
   $("remember").addEventListener("blur", () => saveRemember());
   $("instr-files-toggle").addEventListener("click", () => {
@@ -354,6 +356,7 @@ export function createSettings(app) {
     busy(on) {
       $("house-update").disabled = on;
     },
+    updateHouseStyle,
     isDirty: () => Boolean(s.remember.timer || s.remember.saving) || rememberDirty(),
   };
 }

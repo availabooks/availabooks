@@ -1060,8 +1060,10 @@ async function checkSetup() {
   } else {
     const readText = (path) => state.gh.blobText(repo, manuscript.files[path].sha);
     const version = await installedVersion(manuscript.files, readText);
-    if (!version) notes.push({ text: "This book doesn't carry the house style AI assistants follow yet.", to: "house-update", action: "Add it" });
-    else if (version !== bundle.version) notes.push({ text: "A newer house style is ready for your book's AI.", to: "house-update", action: "Update it" });
+    // The same one click as Your AI's button, below.
+    const fix = () => settingsView.updateHouseStyle();
+    if (!version) notes.push({ text: "This book doesn't carry the house style AI assistants follow yet.", fix, action: "Add it", doing: "Adding…" });
+    else if (version !== bundle.version) notes.push({ text: "A newer house style is ready for your book's AI.", fix, action: "Update it", doing: "Updating…" });
   }
   if (state.target) {
     if (pages === null) notes.push({ text: "GitHub Pages is off for this repository. Staging turns it on." });
@@ -1097,12 +1099,14 @@ function renderSetupNotes(notes) {
           return;
         }
         button.disabled = true;
+        if (note.doing) button.textContent = note.doing;
         try {
           await note.fix();
           await checkSetup();
         } catch (err) {
           log(err.message, "err");
           button.disabled = false;
+          button.textContent = note.action;
         }
       });
       li.appendChild(button);
