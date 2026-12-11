@@ -3,7 +3,11 @@
 	// preview.availabooks.org: where Author Tools shows book previews, on an origin of their own so a
 	// previewed book's scripts can't reach Author Tools or the author's GitHub token (public/origins.js).
 	// Static files only, like availabooks.org: with no script, requests never invoke a Worker, so they're
-	// free. Deployed by .github/workflows/deploy-preview-host.yml.
+	// free. .github/workflows/deploy-preview-host.yml deploys it with --domain preview.availabooks.org.
+	// No routes here, like Author Tools' own Worker (../wrangler.jsonc): Author Tools' PR previews
+	// (.github/workflows/preview-author.yml) make pr-<number>-availabooks-preview.<subdomain>.workers.dev
+	// with `wrangler preview`, paired with the PR's Author Tools, and that needs workers.dev addresses on.
+	// The plain workers.dev address shows only the "what is this" page: no Author Tools pairs with it.
 	"name": "availabooks-preview",
 	// availabooks@gmail.com's account, like availabooks.org and publish.availabooks.org.
 	"account_id": "56ae4ee353abdf6d3abb11acc10c1041",
@@ -13,12 +17,5 @@
 		"html_handling": "auto-trailing-slash",
 		"not_found_handling": "none"
 	},
-	"routes": [
-		{ "pattern": "preview.availabooks.org", "custom_domain": true }
-	],
-	"workers_dev": false,
-	// Author Tools' PR previews (.github/workflows/preview-author.yml) make one of these too:
-	// pr-<number>-availabooks-preview.<subdomain>.workers.dev, paired with the PR's Author Tools.
-	"preview_urls": true,
 	"previews": {}
 }

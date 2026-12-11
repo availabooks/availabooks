@@ -50,7 +50,7 @@ jobs:
         working-directory: .
 
       - name: Deploy
-        run: npx wrangler deploy
+        run: npx wrangler deploy --domain preview.availabooks.org
 
       - name: Check it answers
         run: |

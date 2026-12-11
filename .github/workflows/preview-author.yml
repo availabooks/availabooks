@@ -126,11 +126,13 @@ jobs:
         if: steps.deploy.outputs.url
         working-directory: author/preview-host
         run: |
-          if ! npx wrangler preview --name "pr-$PR" --message "${HEAD::7}" > "$RUNNER_TEMP/host.log" 2>&1; then
+          if ! npx wrangler preview --name "pr-$PR" --message "${HEAD::7}" --json > "$RUNNER_TEMP/host.json" 2> "$RUNNER_TEMP/host.log"; then
             tail -20 "$RUNNER_TEMP/host.log"
             echo "- The preview site for book previews couldn't be made (see the run log), so Preview won't show books." >> "$RUNNER_TEMP/problems.md"
             exit 1
           fi
+          sed -i -n '/^{/,$p' "$RUNNER_TEMP/host.json"
+          echo "Preview site: $(jq -r '.preview.urls[0] // "no address in the output"' "$RUNNER_TEMP/host.json" 2>/dev/null)"
 
       - name: Check the preview works
         if: steps.deploy.outputs.url
