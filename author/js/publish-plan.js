@@ -23,7 +23,7 @@ import { MANUSCRIPT_BRANCH } from "./github.js";
  * @param {{ sha: string, commit: string | null, builtAt?: string | null } | null} facts.staged - The site branch's build info.
  * @param {{ sha: string } | null} facts.published - The published branch's build info (listed books).
  * @param {boolean} facts.listed - availabooks.org lists the book.
- * @param {{ status: string, conclusion: string | null, url?: string } | null} [facts.pagesRun] - The latest GitHub Pages run.
+ * @param {{ status: string, conclusion: string | null, url?: string, createdAt?: string } | null} [facts.pagesRun] - The latest GitHub Pages run.
  * @returns {{ title: string, steps: { id: string, title: string, state: StepState, text: string }[], next: string | null, finished: boolean }}
  */
 export function publishTimeline({ branch, aheadBy, files = [], manuscript, staged, published, listed, pagesRun = null }) {
@@ -42,8 +42,10 @@ export function publishTimeline({ branch, aheadBy, files = [], manuscript, stage
 
   // The copy on the site branch is of the book as it is now.
   const fresh = !mergeNeeded && Boolean(staged) && staged.commit === manuscript;
-  const running = pagesRun && pagesRun.status !== "completed";
-  const failed = pagesRun?.status === "completed" && pagesRun.conclusion && pagesRun.conclusion !== "success";
+  // GitHub Pages hasn't put this copy up when no run started after it was saved (say, its workflow couldn't start).
+  const ranAfter = Boolean(pagesRun) && !(staged?.builtAt && pagesRun.createdAt && Date.parse(pagesRun.createdAt) < Date.parse(staged.builtAt) - 60_000);
+  const running = ranAfter && pagesRun.status !== "completed";
+  const failed = ranAfter && pagesRun.status === "completed" && pagesRun.conclusion && pagesRun.conclusion !== "success";
   const stage = { id: "stage", title: listed ? "Make a review copy" : "Put it on its web address" };
   if (fresh && running) {
     Object.assign(stage, { state: "waiting", text: `GitHub is putting ${listed ? "the review copy" : "it"} up. Usually a minute or two.` });
@@ -53,6 +55,13 @@ export function publishTimeline({ branch, aheadBy, files = [], manuscript, stage
       listed
         ? { state: "warn", text: "The review copy was made, but GitHub Pages couldn't put it up. You can still publish it, or make it again." }
         : { state: "current", text: "GitHub Pages couldn't put it up last time. Often trying again is enough." },
+    );
+  } else if (fresh && !ranAfter) {
+    Object.assign(
+      stage,
+      listed
+        ? { state: "warn", text: "The review copy is saved, but GitHub Pages hasn't put it up. You can still publish it, or make it again." }
+        : { state: "current", text: "Your book is built and saved, but GitHub Pages hasn't put it up yet. Try again to finish." },
     );
   } else if (fresh) {
     Object.assign(stage, { state: "done", text: listed ? "Ready to read, or to send to an editor." : "Your book is up at its web address." });
