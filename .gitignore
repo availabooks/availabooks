@@ -11,3 +11,7 @@ site/dist/
 site/.work/
 site/.cache/
 .wrangler/
+
+# Author Tools laid out for a PR preview (author/scripts/layout.mjs) and for GitHub Pages
+author/dist/
+_site/

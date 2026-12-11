@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { branchHeads, checkBuildInfo, editionFolders, fetchBook, useSharedNarration } from "../scripts/assemble.mjs";
+import { branchHeads, checkBuildInfo, editionFolders, fetchBook, useLocalSystemFiles, useSharedNarration } from "../scripts/assemble.mjs";
 
 const book = { slug: "demo", repository: "availabooks/demo" };
 const goodInfo = { slug: "demo", target: "pages", catalog: { title: "Demo", chapters: 1 } };
@@ -103,6 +103,18 @@ test("useSharedNarration drops a staged build's audio folder and clip-base meta"
   useSharedNarration(dir);
   assert.ok(!fs.existsSync(path.join(dir, "audio")));
   assert.equal(fs.readFileSync(path.join(dir, "full", "1.html"), "utf8"), "<head></head>");
+});
+
+test("useLocalSystemFiles points pages at the site's own /dev/ and /stable/", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "site-system-"));
+  fs.mkdirSync(path.join(dir, "full"));
+  const page = (base) =>
+    `<link href="${base}/dev/css.css"><script src="${base}/stable/system.js"></script><a href="https://availabooks.org/sql/">sql</a>`;
+  fs.writeFileSync(path.join(dir, "full", "1.html"), page("https://availabooks.org"));
+  fs.writeFileSync(path.join(dir, "book.json"), '{"x":"https://availabooks.org/dev/"}');
+  useLocalSystemFiles(dir);
+  assert.equal(fs.readFileSync(path.join(dir, "full", "1.html"), "utf8"), page(""));
+  assert.equal(fs.readFileSync(path.join(dir, "book.json"), "utf8"), '{"x":"https://availabooks.org/dev/"}');
 });
 
 test("editionFolders finds each folder with a book.json, outside pagefind", () => {

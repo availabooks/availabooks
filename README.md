@@ -41,11 +41,24 @@ npm run serve          # the author app at http://localhost:8080/
 | `deploy-author.yml` | pushes to `main` touching `author/`, `build/`, `instructions/` or the page template | tests, then publishes author.availabooks.org to this repo's GitHub Pages |
 | `deploy-site.yml` | when publish.availabooks.org starts it (an author published a book) and every 30 minutes as a backup, deploying only if a listed book's `published` or `audio` branch changed; pushes touching `site/` or `runtime/` | tests, assembles and deploys availabooks.org, then copies narration to R2. Its `keepalive` job commits once after 50 quiet days so GitHub doesn't pause the schedule |
 | `deploy-publisher.yml` | pushes touching `publisher/`, or by hand | tests and deploys publish.availabooks.org, and sets its GitHub token from `PUBLISHER_GITHUB_TOKEN` |
+| `preview-author.yml` | pull requests touching what `deploy-author.yml` deploys | a preview of Author Tools at `pr-<number>-availabooks-author.<subdomain>.workers.dev`, linked in a PR comment; deleted when the PR closes |
+| `preview-site.yml` | pull requests touching `site/` or `runtime/` | a preview of availabooks.org at `pr-<number>-availabooks-site.<subdomain>.workers.dev`, with the published books running the PR's `runtime/`; linked in a PR comment, deleted when the PR closes |
 | `sync-docs.yml` | pushes changing `docs/*.md` | copies the design docs to technology-learning-company/ed-tech-design (`projects/availabooks/`) |
 
-Secrets: `CLOUDFLARE_API_TOKEN` (deploy-site; see `site/README.md`), `ED_TECH_DESIGN_DEPLOY_KEY` (sync-docs), and
+Secrets: `CLOUDFLARE_API_TOKEN` (deploy-site and both previews; see `site/README.md`), `ED_TECH_DESIGN_DEPLOY_KEY` (sync-docs), and
 `PUBLISHER_GITHUB_TOKEN` (deploy-publisher; see `site/README.md`), and optionally `BOOKS_TOKEN` if a listed book
 repo is private.
+
+### PR previews
+
+Reviewers can try a pull request without running anything: the two preview workflows comment links on it, and
+update them on every push. They use Cloudflare's [Worker Previews](https://developers.cloudflare.com/workers/previews/)
+on the same account as availabooks.org: the site's previews hang off its Worker (`site/wrangler.jsonc`), and Author
+Tools' off a Worker of their own, `availabooks-author` (`author/wrangler.jsonc`), since author.availabooks.org itself
+is on GitHub Pages. Cloudflare serves no file over 25 MiB, so `author/scripts/layout.mjs --split-wasm` stores
+pandoc.wasm in parts and `author/cloudflare/worker.js` joins them. An Author Tools preview is the real app at another
+address: it works on real book repositories with the reviewer's own token. PRs from forks get no secrets, so no
+previews.
 
 ## Leftovers from the move
 

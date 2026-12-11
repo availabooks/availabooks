@@ -1,0 +1,20 @@
+{
+	"$schema": "../node_modules/wrangler/config-schema.json",
+	// Author Tools' PR previews only: author.availabooks.org itself is on GitHub Pages
+	// (.github/workflows/deploy-author.yml), and this Worker has no production deploy or route.
+	// .github/workflows/preview-author.yml lays the app out in dist/ (scripts/layout.mjs --split-wasm) and
+	// runs `wrangler preview --name pr-<number>`, which serves it at
+	// pr-<number>-availabooks-author.<subdomain>.workers.dev.
+	"name": "availabooks-author",
+	// availabooks@gmail.com's account, like availabooks.org and publish.availabooks.org.
+	"account_id": "56ae4ee353abdf6d3abb11acc10c1041",
+	"main": "cloudflare/worker.js",
+	"compatibility_date": "2026-11-01",
+	"assets": {
+		"directory": "./dist",
+		"binding": "ASSETS",
+		// Only pandoc.wasm needs the script (cloudflare/worker.js); everything else is a plain file.
+		"run_worker_first": ["/vendor/pandoc/pandoc.wasm"]
+	},
+	"previews": {}
+}
