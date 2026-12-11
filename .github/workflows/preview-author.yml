@@ -1,8 +1,10 @@
 # A preview of Author Tools for every pull request that changes it, on Cloudflare, so a reviewer can try
 # the change without running it locally. (author.availabooks.org itself stays on GitHub Pages: deploy-author.yml.)
 #   PR opened or pushed: pr-<number>-availabooks-author.<subdomain>.workers.dev, linked in a PR comment
-#                        that also says what's wrong when the preview can't be made or doesn't work.
-#   PR closed:           that preview is deleted.
+#                        that also says what's wrong when the preview can't be made or doesn't work,
+#                        and pr-<number>-availabooks-preview.<subdomain>.workers.dev, the preview site it
+#                        shows book previews on (author/preview-host/, paired by its public/origins.js).
+#   PR closed:           both are deleted.
 # Cloudflare's Worker Previews, under the Worker "availabooks-author" (author/wrangler.jsonc), which has
 # no production deploy. Needs the repository secret CLOUDFLARE_API_TOKEN that the availabooks.org deploy
 # already uses (Workers Scripts: Edit on availabooks@gmail.com's account). PRs from forks get no secrets,
@@ -118,6 +120,18 @@ jobs:
           fi
           echo "url=${url%/}" >> "$GITHUB_OUTPUT"
 
+      # Book previews run on their own origin (author/preview-host/public/origins.js pairs it with this
+      # PR's Author Tools).
+      - name: Deploy this PR's preview site
+        if: steps.deploy.outputs.url
+        working-directory: author/preview-host
+        run: |
+          if ! npx wrangler preview --name "pr-$PR" --message "${HEAD::7}" > "$RUNNER_TEMP/host.log" 2>&1; then
+            tail -20 "$RUNNER_TEMP/host.log"
+            echo "- The preview site for book previews couldn't be made (see the run log), so Preview won't show books." >> "$RUNNER_TEMP/problems.md"
+            exit 1
+          fi
+
       - name: Check the preview works
         if: steps.deploy.outputs.url
         env:
@@ -131,6 +145,13 @@ jobs:
             code=$(get "$URL$path")
             [ "$code" = 200 ] || echo "- \`$path\` doesn't load on the preview (HTTP $code)." >> "$problems"
           done
+          # Book previews show from the paired preview site.
+          host="${URL/availabooks-author/availabooks-preview}"
+          for i in 1 2 3 4 5 6; do [ "$(get "$host/sw.js")" = 200 ] && break; sleep 5; done
+          for path in / /sw.js /host.js /origins.js; do
+            code=$(get "$host$path")
+            [ "$code" = 200 ] || echo "- The preview site's \`$path\` doesn't load ($host, HTTP $code), so Preview won't show books." >> "$problems"
+          done
           # pandoc.wasm is served in parts and joined by author/cloudflare/worker.js: it must come back whole.
           code=$(get "$URL/vendor/pandoc/pandoc.wasm")
           if [ "$code" != 200 ]; then
@@ -143,7 +164,9 @@ jobs:
         if: steps.setup.outputs.deploy == 'true' && github.event.action == 'closed'
         continue-on-error: true
         working-directory: author
-        run: npx wrangler preview delete --name "pr-$PR" --skip-confirmation
+        run: |
+          npx wrangler preview delete --name "pr-$PR" --skip-confirmation || echo "::warning::Couldn't delete the Author Tools preview."
+          (cd preview-host && npx wrangler preview delete --name "pr-$PR" --skip-confirmation) || echo "::warning::Couldn't delete the preview site."
 
       - name: Report on the PR
         if: always() && steps.setup.outputs.stale != 'true'
