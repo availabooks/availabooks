@@ -2,11 +2,12 @@
 // (Use My Cloud, or a GitHub token), Your books (the shelf and New book), and
 // one book, in tabs: Overview (js/views/book-home.js), Chapters, Preview
 // (js/views/preview.js), Publish (js/views/publish.js), Narration
-// (js/audio/panel.js) and Settings. Some
-// tabs still hold the old numbered steps (js/steps-ui.js): Configure edits
-// config.json and AGENTS.md and keeps its AI instructions current, Chapters
-// edits chapter files, and Publish merges, stages and publishes. The
-// activity log is at the foot of every screen.
+// (js/audio/panel.js), Settings (js/views/settings.js) and, from Settings,
+// Book details (js/views/book-details.js). Some tabs still hold the old
+// numbered steps (js/steps-ui.js): Chapters edits chapter files, Publish's
+// technical details merge, stage and publish one at a time, and Settings'
+// Advanced edits config.json and AGENTS.md as text. The activity log is at
+// the foot of every screen.
 
 import { createGitHub, MANUSCRIPT_BRANCH, PUBLISHED_BRANCH, SITE_BRANCH } from "./github.js";
 import { createVault, vaultMessage } from "./vault.js";
@@ -16,6 +17,8 @@ import { BOOK_TABS, createViews, routeHash } from "./views.js";
 import { createBookHome } from "./views/book-home.js";
 import { createPreviewView } from "./views/preview.js";
 import { createPublishView } from "./views/publish.js";
+import { createSettings, SEPARATE_STEPS_KEY } from "./views/settings.js";
+import { createBookDetails } from "./views/book-details.js";
 import { ghost, ghostBookCard } from "./skeleton.js";
 import { scopeSentence, tokenScope } from "./token-scope.js";
 import { NOT_DRAFTS, bookTitle, coverColor, draftBranches, editedAgo, shelfStatus, whereLine } from "./book-status.js";
@@ -26,15 +29,7 @@ import { fetchCatalog, forgetOldPreviews, loadAudio, pagesUrl, publishTarget } f
 import { buildInfo, mergeIntoManuscript, publishStaged, PublishError, stage, withNarrationOn } from "./publish.js";
 import { stepList } from "./steps.js";
 import { requestDeploy, watchLive } from "./live-watch.js";
-import {
-  PAGES_WORKFLOW,
-  installedVersion,
-  instructionsChanges,
-  managedBlock,
-  newBookFiles,
-  slugify,
-  workflowState,
-} from "./instructions.js";
+import { PAGES_WORKFLOW, installedVersion, managedBlock, newBookFiles, slugify } from "./instructions.js";
 
 const TOKEN_KEY = "author-tools.token";
 // JSON: repo -> { pushedAt, isBook }. Checked again when the repository is pushed to.
@@ -115,6 +110,8 @@ const views = createViews({
     if (route.view !== "book") {
       preview.hide();
       publishView.hide();
+      settingsView.hide();
+      detailsView.hide();
     }
     if (route.view === "books") renderRepos();
     // While signing in, the book opens once signed in (signIn), not now.
@@ -133,24 +130,32 @@ function showBook(repo, tab) {
 
 // The steps that used to be numbered, by the tab that holds each now.
 const STEP_TABS = { configure: "settings", chapters: "chapters", preview: "preview", audio: "narration" };
-// Tabs that work on the branch picked in the branch bar. Preview picks its own (js/views/preview.js).
-const BRANCH_TABS = new Set(["chapters", "settings"]);
+// Tabs that work on the branch picked in the branch bar. Preview picks its own (js/views/preview.js);
+// Settings and Book details work on manuscript, but Settings' Advanced has the branch too.
+const BRANCH_TABS = new Set(["chapters"]);
+// Screens reached from a tab, which light that tab.
+const UNDER_TAB = { publish: "preview", details: "settings" };
 
 /** Shows one of the open book's tabs: its panel, its steps opened, and the overview loaded. */
 function showTab(tab) {
   const name = BOOK_TABS.includes(tab) ? tab : STEP_TABS[tab] || BOOK_TABS[0];
   for (const panel of document.querySelectorAll(".tab-panel")) panel.hidden = panel.dataset.panel !== name;
-  // Publish is reached from Preview, under the same tab.
-  const lit = name === "publish" ? "preview" : name;
+  // Publish is reached from Preview, and Book details from Settings, under the same tab.
+  const lit = UNDER_TAB[name] || name;
   for (const link of document.querySelectorAll(".book-tabs a")) {
     if (link.dataset.tab === lit) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
   $("book-bar").hidden = !BRANCH_TABS.has(name);
-  // Publish's separate steps stay folded under Technical details until asked for.
-  if (name !== "publish") {
+  // Publish's separate steps stay folded under Technical details, and Settings' raw files under Advanced, until asked for.
+  if (name === "publish" && localStorage.getItem(SEPARATE_STEPS_KEY) === "1") sections.open("publish");
+  if (name !== "publish" && name !== "settings") {
     for (const step of document.querySelectorAll(`.tab-panel[data-panel="${name}"] details.step`)) sections.open(step.dataset.step);
   }
+  if (name === "settings" && state.repo) settingsView.show();
+  else settingsView.hide();
+  if (name === "details" && state.repo) detailsView.show();
+  else detailsView.hide();
   if (name === "overview" && state.repo) home.show(state.repo);
   if (name === "publish" && state.repo) publishView.show();
   else publishView.hide();
@@ -184,6 +189,7 @@ function useBranch(branch, { chosen = true } = {}) {
   if (![...select.options].some((o) => o.value === branch)) select.add(new Option(branch, branch));
   select.value = branch;
   state.branch = branch;
+  mirrorBranches();
   rememberBranch(state.repo, branch);
   renderBranchSummaries();
   reloadSteps();
@@ -250,6 +256,35 @@ const publishView = createPublishView({
   },
 });
 
+const settingsView = createSettings({
+  gh: () => state.gh,
+  log,
+  repo: () => state.repo,
+  target: () => state.target,
+  bundle: loadBundle,
+  isBusy: () => state.busy,
+  busy,
+  onInstructions() {
+    checkSetup().catch((err) => log(err.message, "err"));
+    if (state.branch === MANUSCRIPT_BRANCH && !agentsEditor.isDirty()) {
+      agentsEditor.load(state.repo, MANUSCRIPT_BRANCH, "AGENTS.md").catch((err) => log(err.message, "err"));
+    }
+  },
+});
+
+const detailsView = createBookDetails({
+  gh: () => state.gh,
+  log,
+  repo: () => state.repo,
+  target: () => state.target,
+  go: goTab,
+  onSaved(details) {
+    settingsView.detailsSaved(details);
+    // What was loaded from config.json is out of date now.
+    if (state.branch === MANUSCRIPT_BRANCH && !configEditor.isDirty()) state.loaded.delete("configure");
+  },
+});
+
 // The address the page was opened at, before signing in redirects anywhere.
 if (views.requested().view && views.requested().view !== "sign-in") wanted = views.requested();
 
@@ -295,13 +330,20 @@ function reloadSteps() {
 
 /** Unsaved edits in Configure or Chapters: true when there are none, or the author lets them go. */
 function confirmDiscard() {
+  // Book details and Settings save themselves: what's waiting saves now.
+  detailsView.flush();
+  settingsView.hide();
   const dirty = [configEditor, agentsEditor].filter((editor) => editor.isDirty()).map((editor) => editor.path);
   if (chapters.isDirty()) dirty.push("a chapter");
   return !dirty.length || confirm(`You have unsaved changes (${dirty.join(", ")}). Throw them away?`);
 }
 
 window.addEventListener("beforeunload", (event) => {
-  if (configEditor.isDirty() || agentsEditor.isDirty() || chapters.isDirty()) event.preventDefault();
+  if (configEditor.isDirty() || agentsEditor.isDirty() || chapters.isDirty() || detailsView.isDirty() || settingsView.isDirty()) {
+    // Still saving, or not saved yet: the browser asks before leaving.
+    detailsView.flush();
+    event.preventDefault();
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -427,6 +469,8 @@ async function signIn(token, { store }) {
 
 function renderTokenSource() {
   $("token-source").textContent = SOURCE_LABELS[state.tokenSource] || "";
+  $("adv-user").textContent = state.user?.login || "";
+  $("adv-source").textContent = state.tokenSource ? `· with the ${SOURCE_LABELS[state.tokenSource]}` : "";
   // Which accounts the token works on shows once its repositories are known.
   const scopeLine = $("token-scope");
   if (!state.user) scopeLine.replaceChildren();
@@ -490,6 +534,8 @@ async function signOut({ forget = false } = {}) {
   configEditor.clear();
   agentsEditor.clear();
   chapters.clear();
+  settingsView.clear();
+  detailsView.clear();
   renderRepos();
   showSignIn();
   log("Signed out.");
@@ -588,6 +634,15 @@ $("cloud-offer-dismiss").addEventListener("click", () => {
 });
 
 $("sign-out").addEventListener("click", () => signOut());
+$("adv-sign-out").addEventListener("click", () => signOut());
+// Book details' "Edit config.json as text": Settings, with Advanced and the files open.
+$("bd-raw").addEventListener("click", () => {
+  $("settings-advanced").open = true;
+  sections.open("configure", { scroll: true });
+});
+$("adv-history").addEventListener("click", () => {
+  sections.open("log", { scroll: true });
+});
 $("sign-out-forget").addEventListener("click", () => {
   if (confirm("Delete your GitHub token from your cloud too? You'll need to paste it again on every device.")) signOut({ forget: true });
 });
@@ -854,7 +909,9 @@ async function openRepo(repo, { tab, branch } = {}) {
   const known = state.repos.find((r) => r.fullName === repo);
   $("repo-title").textContent = known ? bookTitle(known) : repo.split("/")[1];
   $("repo-github-link").href = `https://github.com/${repo}`;
-  for (const link of document.querySelectorAll(".book-tabs a")) link.href = routeHash({ view: "book", repo, tab: link.dataset.tab });
+  for (const link of document.querySelectorAll('[data-view="book"] a[data-tab]:not(#listen-go)')) {
+    link.href = routeHash({ view: "book", repo, tab: link.dataset.tab });
+  }
   if ($("new-book").open) $("new-book").close();
   const showing = views.current.view === "book" && views.current.repo === repo ? views.current.tab : null;
   const toTab = BOOK_TABS.includes(tab) ? tab : STEP_TABS[tab] || showing || BOOK_TABS[0];
@@ -871,8 +928,10 @@ async function openRepo(repo, { tab, branch } = {}) {
       $(id).hidden = true;
     }
     $("stage-problems").hidden = true;
-    $("instr-result").textContent = "";
+    settingsView.clear();
+    detailsView.clear();
     $("setup-notes").innerHTML = "";
+    $("setup-notes").hidden = true;
     sections.summary("configure", "");
     configEditor.clear();
     agentsEditor.clear();
@@ -923,6 +982,7 @@ async function loadBranches(wanted) {
   }
   state.branch = choice;
   if (choice) select.value = choice;
+  mirrorBranches();
   renderBranchSummaries();
   renderPublishExplain();
 }
@@ -934,9 +994,22 @@ $("branch-select").addEventListener("change", () => {
   }
   state.branch = $("branch-select").value;
   state.branchChosen = true;
+  mirrorBranches();
   rememberBranch(state.repo, state.branch);
   renderBranchSummaries();
   reloadSteps();
+});
+
+/** Settings' Advanced has the same branch choice as the branch bar. */
+function mirrorBranches() {
+  const from = $("branch-select");
+  const to = $("adv-branch");
+  to.replaceChildren(...[...from.options].map((option) => new Option(option.textContent, option.value)));
+  to.value = from.value;
+}
+
+$("adv-branch").addEventListener("change", () => {
+  if (!useBranch($("adv-branch").value)) $("adv-branch").value = state.branch;
 });
 
 
@@ -987,8 +1060,10 @@ async function checkSetup() {
   } else {
     const readText = (path) => state.gh.blobText(repo, manuscript.files[path].sha);
     const version = await installedVersion(manuscript.files, readText);
-    if (!version) notes.push({ text: "This book doesn't have the instructions AI assistants follow yet.", to: "instr-card", action: "Add them" });
-    else if (version !== bundle.version) notes.push({ text: `The book's AI instructions are out of date (version ${version}; current is ${bundle.version}).`, to: "instr-card", action: "Update them" });
+    // The same one click as Your AI's button, below.
+    const fix = () => settingsView.updateHouseStyle();
+    if (!version) notes.push({ text: "This book doesn't carry the house style AI assistants follow yet.", fix, action: "Add it", doing: "Adding…" });
+    else if (version !== bundle.version) notes.push({ text: "A newer house style is ready for your book's AI.", fix, action: "Update it", doing: "Updating…" });
   }
   if (state.target) {
     if (pages === null) notes.push({ text: "GitHub Pages is off for this repository. Staging turns it on." });
@@ -1009,7 +1084,7 @@ async function checkSetup() {
 function renderSetupNotes(notes) {
   const list = $("setup-notes");
   list.innerHTML = "";
-  sections.summary("configure", notes.length ? `${notes.length} thing(s) to set up` : "", notes.length ? "warn" : "");
+  list.hidden = !notes.length;
   for (const note of notes) {
     const li = document.createElement("li");
     li.textContent = `${note.text} `;
@@ -1018,14 +1093,20 @@ function renderSetupNotes(notes) {
       button.className = "small-btn";
       button.textContent = note.action;
       button.addEventListener("click", async () => {
-        if (note.to) return sections.open("configure", { scroll: true, to: $(note.to) });
+        if (note.to) {
+          if (views.current.tab !== "settings") goTab("settings");
+          requestAnimationFrame(() => $("ai-settings").scrollIntoView({ behavior: "smooth", block: "start" }));
+          return;
+        }
         button.disabled = true;
+        if (note.doing) button.textContent = note.doing;
         try {
           await note.fix();
           await checkSetup();
         } catch (err) {
           log(err.message, "err");
           button.disabled = false;
+          button.textContent = note.action;
         }
       });
       li.appendChild(button);
@@ -1045,7 +1126,7 @@ function busy(on) {
   $("stage-anyway").disabled = on;
   $("publish-go").disabled = on;
   $("merge-go").disabled = on;
-  $("instr-update").disabled = on;
+  settingsView.busy(on);
   $("narration-on").disabled = on;
 }
 
@@ -1391,7 +1472,7 @@ const agentsEditor = createFileEditor($("agents-editor"), {
     if (managedBlock(text) !== managedBlock(before)) {
       throw new Error(
         "Not saved: the part between the availabooks:start and availabooks:end markers is kept by this page " +
-          "(Instructions for AI assistants, above). Change only what's outside it, or press Reload.",
+          "(the house style, under Your AI). Change only what's outside it, or press Reload.",
       );
     }
   },
@@ -1402,7 +1483,6 @@ async function renderConfigure() {
   await Promise.all([
     configEditor.load(repo, branch, "config.json"),
     agentsEditor.load(repo, branch, "AGENTS.md"),
-    renderInstructions(),
   ]);
 }
 
@@ -1429,69 +1509,6 @@ function loadBundle() {
   });
   return bundlePromise;
 }
-
-async function renderInstructions() {
-  const repo = state.repo;
-  $("instr-status").textContent = "Checking…";
-  $("instr-files").innerHTML = "";
-  $("instr-update").hidden = true;
-  const bundle = await loadBundle();
-  const { files, commitSha } = await state.gh.branchFiles(repo, MANUSCRIPT_BRANCH);
-  if (state.repo !== repo) return;
-  if (!commitSha) {
-    $("instr-status").textContent = `This repository has no ${MANUSCRIPT_BRANCH} branch to add the instructions to.`;
-    return;
-  }
-  const readText = (path) => state.gh.blobText(repo, files[path].sha);
-  const [version, changes] = await Promise.all([installedVersion(files, readText), instructionsChanges(bundle, files, readText)]);
-  const workflow = PAGES_WORKFLOW;
-  const workflowNow = await workflowState(bundle, workflow, files, readText);
-  if (state.repo !== repo) return;
-  $("instr-status").textContent = !changes
-    ? `Up to date (version ${bundle.version}).`
-    : version
-      ? `Version ${version} is installed; this page has version ${bundle.version}.`
-      : "Not installed yet.";
-  if (workflowNow === "custom") {
-    $("instr-status").textContent += ` Note: .github/workflows/${workflow} wasn't made by Author Tools, so staging won't replace it.`;
-  }
-  if (changes) {
-    for (const path of Object.keys(changes.putText)) addFileLine(path, files[path] ? "changes" : "new");
-    for (const path of changes.remove) addFileLine(path, "removed");
-    $("instr-update").hidden = false;
-    $("instr-update").textContent = version ? "Update the instructions" : "Add the instructions";
-  }
-}
-
-function addFileLine(path, what) {
-  const li = document.createElement("li");
-  const code = document.createElement("code");
-  code.textContent = path;
-  li.append(code, ` (${what})`);
-  $("instr-files").appendChild(li);
-}
-
-$("instr-update").addEventListener("click", async () => {
-  if (state.busy) return;
-  const repo = state.repo;
-  busy(true);
-  try {
-    const bundle = await loadBundle();
-    const result = await state.gh.commitToBranch(repo, MANUSCRIPT_BRANCH, ({ files, readText }) => instructionsChanges(bundle, files, readText));
-    $("instr-result").textContent = result
-      ? `Committed to ${MANUSCRIPT_BRANCH} (${result.commitSha.slice(0, 7)}). AI sessions started from ${MANUSCRIPT_BRANCH} now follow them; an open session picks them up once it merges ${MANUSCRIPT_BRANCH}.`
-      : "Nothing to change.";
-    log(`Updated the AI instructions in ${repo}.`, "ok");
-    if (state.branch === MANUSCRIPT_BRANCH && !agentsEditor.isDirty()) agentsEditor.load(repo, MANUSCRIPT_BRANCH, "AGENTS.md");
-    await renderInstructions();
-    checkSetup().catch(() => {});
-  } catch (err) {
-    $("instr-result").textContent = err.message;
-    log(err.message, "err");
-  } finally {
-    busy(false);
-  }
-});
 
 // ---------------------------------------------------------------------------
 // New book

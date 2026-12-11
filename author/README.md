@@ -71,6 +71,9 @@ be published.
 | `js/views/preview.js` | The Preview tab: picks the newest draft, builds it on arrival and again when the branch is saved, phone view, and the check's problems with their fix requests |
 | `js/views/publish.js` | The Publish screen: the timeline, each step's parts as they happen, its buttons, and "Your book is live" |
 | `js/publish-plan.js` | Where a book stands on the way out: each timeline step done, next, in progress or locked |
+| `js/views/settings.js` | Settings: the book in brief, Your AI (the house style, updated in one click, and "always remember" notes saved into `AGENTS.md`), and Advanced (branch, separate publish steps, the raw `config.json` and `AGENTS.md` editors, sign out) |
+| `js/views/book-details.js` | Book details: a form over `config.json` on `manuscript` (title, authors, subject, chapter word, description, cover picture, chapter order and titles, reader features, web address, reader version) that saves itself, with Undo and a card showing the book as readers see it |
+| `js/book-details.js` | The form's fields from `config.json`, and a save that changes only what the author changed (`applyDetails`), so an AI's edits made meanwhile are kept; the "Always remember" section of `AGENTS.md` |
 | `js/check-words.js` | The book check's problems in an author's words, and the fix request to paste into an AI |
 | `js/ai.js` | The author's chosen AI and where each one starts a session on a repository |
 | `js/preview/frame.js` | Sends each build to the preview site, in the preview frame or a tab of its own, and answers its requests for images and clips (fetched here, with the token) |
@@ -93,8 +96,8 @@ reads it: the block Author Tools keeps in each book's `AGENTS.md` tells every as
 
 1. Edit the files in `instructions/skill/`. Regenerate `references/components.md` from the runtime's component list
    (`runtime/components.json`) with `node instructions/scripts/write-components.mjs`.
-2. Bump `instructions/skill/VERSION`. Books then show "out of date", and the Configure step updates them with one
-   commit to `manuscript`.
+2. Bump `instructions/skill/VERSION`. Books then say a newer house style is ready, and Settings' Your AI updates them
+   with one click: one commit to `manuscript`. Nothing is committed until the author clicks.
 
 The workflows carry a version in their marker line (`# availabooks-workflow: pages 1`); bump it when you change one,
 and Publish updates it in each book.
