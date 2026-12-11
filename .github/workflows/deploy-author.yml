@@ -57,14 +57,10 @@ jobs:
         run: npm run bundle -w author
 
       # The app at the root; the build library at build/ (the page's import map points there, for the
-      # few plain modules it loads, such as sha1.js); pandoc.wasm at vendor/pandoc/.
+      # few plain modules it loads, such as sha1.js); pandoc.wasm at vendor/pandoc/. PR previews
+      # (preview-author.yml) use the same script.
       - name: Lay out the site
-        run: |
-          mkdir -p _site/build _site/vendor
-          (cd author && cp -r index.html start.html sw.js CNAME .nojekyll css js gen ../_site/)
-          cp build/*.js _site/build/ && cp -r build/pandoc _site/build/
-          cp -r build/vendor/pandoc _site/vendor/
-          du -sh _site
+        run: node author/scripts/layout.mjs _site
 
       - uses: actions/upload-pages-artifact@v5
         with:

@@ -1,0 +1,194 @@
+# A preview of availabooks.org for every pull request that changes the site or the reader runtime, on
+# Cloudflare, so a reviewer can see the change in real books without running anything.
+#   PR opened or pushed: pr-<number>-availabooks-site.<subdomain>.workers.dev, linked in a PR comment
+#                        that also says what's wrong when the preview can't be made or doesn't work.
+#   PR closed:           that preview is deleted.
+# It assembles the site as deploy-site.yml does (every listed book's published branch), except that the
+# books' pages load /dev/ and /stable/ from the preview itself (assemble.mjs --local-system-files), so
+# they run this PR's runtime/. Narration still plays from audio.availabooks.org. Cloudflare's Worker
+# Previews, under the site's Worker (site/wrangler.jsonc); production and its route aren't touched.
+# Uses the repository secrets the deploy already has: CLOUDFLARE_API_TOKEN, and BOOKS_TOKEN for private
+# book repos. PRs from forks get no secrets, so no preview.
+name: Preview availabooks.org
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    paths:
+      - site/**
+      - "!site/README.md"
+      - "!site/AGENTS.md"
+      - runtime/system/**
+      - runtime/stable/**
+      - runtime/authoring-chapters.md
+      - package-lock.json
+      - .github/workflows/preview-site.yml
+      - .github/scripts/preview-comment.sh
+
+concurrency:
+  group: preview-site-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+env:
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  CLOUDFLARE_ACCOUNT_ID: "56ae4ee353abdf6d3abb11acc10c1041"
+  PR: ${{ github.event.pull_request.number }}
+  ACTION: ${{ github.event.action }}
+  HEAD: ${{ github.event.pull_request.head.sha }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          # A closed PR's merge ref may be gone; deleting its preview only needs the config.
+          ref: ${{ github.event.action == 'closed' && github.event.repository.default_branch || '' }}
+
+      - name: Can this run make a preview?
+        id: setup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          : > "$RUNNER_TEMP/problems.md"
+          # Re-running an old run would put old code on the preview: only the PR's latest commit deploys.
+          if [ "$ACTION" != closed ]; then
+            latest=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha || true)
+            if [ -n "$latest" ] && [ "$latest" != "$HEAD" ]; then
+              echo "::notice::This run is for ${HEAD::7}, but the PR is now at ${latest::7}. Re-run the latest run instead."
+              echo "stale=true" >> "$GITHUB_OUTPUT"; echo "deploy=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          if [ "$FORK" = true ]; then
+            echo "- This PR comes from a fork, and GitHub doesn't give fork PRs the repository's secrets, so it gets no preview." >> "$RUNNER_TEMP/problems.md"
+          elif [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "- The \`CLOUDFLARE_API_TOKEN\` repository secret isn't set (Settings → Secrets and variables → Actions)." >> "$RUNNER_TEMP/problems.md"
+          fi
+          echo "deploy=$([ "$FORK" != true ] && [ -n "$CLOUDFLARE_API_TOKEN" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        if: steps.setup.outputs.deploy == 'true'
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install
+        if: steps.setup.outputs.deploy == 'true'
+        run: npm ci || { echo "- \`npm ci\` failed." >> "$RUNNER_TEMP/problems.md"; exit 1; }
+
+      # The deploy's copies of the books (deploy-site.yml), read only: previews don't save caches.
+      - name: Restore book copies
+        if: steps.setup.outputs.deploy == 'true' && github.event.action != 'closed'
+        uses: actions/cache/restore@v4
+        with:
+          path: site/.cache
+          key: books-${{ github.run_id }}
+          restore-keys: books-
+
+      - name: Assemble
+        if: steps.setup.outputs.deploy == 'true' && github.event.action != 'closed'
+        working-directory: site
+        env:
+          BOOKS_TOKEN: ${{ secrets.BOOKS_TOKEN }}
+        run: |
+          node scripts/assemble.mjs --local-system-files 2> >(tee "$RUNNER_TEMP/assemble.log" >&2) || {
+            echo "- Assembling the site failed: \`$(grep '^error:' "$RUNNER_TEMP/assemble.log" | head -1 | cut -c1-300)\`" >> "$RUNNER_TEMP/problems.md"
+            exit 1
+          }
+
+      - name: Deploy this PR's preview
+        id: deploy
+        if: steps.setup.outputs.deploy == 'true' && github.event.action != 'closed'
+        working-directory: site
+        run: |
+          log="$RUNNER_TEMP/wrangler.log"
+          if ! npx wrangler preview --name "pr-$PR" --message "${HEAD::7}" --json > "$RUNNER_TEMP/preview.json" 2> "$log"; then
+            tail -20 "$log"
+            why=$(sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -v '^\s*$' | grep -A1 -m1 -E 'ERROR|✘' | tr '\n' ' ' | sed 's/  */ /g' | cut -c1-400 || true)
+            echo "- Cloudflare refused the preview: $why \"No access\" or \"Authentication error\" means \`CLOUDFLARE_API_TOKEN\` can't edit Workers on availabooks@gmail.com's account: give it Account → Workers Scripts → Edit." >> "$RUNNER_TEMP/problems.md"
+            exit 1
+          fi
+          url=$(jq -r '.preview.urls[0] // empty' "$RUNNER_TEMP/preview.json" 2>/dev/null || true)
+          [ -n "$url" ] || url=$(grep -oE 'https://pr-[a-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/preview.json" | head -1 || true)
+          if [ -z "$url" ]; then
+            cat "$RUNNER_TEMP/preview.json"
+            echo "- The preview was made, but its address wasn't in Wrangler's output (see the run log)." >> "$RUNNER_TEMP/problems.md"
+            exit 1
+          fi
+          echo "url=${url%/}" >> "$GITHUB_OUTPUT"
+          # The books on the preview, for the comment: "slug<TAB>title" per line.
+          jq -r '.books[]? | "\(.slug)\t\(.title // .slug)"' dist/catalog.json > "$RUNNER_TEMP/books.tsv" 2>/dev/null || true
+
+      - name: Check the preview works
+        if: steps.deploy.outputs.url
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          problems="$RUNNER_TEMP/problems.md"
+          get() { curl -s -o "$RUNNER_TEMP/body" -w '%{http_code}' --retry 3 --retry-delay 5 --retry-all-errors "$@" || true; }
+          # New previews can take a few seconds to answer everywhere.
+          for i in 1 2 3 4 5 6; do [ "$(get "$URL/")" = 200 ] && break; sleep 5; done
+          for path in / /catalog.json /dev/system.js /dev/css.css; do
+            code=$(get "$URL$path")
+            [ "$code" = 200 ] || echo "- \`$path\` doesn't load on the preview (HTTP $code)." >> "$problems"
+          done
+          # The preview must serve this PR's runtime, not production's.
+          if [ "$(get "$URL/dev/system.js")" = 200 ] && ! cmp -s "$RUNNER_TEMP/body" runtime/system/system.js; then
+            echo "- \`/dev/system.js\` on the preview isn't this PR's \`runtime/system/system.js\`." >> "$problems"
+          fi
+          slug=$(cut -f1 "$RUNNER_TEMP/books.tsv" | head -1)
+          if [ -n "$slug" ]; then
+            code=$(get "$URL/$slug/")
+            [ "$code" = 200 ] || echo "- The book \`$slug\` doesn't load on the preview (HTTP $code)." >> "$problems"
+          fi
+
+      - name: Delete this PR's preview
+        if: steps.setup.outputs.deploy == 'true' && github.event.action == 'closed'
+        continue-on-error: true
+        working-directory: site
+        run: npx wrangler preview delete --name "pr-$PR" --skip-confirmation
+
+      - name: Report on the PR
+        if: always() && steps.setup.outputs.stale != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          problems=$(cat "$RUNNER_TEMP/problems.md" 2>/dev/null || true)
+          if [ "$ACTION" = closed ]; then
+            body="**availabooks.org preview** removed, because this PR is closed."
+          else
+            if [ -n "$URL" ]; then
+              books=$(awk -F'\t' -v url="$URL" '{ printf "%s[%s](%s/%s/)", (NR > 1 ? " · " : ""), $2, url, $1 }' "$RUNNER_TEMP/books.tsv" 2>/dev/null || true)
+              body="**availabooks.org preview** (updated for ${HEAD::7}): $URL
+
+          The published books, running this PR's \`runtime/\`${books:+: $books}. Narration plays from audio.availabooks.org."
+            else
+              body="**No availabooks.org preview for ${HEAD::7}.**"
+            fi
+            if [ -n "$problems" ]; then
+              body="$body
+
+          ⚠️ **Something is stopping the preview from working:**
+          $problems
+
+          [Run log]($RUN_URL)"
+            elif [ -z "$URL" ]; then
+              body="$body Something went wrong before it could be made. [Run log]($RUN_URL)"
+            fi
+          fi
+          printf '%s\n' "$body" > "$RUNNER_TEMP/comment.md"
+          cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
+          .github/scripts/preview-comment.sh availabooks-site-preview "$RUNNER_TEMP/comment.md" \
+            || echo "::warning::Couldn't comment on the PR (a fork PR's token can't)."
+          # A preview that doesn't work shows as a red check on the PR too (but not for forks, which can't have one).
+          [ -z "$problems" ] || [ "$ACTION" = closed ] || [ "$FORK" = true ]

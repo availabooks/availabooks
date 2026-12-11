@@ -11,5 +11,9 @@
 	},
 	"routes": [
 		{ "pattern": "availabooks.org", "custom_domain": true }
-	]
+	],
+	// PR previews (.github/workflows/preview-site.yml): `wrangler preview --name pr-<number>` serves the
+	// pull request's site at pr-<number>-availabooks-site.<subdomain>.workers.dev. They share nothing
+	// with production but the Worker's name, and the route above stays production's.
+	"previews": {}
 }

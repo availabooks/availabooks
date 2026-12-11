@@ -3,7 +3,11 @@
 // branch, plus a search index), the system files from
 // runtime/, and the generated pages. Runs the same on Windows, macOS and Linux (GitHub Actions).
 //
-//   node scripts/assemble.mjs [--out dist] [--only <slug>]
+//   node scripts/assemble.mjs [--out dist] [--only <slug>] [--local-system-files]
+//
+// --local-system-files (PR previews, .github/workflows/preview-site.yml): books' pages load the
+// system files from this site's own /dev/ and /stable/ instead of https://availabooks.org, so a
+// preview shows the pull request's runtime/ with the published books.
 //
 // BOOKS_TOKEN (optional): a GitHub token that can read the book repositories. Without it, git uses
 // whatever credentials this machine already has (public book repos need none).
@@ -41,9 +45,13 @@ export const PAGEFIND_VERSION = JSON.parse(fs.readFileSync(path.join(PAGEFIND_RO
 const PAGEFIND_BIN = path.join(PAGEFIND_ROOT, "lib", "runner", "bin.cjs");
 
 function parseArgs(argv) {
-  const args = { out: path.join(SITE_ROOT, "dist"), only: null };
+  const args = { out: path.join(SITE_ROOT, "dist"), only: null, localSystemFiles: false };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
+    if (flag === "--local-system-files") {
+      args.localSystemFiles = true;
+      continue;
+    }
     const value = argv[i + 1];
     if (flag === "--out") args.out = path.resolve(value);
     else if (flag === "--only") args.only = value;
@@ -219,6 +227,20 @@ export function fetchBook(book, { workDir, cacheDir, url = repositoryUrl(book.re
   return { dir: out, details };
 }
 
+/**
+ * Points a book's pages at this site's own system files: https://availabooks.org/dev/... becomes
+ * /dev/..., and the same for /stable/. For PR previews, whose origin isn't availabooks.org.
+ */
+export function useLocalSystemFiles(bookDir) {
+  const absolute = new RegExp(`https://availabooks\\.org/(${Object.keys(SYSTEM_DIRS).join("|")})/`, "g");
+  for (const file of listFiles(bookDir)) {
+    if (!file.endsWith(".html")) continue;
+    const html = fs.readFileSync(file, "utf8");
+    const local = html.replace(absolute, "/$1/");
+    if (local !== html) fs.writeFileSync(file, local);
+  }
+}
+
 function copyTree(from, to) {
   fs.cpSync(from, to, {
     recursive: true,
@@ -266,6 +288,7 @@ function main() {
     if (!fetched) continue;
     const { dir, details } = fetched;
     copyTree(path.join(dir, "site"), path.join(args.out, book.slug));
+    if (args.localSystemFiles) useLocalSystemFiles(path.join(args.out, book.slug));
     listed.push({ ...details, slug: book.slug });
   }
 
