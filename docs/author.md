@@ -36,8 +36,9 @@ what is still open. Status as of December 2026.
 ## How it works
 
 1. The author's AI assistant pushes its work to a branch of the book repo.
-2. **Preview** downloads that branch, builds the whole book in a Web Worker, and shows it; a check panel lists broken
-   links, figure references and missing images, linked to their lines.
+2. **Preview** picks the newest draft, builds the whole book in a Web Worker, and shows it, building again whenever the
+   AI saves to that branch. The check's problems (broken links, figure references, missing images) are listed in plain
+   words, each with a fix request the author copies into their AI.
 3. **Merge into manuscript** is a separate action in the Publish step.
 4. **Stage** builds `manuscript` the same way, replaces the `site` branch with the result (one commit, no history;
    unchanged files reuse their blobs), then starts the book's `pages.yml`, which deploys it to the book's GitHub Pages

@@ -1,0 +1,397 @@
+// The book's Preview tab: the newest writing, built and shown exactly as
+// readers will see it, from the preview site (js/preview/). It picks the
+// draft to show itself (the one saved most recently, else the book as it is
+// on manuscript) unless the author chose another, builds it on arrival,
+// and builds it again whenever that branch is saved, so an author who asks
+// their AI for a change sees it here without doing anything. The check's
+// problems are in plain words (js/check-words.js), each with a request to
+// paste into the author's AI.
+
+import { MANUSCRIPT_BRANCH } from "../github.js";
+import { draftBranches } from "../book-status.js";
+import { newestDraft, savedAgo } from "../book-home.js";
+import { fixRequest, plainReport, problemsHeading } from "../check-words.js";
+import { loadBookSource } from "../book-source.js";
+import { fetchTemplate, loadAudio, openPreviewTab, publishTarget, runBuild, showPreview } from "../preview/host.js";
+import { stepList } from "../steps.js";
+import { ghost, ghostLines } from "../skeleton.js";
+import { aiLink, chosenAi } from "../ai.js";
+import { loadDrafts } from "./book-home.js";
+
+const PHONE_KEY = "author-tools.previewPhone";
+// How often to look for new writing on the branch shown, while the Preview tab is in view.
+const WATCH_MS = 30_000;
+
+/**
+ * @param {object} app
+ * @param {() => any} app.gh
+ * @param {(text: string, kind?: string) => void} app.log
+ * @param {() => string | null} app.repo
+ * @param {() => string | null} app.branch
+ * @param {() => boolean} app.branchChosen - The author chose the branch for this book (else Preview picks the newest draft).
+ * @param {(branch: string, options?: { chosen?: boolean }) => boolean} app.useBranch
+ * @param {() => boolean} app.isBusy
+ * @param {(on: boolean) => void} app.busy
+ * @param {(path: string, branch: string) => void} app.editChapter
+ * @param {() => void} app.publish
+ */
+export function createPreviewView(app) {
+  const $ = (id) => document.getElementById(id);
+  let built = null; // { repo, branch, sha, savedAt } of the preview showing
+  let newest = null; // { repo, name } of the newest draft, for the title
+  let items = []; // the check's problems in plain words, for the preview showing
+  let visible = false;
+  let timer = null;
+
+  // ----- The header: what's showing, and choosing something else -----------
+
+  function title(branch) {
+    if (branch === MANUSCRIPT_BRANCH) return "Preview of the book";
+    if (newest?.repo === app.repo() && newest.name === branch) return "Preview of the new writing";
+    return `Preview of ${branch}`;
+  }
+
+  function renderHead() {
+    const branch = app.branch();
+    $("preview-title").textContent = branch ? title(branch) : "Preview";
+    const saved = built && built.repo === app.repo() && built.branch === branch && built.savedAt;
+    $("preview-saved").textContent = saved ? `Exactly as readers will see it · saved ${savedAgo(built.savedAt)} · ` : "Exactly as readers will see it · ";
+  }
+
+  /** The branches to choose from: the book itself, then drafts, newest writing first. */
+  async function renderPicker(repo, { fresh = false } = {}) {
+    const select = $("preview-pick-select");
+    let drafts;
+    let branches;
+    try {
+      ({ drafts, branches } = await loadDrafts(app.gh(), repo, { fresh }));
+    } catch (err) {
+      app.log(`Couldn't list ${repo}'s drafts: ${err.message}`, "err");
+      return;
+    }
+    if (app.repo() !== repo) return;
+    const ahead = new Map(drafts.filter((d) => d.aheadBy > 0).map((d) => [d.name, d]));
+    const names = draftBranches(branches)
+      .map((b) => b.name)
+      .sort((a, b) => Date.parse(ahead.get(b)?.savedAt || 0) - Date.parse(ahead.get(a)?.savedAt || 0) || a.localeCompare(b));
+    select.replaceChildren(new Option("The book as it is (manuscript)", MANUSCRIPT_BRANCH));
+    for (const name of names) {
+      const draft = ahead.get(name);
+      select.add(new Option(draft ? `${name}: new writing, saved ${savedAgo(draft.savedAt)}` : name, name));
+    }
+    select.value = app.branch() || MANUSCRIPT_BRANCH;
+  }
+
+  $("preview-other").addEventListener("click", () => {
+    const open = $("preview-pick").hidden;
+    $("preview-pick").hidden = !open;
+    $("preview-other").setAttribute("aria-expanded", String(open));
+    if (open) $("preview-pick-select").focus();
+  });
+
+  $("preview-pick-select").addEventListener("change", () => {
+    const branch = $("preview-pick-select").value;
+    if (!app.useBranch(branch)) {
+      $("preview-pick-select").value = app.branch();
+      return;
+    }
+    $("preview-pick").hidden = true;
+    $("preview-other").setAttribute("aria-expanded", "false");
+    refresh().catch((err) => app.log(`Couldn't preview ${branch}: ${err.message}`, "err"));
+  });
+
+  // ----- Phone view: the preview in a phone's frame, at a phone's width -----
+
+  function setPhoneView(on) {
+    $("preview-device").classList.toggle("phone", on);
+    $("preview-phone").setAttribute("aria-pressed", String(on));
+    localStorage.setItem(PHONE_KEY, on ? "1" : "");
+    if (on) renderPhoneTime();
+  }
+
+  function renderPhoneTime() {
+    $("phone-time").textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M$/i, "");
+  }
+
+  $("preview-phone").addEventListener("click", () => setPhoneView($("preview-phone").getAttribute("aria-pressed") !== "true"));
+  setPhoneView(localStorage.getItem(PHONE_KEY) === "1");
+
+  // The preview opens in a tab of its own through the preview site, which gets its own copy of the build.
+  $("preview-open").addEventListener("click", (event) => {
+    event.preventDefault();
+    if (!showingNow()) return;
+    openPreviewTab().catch((err) => app.log(`Couldn't open the preview in a new tab: ${err.message}`, "err"));
+  });
+
+  $("preview-publish").addEventListener("click", () => app.publish());
+
+  $("preview-build").addEventListener("click", () => {
+    refresh({ force: true }).catch((err) => app.log(`Couldn't build the preview: ${err.message}`, "err"));
+  });
+
+  // ----- Your AI ------------------------------------------------------------
+
+  function renderAi() {
+    const where = aiLink(chosenAi(), app.repo() || "");
+    $("preview-ai").href = where.href;
+    $("preview-ai").textContent = where.text;
+  }
+
+  // ----- The check's problems ----------------------------------------------
+
+  function showProblemsLoading() {
+    const card = $("problems-card");
+    card.setAttribute("aria-busy", "true");
+    card.classList.remove("has-errors", "all-clear");
+    $("problems-title").replaceChildren(ghost("ghost-heading"));
+    $("problems-text").replaceChildren(ghostLines(2));
+    $("problem-list").replaceChildren();
+    $("problems-copy-all").hidden = true;
+    $("problems-copied").textContent = "";
+    $("check-box").hidden = true;
+  }
+
+  async function copy(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      $("problems-copied").textContent = `Copied. Paste it into ${aiLink(chosenAi(), app.repo() || "").name}.`;
+    } catch (err) {
+      app.log(`Couldn't copy to the clipboard: ${err.message}`, "err");
+      $("problems-copied").textContent = "Your browser didn't let this page copy. Select the words in Technical details and copy them yourself.";
+    }
+  }
+
+  function linkButton(text, onClick) {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = "link-btn";
+    el.textContent = text;
+    el.addEventListener("click", onClick);
+    return el;
+  }
+
+  function githubLine(source, item) {
+    return `https://github.com/${source.repo}/blob/${source.commitSha}/${item.file}${item.line ? `#L${item.line}` : ""}`;
+  }
+
+  function renderProblems(source, report, config) {
+    items = plainReport(report, config, Object.keys(source.files));
+    const card = $("problems-card");
+    card.removeAttribute("aria-busy");
+    const heading = problemsHeading(items);
+    $("problems-title").textContent = heading.title;
+    $("problems-text").textContent = heading.text;
+    card.classList.toggle("has-errors", items.some((i) => i.severity === "error"));
+    card.classList.toggle("all-clear", !items.length);
+
+    const where = { repo: source.repo, branch: source.branch };
+    $("problem-list").replaceChildren(
+      ...items.map((item) => {
+        const li = document.createElement("li");
+        li.className = `problem ${item.severity}`;
+        const name = document.createElement("strong");
+        name.textContent = item.title;
+        const text = document.createElement("p");
+        text.textContent = item.text;
+        const actions = document.createElement("div");
+        actions.className = "problem-actions";
+        if (item.chapter) {
+          actions.append(linkButton("Show me", () => app.editChapter(item.file, source.branch)));
+        } else {
+          const show = document.createElement("a");
+          show.href = githubLine(source, item);
+          show.target = "_blank";
+          show.rel = "noopener";
+          show.textContent = "Show me ↗";
+          actions.append(show);
+        }
+        actions.append(linkButton("Copy a fix request for your AI", () => copy(fixRequest([item], where))));
+        li.append(name, text, actions);
+        return li;
+      }),
+    );
+    $("problems-copy-all").hidden = items.length < 2;
+
+    // The check's own words, each linked to its line, for whoever wants them.
+    $("check-list").replaceChildren(
+      ...items.map((item) => {
+        const li = document.createElement("li");
+        li.className = item.severity;
+        const at = document.createElement("a");
+        at.target = "_blank";
+        at.rel = "noopener";
+        at.href = githubLine(source, item);
+        at.textContent = `${item.file}${item.line ? `:${item.line}` : ""}`;
+        li.append(at, ` ${item.problem.message}`);
+        return li;
+      }),
+    );
+    $("check-box").hidden = !items.length;
+  }
+
+  $("problems-copy-all").addEventListener("click", () => {
+    if (built) copy(fixRequest(items, { repo: built.repo, branch: built.branch }));
+  });
+
+  // ----- Building -----------------------------------------------------------
+
+  /** Whether the preview showing is of the book and branch chosen now. */
+  function showingNow() {
+    return Boolean(built && built.repo === app.repo() && built.branch === app.branch());
+  }
+
+  /** Building: a page's shape where the preview will be. Done: the preview, or nothing when there isn't one. */
+  function setBuilding(on) {
+    const card = $("preview-card");
+    card.classList.toggle("building", on);
+    card.setAttribute("aria-busy", String(on));
+    card.hidden = !on && !showingNow();
+    $("preview-publish").disabled = on || !showingNow();
+  }
+
+  async function build() {
+    const repo = app.repo();
+    const branch = app.branch();
+    if (!repo || !branch || app.isBusy()) return;
+    const steps = stepList($("preview-steps"));
+    const { progress } = steps;
+    $("preview-status").textContent = "";
+    renderHead();
+    setBuilding(true);
+    showProblemsLoading();
+    app.busy(true);
+    const started = performance.now();
+    try {
+      const source = await loadBookSource(app.gh(), repo, branch, { progress });
+      const config = JSON.parse(source.texts["config.json"]);
+      const where = await publishTarget(repo, config);
+      progress("Loading the page template and narration…");
+      const [template, narration] = await Promise.all([fetchTemplate(config), loadAudio(app.gh(), repo)]);
+      progress("Building and checking the book…");
+      // Previews always serve narration themselves, from the audio branch.
+      const result = await runBuild({ source, template, slug: where.slug, target: "pages", clips: narration.clips }, (text) =>
+        progress(text, { detail: true }),
+      );
+      if (app.repo() !== repo) return;
+      renderProblems(source, result.report, config);
+      if (result.buildError) {
+        steps.fail(`The book didn't build: ${result.buildError}`);
+        $("preview-status").textContent = "The book didn't build, so there's nothing to show. Ask your AI to fix what's listed here.";
+        app.log(`Preview of ${branch} failed: ${result.buildError}`, "err");
+        return;
+      }
+      progress("Showing the preview…");
+      const url = await showPreview({ iframe: $("preview-frame"), gh: app.gh(), source, site: result.site, audio: narration });
+      if (app.repo() !== repo) return;
+      built = { repo, branch, sha: source.commitSha, savedAt: source.savedAt };
+      $("preview-open").href = url;
+      renderPhoneTime();
+      renderHead();
+      steps.done();
+      $("preview-steps").hidden = true;
+      const seconds = ((performance.now() - started) / 1000).toFixed(1);
+      const missing = result.site.missingClips.length;
+      $("preview-status").textContent =
+        `Built ${result.site.chapterCount} chapter page(s) in ${seconds}s, from what was saved ${savedAgo(source.savedAt) || "last"}.` +
+        (missing && config.audioEnabled ? ` ${missing} narration clip(s) aren't recorded yet.` : "");
+      app.log(`Previewed ${repo} ${branch} (${source.commitSha.slice(0, 7)}).`, "ok");
+    } catch (err) {
+      steps.fail(err.message);
+      $("problems-card").removeAttribute("aria-busy");
+      $("problems-title").textContent = "Couldn't check the book";
+      $("problems-text").textContent = err.message;
+      app.log(`Preview failed: ${err.message}`, "err");
+    } finally {
+      app.busy(false);
+      if (app.repo() === repo) setBuilding(false);
+    }
+  }
+
+  /** Builds the branch unless the preview already shows what's saved on it (or force). */
+  async function refresh({ force = false } = {}) {
+    const repo = app.repo();
+    const branch = app.branch();
+    if (!repo || !branch || app.isBusy()) return;
+    renderHead();
+    if (!force && built?.repo === repo && built.branch === branch) {
+      const sha = await app.gh().headSha(repo, branch);
+      if (app.repo() !== repo || app.branch() !== branch) return;
+      if (sha === built.sha) return;
+      $("preview-status").textContent = "There's new writing: updating the preview…";
+      await build();
+      // When each draft was saved has changed too.
+      if (app.repo() === repo) await renderPicker(repo, { fresh: true });
+      return;
+    }
+    await build();
+  }
+
+  // ----- Watching for new writing ------------------------------------------
+
+  function watch() {
+    clearInterval(timer);
+    timer = setInterval(() => {
+      if (!visible || document.visibilityState !== "visible" || !built || app.isBusy()) return;
+      refresh().catch((err) => console.warn(`Couldn't look for new writing on ${app.branch()}:`, err));
+    }, WATCH_MS);
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (visible && document.visibilityState === "visible" && built) {
+      refresh().catch((err) => console.warn(`Couldn't look for new writing on ${app.branch()}:`, err));
+    }
+  });
+
+  // ----- Showing ------------------------------------------------------------
+
+  return {
+    /** The Preview tab is showing: pick what to preview, and build it unless it's already showing. */
+    async show() {
+      visible = true;
+      watch();
+      renderAi();
+      const repo = app.repo();
+      if (!repo) return;
+      renderHead();
+      if (!built || built.repo !== repo) {
+        setBuilding(true);
+        showProblemsLoading();
+      }
+      try {
+        const { drafts } = await loadDrafts(app.gh(), repo);
+        if (app.repo() !== repo) return;
+        const draft = newestDraft(drafts);
+        newest = draft ? { repo, name: draft.name } : null;
+        if (!app.branchChosen()) app.useBranch(draft ? draft.name : MANUSCRIPT_BRANCH, { chosen: false });
+      } catch (err) {
+        app.log(`Couldn't find ${repo}'s newest draft, so this previews ${app.branch()}: ${err.message}`, "err");
+      }
+      if (app.repo() !== repo || !visible) return;
+      renderPicker(repo);
+      await refresh();
+      if (app.repo() === repo && !app.isBusy()) setBuilding(false);
+    },
+
+    /** The author left the Preview tab: stop watching for new writing. */
+    hide() {
+      visible = false;
+      clearInterval(timer);
+    },
+
+    /** Another book is opening. */
+    clear() {
+      built = null;
+      newest = null;
+      items = [];
+      $("preview-steps").replaceChildren();
+      $("preview-steps").hidden = true;
+      $("preview-status").textContent = "";
+      $("preview-pick").hidden = true;
+      $("preview-other").setAttribute("aria-expanded", "false");
+      $("preview-pick-select").replaceChildren();
+      setBuilding(true);
+      showProblemsLoading();
+      renderHead();
+    },
+  };
+}
