@@ -22,7 +22,9 @@ The GitHub token stays in the browser, or in the author's own UseMyCloud hub (`j
 
 1. The AI assistant pushes its work to a branch of the book repository.
 2. **Preview** downloads that branch's source and builds the whole book in a Web Worker with pandoc.wasm and the build
-   library in the repository's `build/`. The built pages are served to an iframe by a service worker (`sw.js`). The check panel lists
+   library in the repository's `build/`. The built pages are shown from the preview site,
+   preview.availabooks.org (`preview-host/`), an origin of its own so a book's scripts can't reach Author Tools or the
+   GitHub token. The check panel lists
    broken links, figure references, images and so on, with links to the lines.
 3. **Merge into manuscript** merges the branch into `manuscript`, a separate action in the Publish step.
 4. **Stage** builds `manuscript` the same way and replaces the `site` branch with the build (one commit, no history; unchanged pages, images and narration
@@ -57,7 +59,8 @@ be published.
 | `js/github.js` | GitHub's REST and Git Data APIs: commits with retry, `replaceBranch`, merges, Pages, workflows, the audio branch |
 | `js/book-source.js`, `js/blob-cache.js` | Loading a branch's source; blobs cached in IndexedDB by sha |
 | `js/preview/` | The build worker (`worker.js`, bundled to `gen/worker.js`) and the page side of previewing (`host.js`) |
-| `sw.js` | Serves previews from Cache Storage; asks the page for images and clips on demand |
+| `js/preview/frame.js` | Sends each build to the preview site, in the preview frame or a tab of its own, and answers its requests for images and clips (fetched here, with the token) |
+| `preview-host/` | **preview.availabooks.org**, where previews run, deployed on its own (`.github/workflows/deploy-preview-host.yml`): a page that takes builds from Author Tools only (`public/origins.js` pairs each Author Tools with its preview site), and a service worker that serves them from Cache Storage, with byte ranges so Safari plays narration. Locally, `npm run serve` serves it on the next port |
 | `js/publish.js` | The publish flow |
 | `js/instructions.js` | Installing and updating the AI instructions and workflows in a book repository |
 | `js/audio/` | Narration (moved from the audio manager): the book's clips in book order, each line with its words and an Upload button; the commit queue; the bridge both narration extensions call (`listClips`, `queueClip`, `readJson`/`writeJson` for `narration.json` and `pronunciations.json`, and for Page Narration `readConfigNarration` and `setNarrationVoice`, which read and commit `config.json`'s voices on `manuscript`). The order comes from `clip-order.json`, which the build writes and Stage saves on the `site` branch, so it matches the staged book |

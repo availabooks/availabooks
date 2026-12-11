@@ -26,7 +26,7 @@ what is still open. Status as of December 2026.
 | The app (`index.html`, `js/app.js`) | Eight numbered steps that open and close: Connect, Choose the book, Configure, Chapters, Preview, Publish, Audio and the activity log; New book |
 | `js/file-editor.js`, `js/chapters.js` | Editing `config.json`, `AGENTS.md` and chapter markdown on a branch, one commit per save |
 | `build/` | **The book build library**: book files in, site files out, with pandoc.wasm. Runs unchanged in a browser (a Web Worker here) and in Node (tests, `scripts/build-local.mjs`) |
-| `sw.js` | A service worker that serves built previews from Cache Storage to an iframe |
+| `preview-host/` | preview.availabooks.org: where previews run, on an origin of their own so a previewed book's scripts can't reach Author Tools or the author's GitHub token. Static files on Cloudflare: a page that takes builds only from Author Tools, and a service worker that serves them from Cache Storage. Images and narration are still downloaded by Author Tools, which passes them on |
 | `js/publish.js`, `js/github.js`, `js/live-watch.js` | Merge into `manuscript`; Stage (build, replace the `site` branch in one commit, start the book's `pages.yml`); Publish (point `published` at the staged commit, ask publish.availabooks.org to deploy, watch for it going live) |
 | `instructions/` | What AI assistants follow: the house writing guide (`skill/`, installed in each book as `.claude/skills/availabooks/`), the managed block of each book's `AGENTS.md`, and a new book's starter files |
 | `instructions/workflows/` | `pages.yml`, the workflow Stage installs in book repos: puts the `site` branch on the book's GitHub Pages with a search index |
@@ -67,6 +67,15 @@ what is still open. Status as of December 2026.
 - **One book at a time.** An author picks a book and works on it for a long time, so the page is a column of numbered
   steps rather than a book list beside tabs. Connect and Choose fold away once a book is open, and the branch picker
   stays at the top.
+- **Previews run apart from Author Tools.** A book is code: chapters can carry raw HTML and books load their own
+  scripts, often written by an AI and not yet read by anyone. So previews run on preview.availabooks.org, not on
+  author.availabooks.org where the GitHub token is, and its frame is sandboxed so a book can't move Author Tools to
+  another page. It's static files, with no server of ours: the build still happens in the author's browser, which
+  hands the pages over with `postMessage`, and Author Tools still downloads images and narration (it has the token)
+  when the preview asks. The preview site is a subdomain, the same site as Author Tools, so browsers treat it as
+  first-party and its service worker and storage work in the frame, Safari included. Browsers keep a frame's storage
+  apart from a tab's (Safari even on the same site), so "Open in a new tab" sends the tab its own copy, with a
+  MessagePort, and the tab drops its link to Author Tools before the book loads.
 - **A book says it's a book.** A repository is listed when its `config.json` has a numeric top-level
   `"availabooksVersion"` (now `1`), not merely a `config.json`. The number leaves room to change the format later.
 - **The clip list comes from the build.** Clip ids are hashes of the words, so only the build knows which clips a

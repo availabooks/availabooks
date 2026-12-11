@@ -1,0 +1,46 @@
+<!doctype html>
+<!--
+  Book previews for Author Tools (author.availabooks.org). Author Tools builds a book in the browser and
+  sends its pages here; this page stores them for sw.js to serve and shows the book in the frame below.
+  It runs on its own origin so a previewed book's scripts can't reach Author Tools or the author's GitHub
+  token. Opened on its own, it explains itself.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Book preview</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #fff;
+      }
+      #book {
+        display: block;
+        width: 100%;
+        height: 100%;
+        border: 0;
+      }
+      #about {
+        max-width: 34rem;
+        margin: 3rem auto;
+        padding: 0 1.25rem;
+        font: 17px/1.55 system-ui, sans-serif;
+        color: #1d2330;
+      }
+    </style>
+    <script type="module" src="host.js"></script>
+  </head>
+  <body>
+    <div id="about" hidden>
+      <h1>Book previews</h1>
+      <p>
+        This is where <a href="https://author.availabooks.org/">Author Tools</a> shows previews of books. This
+        preview has closed: open the book in Author Tools and preview it again.
+      </p>
+    </div>
+    <iframe id="book" title="Book preview" hidden></iframe>
+  </body>
+</html>

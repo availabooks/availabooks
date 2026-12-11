@@ -19,7 +19,17 @@ import { createFileEditor } from "./file-editor.js";
 import { createChaptersPanel } from "./chapters.js";
 import { checkConfigText, isBookConfig } from "./book-config.js";
 import { loadBookSource } from "./book-source.js";
-import { fetchCatalog, fetchTemplate, loadAudio, pagesUrl, publishTarget, runBuild, startServiceWorker, storePreview } from "./preview/host.js";
+import {
+  fetchCatalog,
+  fetchTemplate,
+  forgetOldPreviews,
+  loadAudio,
+  openPreviewTab,
+  pagesUrl,
+  publishTarget,
+  runBuild,
+  showPreview,
+} from "./preview/host.js";
 import { buildInfo, mergeIntoManuscript, publishStaged, PublishError, stage, withNarrationOn } from "./publish.js";
 import { stepList } from "./steps.js";
 import { requestDeploy, watchLive } from "./live-watch.js";
@@ -887,6 +897,12 @@ $("branch-select").addEventListener("change", () => {
   reloadSteps();
 });
 
+// The preview opens in a tab of its own through the preview site, which gets its own copy of the build.
+$("preview-open").addEventListener("click", (event) => {
+  event.preventDefault();
+  openPreviewTab().catch((err) => log(`Couldn't open the preview in a new tab: ${err.message}`, "err"));
+});
+
 // ----- Phone view: the preview in a phone's frame, at a phone's width ------
 
 const PHONE_KEY = "author-tools.previewPhone";
@@ -1041,9 +1057,8 @@ $("preview-build").addEventListener("click", async () => {
       return;
     }
     progress("Showing the preview…");
-    const url = await storePreview({ gh: state.gh, source, site: result.site, audio: narration });
+    const url = await showPreview({ iframe: $("preview-frame"), gh: state.gh, source, site: result.site, audio: narration });
     if (state.repo !== repo) return;
-    $("preview-frame").src = url;
     $("preview-open").href = url;
     renderPhoneTime();
     $("preview-branch").textContent = branch;
@@ -1692,7 +1707,7 @@ const audio = createAudioPanel({
 (async () => {
   renderLogSummary();
   audio.start();
-  startServiceWorker().catch((err) => log(err.message, "err"));
+  forgetOldPreviews().catch((err) => console.warn("Couldn't remove previews an earlier version left:", err));
   fetchCatalog();
   const stored = storedToken();
   if (stored) {

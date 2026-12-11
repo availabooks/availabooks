@@ -328,7 +328,14 @@
                       <svg viewBox="0 0 26 12" width="26" height="12"><rect x="0.5" y="0.5" width="22" height="11" rx="3.5" fill="none" stroke="currentColor" opacity="0.45"/><rect x="2.5" y="2.5" width="16" height="7" rx="2"/><rect x="24" y="4" width="1.5" height="4" rx="0.75" opacity="0.45"/></svg>
                     </span>
                   </div>
-                  <iframe id="preview-frame" title="Book preview"></iframe>
+                  <!-- The preview site (preview-host/), its own origin: a book's scripts can't reach this page or the
+                       GitHub token, and the sandbox stops them moving this page elsewhere. -->
+                  <iframe
+                    id="preview-frame"
+                    title="Book preview"
+                    sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
+                    allow="clipboard-write; fullscreen; autoplay"
+                  ></iframe>
                   <span class="phone-home" aria-hidden="true"></span>
                 </div>
               </div>
