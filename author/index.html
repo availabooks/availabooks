@@ -199,210 +199,276 @@
 
       <!-- One book. Its sections below are still the numbered steps; later rounds turn them into the book's own screens. -->
       <section class="view" data-view="book" hidden>
-      <div id="book-bar" class="book-bar">
-        <div>
-          <a href="#/books" class="back-link">← Your books</a>
-          <h1 id="repo-title"></h1>
-          <p class="muted">
-            <span id="repo-target" class="pill"></span>
-            <a id="repo-site-link" target="_blank" rel="noopener">published book</a> ·
-            <span id="repo-staged" hidden><a id="repo-staged-link" target="_blank" rel="noopener">staged copy</a> ·</span>
-            <a id="repo-github-link" target="_blank" rel="noopener">on GitHub</a>
-          </p>
-        </div>
-        <div class="repo-links">
-          <label title="Configure, Chapters, Preview and Merge work on this branch">Branch <select id="branch-select"></select></label>
-          <button id="repo-refresh">Refresh</button>
-        </div>
-      </div>
-
-      <!-- 3. Configure -->
-      <details class="step disabled" data-step="configure">
-        <summary><span class="step-num">3</span><span class="step-title">Configure</span><span class="step-sum" id="sum-configure"></span></summary>
-        <div class="step-body">
-          <ul id="setup-notes" class="setup-notes"></ul>
-
-          <div class="sub-card">
-            <h3>config.json</h3>
-            <p class="hint">
-              The book's title, authors, chapters and settings, on the chosen branch. Saving checks that it's valid JSON and still
-              has <code>availabooksVersion</code>, <code>title</code>, <code>authors</code> and <code>appSlug</code>.
+        <header class="book-head">
+          <div class="book-head-row">
+            <div class="book-head-title">
+              <a href="#/books" class="back-link">← Your books</a>
+              <h1 id="repo-title" class="display"></h1>
+              <span id="repo-target" class="chip"></span>
+            </div>
+            <p class="book-links">
+              <span id="repo-site" hidden><a id="repo-site-link" target="_blank" rel="noopener">View your book ↗</a> ·</span>
+              <span id="repo-staged" hidden><a id="repo-staged-link" target="_blank" rel="noopener">review copy ↗</a> ·</span>
+              <a id="repo-github-link" target="_blank" rel="noopener">on GitHub ↗</a>
             </p>
-            <div id="config-editor"></div>
           </div>
+          <nav aria-label="This book" class="book-tabs">
+            <a data-tab="overview">Overview</a>
+            <a data-tab="chapters">Chapters</a>
+            <a data-tab="preview">Preview and publish</a>
+            <a data-tab="narration">Narration</a>
+            <a data-tab="settings">Settings</a>
+          </nav>
+        </header>
 
-          <div class="sub-card" id="instr-card">
-            <h3>Instructions for AI assistants</h3>
-            <p>
-              The book carries the house rules for writing it, in <code>.claude/skills/availabooks/</code>, and its
-              <code>AGENTS.md</code> tells every assistant (Claude, Codex, Copilot, Cursor and others) to read them. Adding or
-              updating them commits to <code>manuscript</code>.
-            </p>
-            <p id="instr-status"></p>
-            <ul id="instr-files" class="file-list"></ul>
-            <button id="instr-update" class="primary" hidden>Update the instructions</button>
-            <p id="instr-result" class="hint"></p>
-          </div>
+        <!-- The branch the Chapters, Preview and publish and Settings tabs work on. -->
+        <div id="book-bar" class="branch-bar" hidden>
+          <label title="Chapters, Preview and Merge work on this branch">Working on <select id="branch-select"></select></label>
+          <button id="repo-refresh" type="button">Refresh</button>
+        </div>
 
-          <div class="sub-card">
-            <h3>AGENTS.md</h3>
-            <p class="hint">
-              Your own rules for this book go here, on the chosen branch, outside the part between the
-              <code>availabooks:start</code> and <code>availabooks:end</code> markers, which this page keeps.
-            </p>
-            <div id="agents-editor"></div>
+        <!-- Overview: the book's home (js/views/book-home.js). -->
+        <div class="tab-panel" data-panel="overview">
+          <div class="book-home">
+            <div class="home-main">
+              <section id="next-step" class="card next-step" aria-labelledby="next-title" aria-busy="true">
+                <span id="next-eyebrow" class="eyebrow">Next step</span>
+                <h2 id="next-title" class="display"></h2>
+                <div id="next-text"></div>
+                <ol id="next-progress" class="progress" aria-label="Where this writing is">
+                  <li><span class="bar"></span><span class="label">Written</span></li>
+                  <li><span class="bar"></span><span class="label">Preview it</span></li>
+                  <li><span class="bar"></span><span class="label">Publish</span></li>
+                </ol>
+                <div id="next-actions" class="actions"></div>
+              </section>
+
+              <section class="card" aria-labelledby="home-chapters-title">
+                <div class="card-title-row">
+                  <h2 id="home-chapters-title">Chapters</h2>
+                  <span class="muted small">To make a small fix yourself, choose Edit</span>
+                </div>
+                <ol id="home-chapter-list" class="home-chapters"></ol>
+              </section>
+            </div>
+
+            <aside class="home-side">
+              <section id="ai-card" class="card" aria-labelledby="ai-title">
+                <h2 id="ai-title">Write with your own AI</h2>
+                <p>Use whichever AI you like. Your book carries the Availabooks house style, so any assistant that can open it knows how to write it.</p>
+                <label class="field">Your AI
+                  <select id="ai-choice"></select>
+                </label>
+                <a id="ai-open" class="button dark" target="_blank" rel="noopener"></a>
+                <p id="ai-how" class="hint"></p>
+                <h3 class="eyebrow">Things you can say</h3>
+                <div id="ai-prompts" class="prompts"></div>
+                <p id="ai-copied" class="hint" role="status"></p>
+              </section>
+
+              <section id="listen-card" class="card" aria-labelledby="listen-title">
+                <h2 id="listen-title">Let readers listen</h2>
+                <p id="listen-text"></p>
+                <a id="listen-go" data-tab="narration"></a>
+              </section>
+            </aside>
           </div>
         </div>
-      </details>
 
-      <!-- 4. Chapters -->
-      <details class="step disabled" data-step="chapters">
-        <summary><span class="step-num">4</span><span class="step-title">Chapters</span><span class="step-sum" id="sum-chapters"></span></summary>
-        <div class="step-body">
-          <div class="chapters">
-            <div class="chapter-nav">
-              <ul id="chapter-list"></ul>
-              <button id="chapter-new" class="small-btn">New chapter</button>
-              <p id="chapters-status" class="hint"></p>
-            </div>
-            <div id="chapter-editor"></div>
-          </div>
-        </div>
-      </details>
-
-      <!-- 5. Preview -->
-      <details class="step disabled" data-step="preview">
-        <summary><span class="step-num">5</span><span class="step-title">Preview</span><span class="step-sum" id="sum-preview"></span></summary>
-        <div class="step-body">
-          <div class="row-between">
-            <p id="preview-status" class="hint">Build the branch to see it as readers will.</p>
-            <button id="preview-build" class="primary">Build preview</button>
-          </div>
-          <ul id="preview-steps" class="steps" aria-live="polite" hidden></ul>
-          <details id="check-box" hidden>
-            <summary id="check-summary"></summary>
-            <ul id="check-list" class="check-list"></ul>
-          </details>
-          <div class="preview-card" id="preview-card" hidden>
-            <div class="row-between">
-              <span class="hint">Preview of <b id="preview-branch"></b></span>
-              <a id="preview-open" target="_blank" rel="noopener">Open in a new tab</a>
-            </div>
-            <iframe id="preview-frame" title="Book preview"></iframe>
-          </div>
-        </div>
-      </details>
-
-      <!-- 6. Publish -->
-      <details class="step disabled" data-step="publish">
-        <summary><span class="step-num">6</span><span class="step-title">Publish</span><span class="step-sum" id="sum-publish"></span></summary>
-        <div class="step-body">
-          <div class="sub-card" id="merge-card" hidden>
-            <h3>Merge <span id="merge-branch-name"></span> into manuscript</h3>
-            <p id="merge-summary"></p>
-            <ul id="merge-files" class="file-list"></ul>
-            <div><button id="merge-go" class="primary">Merge into manuscript</button></div>
-            <p id="merge-status" class="hint"></p>
-          </div>
-          <div class="sub-card">
-            <h3>Stage manuscript</h3>
-            <p id="stage-explain"></p>
-            <p id="stage-state"></p>
-            <div id="narration-off" class="warn-note" hidden>
-              <p id="narration-off-text"></p>
-              <button id="narration-on">Turn narration on</button>
-              <span id="narration-on-status" class="hint"></span>
-            </div>
-            <div><button id="stage-go" class="primary">Stage</button></div>
-            <ul id="stage-steps" class="steps" aria-live="polite" hidden></ul>
-            <p id="stage-status" class="hint"></p>
-            <div id="stage-problems" hidden>
-              <ul id="stage-problem-list" class="check-list"></ul>
-              <p id="stage-anyway-note" class="hint" hidden>
-                Fix these in the book (ask your AI assistant), merge, and stage again. Or stage it as it is: the staged
-                copy shows the problems as they are.
-              </p>
-              <button id="stage-anyway" hidden>Stage anyway</button>
-            </div>
-          </div>
-          <div class="sub-card" id="publish-card" hidden>
-            <h3>Publish to availabooks.org</h3>
-            <p id="publish-explain"></p>
-            <p id="publish-state"></p>
-            <div><button id="publish-go" class="primary">Publish</button></div>
-            <ul id="publish-steps" class="steps" aria-live="polite" hidden></ul>
-            <p id="publish-status" class="hint"></p>
-          </div>
-          <div class="sub-card">
-            <div class="row-between">
-              <h3>Recent GitHub Pages runs</h3>
-              <button id="runs-refresh">Refresh</button>
-            </div>
-            <ul id="runs-list" class="runs-list"></ul>
-          </div>
-        </div>
-      </details>
-
-      <!-- 7. Audio -->
-      <details class="step disabled" data-step="audio">
-        <summary><span class="step-num">7</span><span class="step-title">Audio</span><span class="step-sum" id="sum-audio"></span></summary>
-        <div class="step-body">
-          <div class="sub-card">
-            <div class="row-between">
-              <div>
-                <h3>Narration</h3>
-                <p id="repo-summary" class="muted"></p>
-                <p id="narration-voices" class="muted"></p>
-                <p id="open-book-status" class="hint"></p>
+        <div class="tab-panel" data-panel="chapters" hidden>
+        <!-- Chapters -->
+        <details class="step disabled" data-step="chapters">
+          <summary><span class="step-num">4</span><span class="step-title">Chapters</span><span class="step-sum" id="sum-chapters"></span></summary>
+          <div class="step-body">
+            <div class="chapters">
+              <div class="chapter-nav">
+                <ul id="chapter-list"></ul>
+                <button id="chapter-new" class="small-btn">New chapter</button>
+                <p id="chapters-status" class="hint"></p>
               </div>
-              <div class="repo-links">
-                <button id="open-book" class="primary" title="Open the published book in another tab for narration">Open the book</button>
-                <a id="repo-branch-link" target="_blank" rel="noopener">audio branch</a>
-              </div>
+              <div id="chapter-editor"></div>
             </div>
-            <details>
-              <summary>How narration works</summary>
-              <ol>
-                <li><b>The published book</b>: the VoiceWave Narration extension reads every chapter's text from it.</li>
-                <li><b>VoiceWave</b> (<code>space.voicewave.ai</code>, logged in): the extension makes each clip there.</li>
-                <li><b>This page</b>, signed in: each clip comes here and is committed to the book's <code>audio</code> branch.</li>
-              </ol>
-              <p>Keep all three open while a book is being narrated. Staging again puts the new clips in the book (and on availabooks.org, publishing that).</p>
+          </div>
+        </details>
+        </div>
+
+        <div class="tab-panel" data-panel="preview" hidden>
+        <!-- Preview -->
+        <details class="step disabled" data-step="preview">
+          <summary><span class="step-num">5</span><span class="step-title">Preview</span><span class="step-sum" id="sum-preview"></span></summary>
+          <div class="step-body">
+            <div class="row-between">
+              <p id="preview-status" class="hint">Build the branch to see it as readers will.</p>
+              <button id="preview-build" class="primary">Build preview</button>
+            </div>
+            <ul id="preview-steps" class="steps" aria-live="polite" hidden></ul>
+            <details id="check-box" hidden>
+              <summary id="check-summary"></summary>
+              <ul id="check-list" class="check-list"></ul>
             </details>
+            <div class="preview-card" id="preview-card" hidden>
+              <div class="row-between">
+                <span class="hint">Preview of <b id="preview-branch"></b></span>
+                <a id="preview-open" target="_blank" rel="noopener">Open in a new tab</a>
+              </div>
+              <iframe id="preview-frame" title="Book preview"></iframe>
+            </div>
           </div>
+        </details>
 
-          <div class="sub-card" id="pending-card">
-            <div class="row-between">
-              <h3>Waiting to commit <span id="pending-count" class="muted"></span></h3>
-              <div>
-                <button id="commit-now" class="primary">Commit now</button>
+        <!-- Publish -->
+        <details class="step disabled" data-step="publish">
+          <summary><span class="step-num">6</span><span class="step-title">Publish</span><span class="step-sum" id="sum-publish"></span></summary>
+          <div class="step-body">
+            <div class="sub-card" id="merge-card" hidden>
+              <h3>Merge <span id="merge-branch-name"></span> into manuscript</h3>
+              <p id="merge-summary"></p>
+              <ul id="merge-files" class="file-list"></ul>
+              <div><button id="merge-go" class="primary">Merge into manuscript</button></div>
+              <p id="merge-status" class="hint"></p>
+            </div>
+            <div class="sub-card">
+              <h3>Stage manuscript</h3>
+              <p id="stage-explain"></p>
+              <p id="stage-state"></p>
+              <div id="narration-off" class="warn-note" hidden>
+                <p id="narration-off-text"></p>
+                <button id="narration-on">Turn narration on</button>
+                <span id="narration-on-status" class="hint"></span>
+              </div>
+              <div><button id="stage-go" class="primary">Stage</button></div>
+              <ul id="stage-steps" class="steps" aria-live="polite" hidden></ul>
+              <p id="stage-status" class="hint"></p>
+              <div id="stage-problems" hidden>
+                <ul id="stage-problem-list" class="check-list"></ul>
+                <p id="stage-anyway-note" class="hint" hidden>
+                  Fix these in the book (ask your AI assistant), merge, and stage again. Or stage it as it is: the staged
+                  copy shows the problems as they are.
+                </p>
+                <button id="stage-anyway" hidden>Stage anyway</button>
               </div>
             </div>
-            <p id="commit-status" class="hint"></p>
-            <ul id="pending-list" class="clip-list"></ul>
-          </div>
-
-          <div class="sub-card">
-            <div class="row-between">
-              <h3>Clips <span id="clip-count" class="muted"></span></h3>
-              <div class="clip-tools">
-                <input id="clip-filter" type="search" placeholder="Filter by words, id or voice" />
-                <label class="check small"><input id="clip-missing-only" type="checkbox" /> Only clips without audio</label>
-                <button id="delete-selected" class="danger" disabled>Delete selected</button>
-              </div>
+            <div class="sub-card" id="publish-card" hidden>
+              <h3>Publish to availabooks.org</h3>
+              <p id="publish-explain"></p>
+              <p id="publish-state"></p>
+              <div><button id="publish-go" class="primary">Publish</button></div>
+              <ul id="publish-steps" class="steps" aria-live="polite" hidden></ul>
+              <p id="publish-status" class="hint"></p>
             </div>
-            <p id="clip-source" class="hint"></p>
-            <p class="hint">
-              Each line is one clip, in the order readers hear them. <b>Upload</b> saves an MP3 as that clip (replacing
-              any recording it had); the clip is committed to the <code>audio</code> branch a moment later.
-            </p>
-            <ul id="clip-list" class="clip-list"></ul>
-            <button id="clip-more" hidden>Show more</button>
-            <input id="clip-file" type="file" accept=".mp3,audio/mpeg" hidden />
+            <div class="sub-card">
+              <div class="row-between">
+                <h3>Recent GitHub Pages runs</h3>
+                <button id="runs-refresh">Refresh</button>
+              </div>
+              <ul id="runs-list" class="runs-list"></ul>
+            </div>
           </div>
+        </details>
         </div>
-      </details>
 
+        <div class="tab-panel" data-panel="narration" hidden>
+        <!-- Audio -->
+        <details class="step disabled" data-step="audio">
+          <summary><span class="step-num">7</span><span class="step-title">Audio</span><span class="step-sum" id="sum-audio"></span></summary>
+          <div class="step-body">
+            <div class="sub-card">
+              <div class="row-between">
+                <div>
+                  <h3>Narration</h3>
+                  <p id="repo-summary" class="muted"></p>
+                  <p id="narration-voices" class="muted"></p>
+                  <p id="open-book-status" class="hint"></p>
+                </div>
+                <div class="repo-links">
+                  <button id="open-book" class="primary" title="Open the published book in another tab for narration">Open the book</button>
+                  <a id="repo-branch-link" target="_blank" rel="noopener">audio branch</a>
+                </div>
+              </div>
+              <details>
+                <summary>How narration works</summary>
+                <ol>
+                  <li><b>The published book</b>: the VoiceWave Narration extension reads every chapter's text from it.</li>
+                  <li><b>VoiceWave</b> (<code>space.voicewave.ai</code>, logged in): the extension makes each clip there.</li>
+                  <li><b>This page</b>, signed in: each clip comes here and is committed to the book's <code>audio</code> branch.</li>
+                </ol>
+                <p>Keep all three open while a book is being narrated. Staging again puts the new clips in the book (and on availabooks.org, publishing that).</p>
+              </details>
+            </div>
+
+            <div class="sub-card" id="pending-card">
+              <div class="row-between">
+                <h3>Waiting to commit <span id="pending-count" class="muted"></span></h3>
+                <div>
+                  <button id="commit-now" class="primary">Commit now</button>
+                </div>
+              </div>
+              <p id="commit-status" class="hint"></p>
+              <ul id="pending-list" class="clip-list"></ul>
+            </div>
+
+            <div class="sub-card">
+              <div class="row-between">
+                <h3>Clips <span id="clip-count" class="muted"></span></h3>
+                <div class="clip-tools">
+                  <input id="clip-filter" type="search" placeholder="Filter by words, id or voice" />
+                  <label class="check small"><input id="clip-missing-only" type="checkbox" /> Only clips without audio</label>
+                  <button id="delete-selected" class="danger" disabled>Delete selected</button>
+                </div>
+              </div>
+              <p id="clip-source" class="hint"></p>
+              <p class="hint">
+                Each line is one clip, in the order readers hear them. <b>Upload</b> saves an MP3 as that clip (replacing
+                any recording it had); the clip is committed to the <code>audio</code> branch a moment later.
+              </p>
+              <ul id="clip-list" class="clip-list"></ul>
+              <button id="clip-more" hidden>Show more</button>
+              <input id="clip-file" type="file" accept=".mp3,audio/mpeg" hidden />
+            </div>
+          </div>
+        </details>
+        </div>
+
+        <div class="tab-panel" data-panel="settings" hidden>
+        <!-- Configure -->
+        <details class="step disabled" data-step="configure">
+          <summary><span class="step-num">3</span><span class="step-title">Configure</span><span class="step-sum" id="sum-configure"></span></summary>
+          <div class="step-body">
+            <ul id="setup-notes" class="setup-notes"></ul>
+
+            <div class="sub-card">
+              <h3>config.json</h3>
+              <p class="hint">
+                The book's title, authors, chapters and settings, on the chosen branch. Saving checks that it's valid JSON and still
+                has <code>availabooksVersion</code>, <code>title</code>, <code>authors</code> and <code>appSlug</code>.
+              </p>
+              <div id="config-editor"></div>
+            </div>
+
+            <div class="sub-card" id="instr-card">
+              <h3>Instructions for AI assistants</h3>
+              <p>
+                The book carries the house rules for writing it, in <code>.claude/skills/availabooks/</code>, and its
+                <code>AGENTS.md</code> tells every assistant (Claude, Codex, Copilot, Cursor and others) to read them. Adding or
+                updating them commits to <code>manuscript</code>.
+              </p>
+              <p id="instr-status"></p>
+              <ul id="instr-files" class="file-list"></ul>
+              <button id="instr-update" class="primary" hidden>Update the instructions</button>
+              <p id="instr-result" class="hint"></p>
+            </div>
+
+            <div class="sub-card">
+              <h3>AGENTS.md</h3>
+              <p class="hint">
+                Your own rules for this book go here, on the chosen branch, outside the part between the
+                <code>availabooks:start</code> and <code>availabooks:end</code> markers, which this page keeps.
+              </p>
+              <div id="agents-editor"></div>
+            </div>
+          </div>
+        </details>
+        </div>
       </section>
 
       <!-- 8. Activity log -->
