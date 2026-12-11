@@ -10,162 +10,201 @@
   </head>
   <body>
     <header class="topbar">
-      <div class="brand">
-        <h1>Availabooks Author Tools</h1>
-        <span class="subtitle">Write, preview, publish and narrate your book · <a href="start.html">Getting started</a></span>
-      </div>
+      <a class="brand" href="#/books">
+        <span class="brand-name">Availabooks</span>
+        <span class="subtitle">for authors</span>
+      </a>
       <div class="topbar-right">
         <span id="ext-status" class="pill pill-off" title="The VoiceWave Narration extension sends narration clips to this page">Extension not connected</span>
-        <span id="user-box" hidden>
-          <img id="user-avatar" alt="" />
-          <span id="user-login"></span>
-        </span>
+        <a href="start.html">Help</a>
+        <details id="user-box" class="user-menu" hidden>
+          <summary aria-label="Your account">
+            <img id="user-avatar" alt="" />
+          </summary>
+          <div class="menu">
+            <p>Signed in to GitHub as <b id="user-login"></b>, with the <span id="token-source"></span>.</p>
+            <button id="sign-out" type="button">Sign out on this device</button>
+            <button id="sign-out-forget" type="button" hidden>Sign out and delete the token from my cloud</button>
+          </div>
+        </details>
       </div>
     </header>
 
     <main>
-      <!-- Each step is a <details>; js/steps-ui.js opens, closes and disables them. -->
+      <!-- Each screen is a <section class="view">; js/views.js shows one at a time. -->
 
-      <!-- 1. Connect -->
-      <details class="step" data-step="connect">
-        <summary><span class="step-num">1</span><span class="step-title">Connect</span><span class="step-sum" id="sum-connect">Signing in…</span></summary>
-        <div class="step-body">
-          <p id="connect-status" class="hint" hidden></p>
-          <section id="sign-in" hidden>
-            <div id="cloud-sign-in" class="cloud-box">
-              <h3>Use the token saved in your cloud</h3>
-              <p class="hint">
-                If you saved your token in your own <a href="https://usemycloud.org" target="_blank" rel="noopener">UseMyCloud</a>
-                hub, connect it and you're signed in. The token is saved encrypted in your own cloud; only this page can unlock it.
-              </p>
-              <form id="cloud-form">
-                <input id="cloud-hub" placeholder="Your cloud name" autocomplete="off" />
-                <button type="submit">Connect my cloud</button>
-              </form>
-              <p id="cloud-error" class="error"></p>
-            </div>
-
-            <h3>Or paste a GitHub token</h3>
-            <p id="cloud-replace-note" class="warn-note" hidden></p>
-            <p>
-              Your book lives in a GitHub repository, and this page works on it directly. It runs entirely in your browser: the
-              token is sent only to GitHub.
+      <!-- Sign in -->
+      <section class="view" data-view="sign-in" hidden>
+        <p id="connect-status" class="hint" role="status" hidden></p>
+        <div id="sign-in" class="sign-in" hidden>
+          <div class="sign-in-main">
+            <h1 class="display">Write your book with your own AI. We'll put it online.</h1>
+            <p class="lead">
+              Use the AI assistant you already have, such as Claude, ChatGPT or Copilot, to write your book. Availabooks teaches it the
+              house style, shows you the book exactly as readers will see it, and publishes it as a free online book anyone can read,
+              search and listen to.
             </p>
-            <ol>
-              <li>
-                Make a
-                <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained token</a>.
-                Set <b>Resource owner</b> to the account that owns your books, choose <b>All repositories</b> (so New book works) or
-                just your book repositories, and give it these <b>Repository permissions</b>:
-                <ul class="perms">
-                  <li><b>Contents: Read and write</b>: to read and edit your chapters and save builds and narration.</li>
-                  <li><b>Workflows: Read and write</b>: to install the workflow that puts your book online.</li>
-                  <li><b>Actions: Read and write</b>: to start that workflow and show how it went.</li>
-                  <li><b>Pages: Read and write</b>: to turn on GitHub Pages for your book.</li>
-                  <li><b>Administration: Read and write</b>: only to make new book repositories.</li>
-                </ul>
-              </li>
-              <li>Paste it here.</li>
-            </ol>
-            <form id="sign-in-form">
-              <input id="token-input" type="password" autocomplete="off" placeholder="github_pat_…" required />
-              <label class="check"><input id="remember-token" type="checkbox" checked /> Remember on this device</label>
-              <button type="submit" class="primary">Sign in</button>
+            <form id="cloud-form" class="cloud-form">
+              <label>Your Use My Cloud name
+                <input id="cloud-hub" autocomplete="username" placeholder="your-cloud-name" required />
+              </label>
+              <button type="submit" class="primary big">Sign in with Use My Cloud</button>
             </form>
-            <p id="sign-in-error" class="error"></p>
+            <p id="cloud-error" class="error" role="alert"></p>
             <p class="hint">
-              A classic token with the <code>repo</code> and <code>workflow</code> scopes works too. An organization may need to
-              approve a fine-grained token before it works.
+              New to Availabooks? <a href="https://usemycloud.org" target="_blank" rel="noopener">Make your free Use My Cloud account</a>,
+              then come back. You'll connect it to GitHub once, and never think about it again.
             </p>
-          </section>
-
-          <section id="signed-in" hidden>
-            <p>Signed in to GitHub as <b id="signed-in-login"></b>, with the <span id="token-source"></span>.</p>
-            <div id="cloud-offer" class="offer-box" hidden>
+            <details class="explain">
+              <summary>What's Use My Cloud?</summary>
               <p>
-                <b>Save this token to your own cloud</b> so you don't have to paste it again on another computer or browser. It's
-                encrypted before it leaves this page.
+                Your own private space online, which Availabooks works through. It keeps your sign-ins safe, including the connection to
+                GitHub, where your book and every earlier version of it are saved and where your AI does its work. All of it belongs to
+                you, not to us, and you won't need to learn GitHub.
               </p>
-              <form id="cloud-offer-form">
-                <input id="cloud-offer-hub" placeholder="Your cloud name" autocomplete="off" />
-                <button type="submit" class="primary">Connect &amp; save</button>
-                <button type="button" id="cloud-offer-dismiss">Not now</button>
-                <a href="https://usemycloud.org" target="_blank" rel="noopener" class="hint">What's UseMyCloud?</a>
-              </form>
-              <p id="cloud-offer-error" class="error"></p>
-            </div>
-            <div class="button-row">
-              <button id="sign-out">Sign out on this device</button>
-              <button id="sign-out-forget" hidden>Sign out and delete the token from my cloud</button>
-            </div>
-          </section>
-        </div>
-      </details>
+            </details>
 
-      <!-- 2. Choose the book -->
-      <details class="step disabled" data-step="choose">
-        <summary><span class="step-num">2</span><span class="step-title">Choose the book</span><span class="step-sum" id="sum-choose"></span></summary>
-        <div class="step-body">
-          <div class="row-between">
-            <input id="repo-filter" type="search" placeholder="Filter your books" />
-            <button id="new-book-open" class="primary small-btn">New book</button>
-          </div>
-          <ul id="repo-list"></ul>
-          <p id="repo-status" class="hint"></p>
-          <details class="minor">
-            <summary>Open a repository by name</summary>
-            <p class="hint">
-              Only repositories whose <code>config.json</code> has <code>"availabooksVersion"</code> are listed above.
-            </p>
-            <form id="repo-manual">
-              <input id="repo-manual-input" placeholder="owner/repo" />
-              <button type="submit">Open</button>
-            </form>
-          </details>
-
-          <div id="new-book" class="sub-card" hidden>
-            <h3>New book</h3>
-            <p>
-              Makes a GitHub repository for the book, under your account or an organization, with a starter chapter, the instructions AI assistants
-              follow, and the workflow that publishes it to GitHub Pages.
-            </p>
-            <form id="new-book-form" class="stack">
-              <label>Title <input id="nb-title" required placeholder="An Introduction to …" /></label>
-              <label>Your name, as the author <input id="nb-author" required /></label>
-              <label>Owner <select id="nb-owner"></select></label>
-              <label>Repository name <input id="nb-repo" required pattern="[A-Za-z0-9._-]+" /></label>
-              <label class="check"><input id="nb-private" type="checkbox" /> Private repository</label>
-              <p class="hint">
-                A fine-grained token can only make repositories for the owner it was made for (its <b>Resource owner</b>),
-                and only when it has access to <b>All repositories</b>. A private repository still publishes a public book on GitHub Pages, but needs a paid GitHub plan for Pages.
+            <!-- Opened by itself when a connected cloud has no GitHub token yet; otherwise a way in without a cloud. -->
+            <details id="token-box" class="token-box">
+              <summary id="token-box-title">Sign in with a GitHub token instead</summary>
+              <p id="cloud-replace-note" class="warn-note" hidden></p>
+              <p>
+                Your book lives in a GitHub repository, and this page works on it directly. It runs entirely in your browser: the
+                token is sent only to GitHub.
               </p>
-              <div>
-                <button type="submit" class="primary">Make the book</button>
-                <button type="button" id="nb-cancel">Cancel</button>
-              </div>
-            </form>
-            <ul id="nb-steps" class="steps" aria-live="polite"></ul>
-            <p id="nb-status" class="hint"></p>
-            <div id="nb-done" hidden>
-              <h3>Your book is ready</h3>
               <ol>
                 <li>
-                  Open <a href="https://claude.ai/code" target="_blank" rel="noopener">Claude Code on the web</a>, connect GitHub if
-                  it asks, and start a session on <b id="nb-done-repo"></b>.
+                  Make a
+                  <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained token</a>.
+                  Set <b>Resource owner</b> to the account that owns your books, choose <b>All repositories</b> (so new books work) or
+                  just your book repositories, and give it these <b>Repository permissions</b>:
+                  <ul class="perms">
+                    <li><b>Contents: Read and write</b>: to read and edit your chapters and save builds and narration.</li>
+                    <li><b>Workflows: Read and write</b>: to install the workflow that puts your book online.</li>
+                    <li><b>Actions: Read and write</b>: to start that workflow and show how it went.</li>
+                    <li><b>Pages: Read and write</b>: to turn on GitHub Pages for your book.</li>
+                    <li><b>Administration: Read and write</b>: only to make new book repositories.</li>
+                  </ul>
                 </li>
-                <li>Say <i>"Let's plan the book."</i> The assistant interviews you and drafts a chapter list.</li>
-                <li>When it has pushed its work, come back here, pick its branch and press <b>Build preview</b>.</li>
+                <li>Paste it here.</li>
               </ol>
-              <button id="nb-done-open" class="primary">Open the book here</button>
-            </div>
+              <form id="sign-in-form" class="token-form">
+                <label class="sr-only" for="token-input">GitHub token</label>
+                <input id="token-input" type="password" autocomplete="off" placeholder="github_pat_…" required />
+                <label class="check" id="remember-token-label"><input id="remember-token" type="checkbox" checked /> Remember on this device</label>
+                <button type="submit" class="primary">Sign in</button>
+              </form>
+              <p id="sign-in-error" class="error" role="alert"></p>
+              <p class="hint">
+                A classic token with the <code>repo</code> and <code>workflow</code> scopes works too. An organization may need to
+                approve a fine-grained token before it works.
+              </p>
+            </details>
           </div>
-        </div>
-      </details>
 
-      <!-- The open book: shown once a book is chosen, and stays at the top. -->
-      <div id="book-bar" class="book-bar" hidden>
+          <aside class="card how-it-works">
+            <h2 class="eyebrow">How it works</h2>
+            <ol class="how-list">
+              <li><h3>Write with your own AI</h3><p>Open the AI you already use and point it at your book. Bring your manuscript and notes; it drafts and revises chapters with you, following the house style your book carries.</p></li>
+              <li><h3>Preview</h3><p>See the book exactly as readers will, with anything that needs fixing pointed out in plain words.</p></li>
+              <li><h3>Publish</h3><p>One button puts it online. Change it as often as you like; readers always see your latest published version.</p></li>
+            </ol>
+          </aside>
+        </div>
+      </section>
+
+      <!-- Your books -->
+      <section class="view" data-view="books" hidden>
+        <div class="view-head">
+          <div>
+            <h1 class="display">Your books</h1>
+            <p class="muted">Pick a book to keep working on it. We'll open the last one you used next time.</p>
+          </div>
+          <input id="repo-filter" type="search" placeholder="Find a book" aria-label="Find a book" hidden />
+        </div>
+
+        <div id="cloud-offer" class="offer-box" hidden>
+          <p>
+            <b>Save your GitHub token to your own cloud</b> so you don't have to paste it again on another computer or browser. It's
+            encrypted before it leaves this page.
+          </p>
+          <form id="cloud-offer-form">
+            <input id="cloud-offer-hub" placeholder="Your cloud name" autocomplete="off" aria-label="Your cloud name" />
+            <button type="submit" class="primary">Connect &amp; save</button>
+            <button type="button" id="cloud-offer-dismiss">Not now</button>
+            <a href="https://usemycloud.org" target="_blank" rel="noopener" class="hint">What's Use My Cloud?</a>
+          </form>
+          <p id="cloud-offer-error" class="error"></p>
+        </div>
+
+        <ul id="repo-list" class="shelf"></ul>
+        <p id="repo-status" class="hint" role="status"></p>
+
+        <details class="minor">
+          <summary>Open a book by its GitHub name</summary>
+          <p class="hint">
+            Only repositories whose <code>config.json</code> has <code>"availabooksVersion"</code> are on your shelf.
+          </p>
+          <form id="repo-manual">
+            <input id="repo-manual-input" placeholder="owner/repo" aria-label="Repository, as owner/repo" />
+            <button type="submit">Open</button>
+          </form>
+        </details>
+      </section>
+
+      <dialog id="new-book" class="dialog" aria-labelledby="nb-heading">
+        <div class="dialog-head">
+          <div>
+            <h2 id="nb-heading" class="display">Start a new book</h2>
+            <p class="muted">You can change both of these any time.</p>
+          </div>
+          <button type="button" id="nb-close" class="icon-btn close-btn" aria-label="Close">×</button>
+        </div>
+        <form id="new-book-form" class="stack">
+          <label>Title <input id="nb-title" required placeholder="For example: A Short History of Our Parish" /></label>
+          <label>Author name, as it should appear in the book
+            <input id="nb-author" required placeholder="For example: Rev. Jane Smith" />
+            <span class="hint">Writing with someone else? You can add co-authors later in the book's config.json.</span>
+          </label>
+          <details class="minor">
+            <summary>More options</summary>
+            <p class="hint">Where the book is kept on GitHub and whether its files are public. We choose sensible defaults from the title.</p>
+            <label>Owner <select id="nb-owner"></select></label>
+            <label>Repository name <input id="nb-repo" required pattern="[A-Za-z0-9._-]+" /></label>
+            <label class="check"><input id="nb-private" type="checkbox" /> Keep the book's files private</label>
+            <p class="hint">
+              A fine-grained token can only make repositories for the owner it was made for (its <b>Resource owner</b>),
+              and only when it has access to <b>All repositories</b>. A private repository still publishes a public book, but needs a
+              paid GitHub plan for GitHub Pages.
+            </p>
+          </details>
+          <div class="button-row end">
+            <button type="button" id="nb-cancel">Cancel</button>
+            <button type="submit" class="primary">Create my book</button>
+          </div>
+        </form>
+        <ul id="nb-steps" class="steps" aria-live="polite"></ul>
+        <p id="nb-status" class="hint"></p>
+        <div id="nb-done" hidden>
+          <h3>Your book is ready</h3>
+          <ol>
+            <li>
+              Open your AI, such as <a href="https://claude.ai/code" target="_blank" rel="noopener">Claude Code on the web</a>, connect
+              GitHub if it asks, and start a session on <b id="nb-done-repo"></b>.
+            </li>
+            <li>Say <i>"Let's plan the book."</i> The assistant interviews you and drafts a chapter list.</li>
+            <li>When it has saved some writing, come back here to preview it.</li>
+          </ol>
+          <button id="nb-done-open" class="primary">Open the book</button>
+        </div>
+      </dialog>
+
+      <!-- One book. Its sections below are still the numbered steps; later rounds turn them into the book's own screens. -->
+      <section class="view" data-view="book" hidden>
+      <div id="book-bar" class="book-bar">
         <div>
-          <h2 id="repo-title"></h2>
+          <a href="#/books" class="back-link">← Your books</a>
+          <h1 id="repo-title"></h1>
           <p class="muted">
             <span id="repo-target" class="pill"></span>
             <a id="repo-site-link" target="_blank" rel="noopener">published book</a> ·
@@ -365,6 +404,8 @@
           </div>
         </div>
       </details>
+
+      </section>
 
       <!-- 8. Activity log -->
       <details class="step" data-step="log">
