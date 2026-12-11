@@ -1472,7 +1472,10 @@ function renderOwners() {
       ? scope.owner
         ? `Your token only works on ${scope.owner}'s repositories, so the book goes there. To make a book for another account, sign in with a token made for it. ` +
           "Making books needs the token to have All repositories and Administration: Read and write."
-        : "Your token can't see any repositories yet, so this assumes it's for your own account. Making books needs a token with All repositories and Administration: Read and write."
+        : scope.owners.length > 1
+          ? "GitHub doesn't say which account your token was made for, and a fine-grained token can only make books for that one. " +
+            "Pick it here. Making books also needs the token to have All repositories and Administration: Read and write."
+          : "Your token can't see any repositories yet, so this assumes it's for your own account. Making books needs a token with All repositories and Administration: Read and write."
       : "A private repository still publishes a public book, but needs a paid GitHub plan for GitHub Pages.";
 }
 

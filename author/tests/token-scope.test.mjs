@@ -31,3 +31,27 @@ test("a classic token offers the user first, then each organization", () => {
   assert.deepEqual(scope, { kind: "classic", owner: null, owners: ["eli", "availabooks", "zeta"] });
   assert.deepEqual(tokenScope({ token: "ghp_x", login: "eli", repos: repos("availabooks/sql") }).owners, ["eli", "availabooks"]);
 });
+
+test("a fine-grained token that also sees other accounts' public repositories is for the owner of its private ones", () => {
+  const seen = [
+    { fullName: "availabooks/sql", private: false },
+    { fullName: "availabooks/js", private: true },
+    { fullName: "eli/notes", private: false },
+  ];
+  const scope = tokenScope({ token: "github_pat_x", login: "eli", repos: seen });
+  assert.deepEqual(scope, { kind: "fine-grained", owner: "availabooks", owners: ["availabooks"] });
+});
+
+test("a fine-grained token with only public repositories from several owners says it can't tell", () => {
+  const seen = [
+    { fullName: "eli/notes", private: false },
+    { fullName: "availabooks/sql", private: false },
+    { fullName: "availabooks/js", private: false },
+  ];
+  const scope = tokenScope({ token: "github_pat_x", login: "eli", repos: seen });
+  assert.deepEqual(scope, { kind: "fine-grained", owner: null, owners: ["availabooks", "eli"] });
+  assert.equal(
+    scopeSentence(scope, "eli"),
+    "This token can see books from availabooks and eli, but GitHub doesn't say which account it was made for.",
+  );
+});
