@@ -15,21 +15,9 @@ function fakeGitHub() {
     "draft/x": { "config.json": { sha: "c1", text: '{"availabooksVersion":1}' }, "chapters/01.md": { sha: "a1", text: "# One" } },
   };
   let n = 0;
-  const calls = { fileAt: 0 };
-  const repos = [
-    { fullName: "alice/book", pushedAt: "2026-12-10", description: "A book", private: false },
-    { fullName: "alice/notes", pushedAt: "2026-12-09", description: "", private: true },
-  ];
   return {
     branches,
-    calls,
-    repos,
-    async pushableRepos() {
-      return repos;
-    },
-    async fileAt(repo, path, ref = "manuscript") {
-      calls.fileAt++;
-      if (repo === "alice/notes") return path === "config.json" ? { text: "{}", sha: "x" } : null;
+    async fileAt(_repo, path, ref = "manuscript") {
       const file = branches[ref]?.[path];
       return file ? { text: file.text, sha: file.sha } : null;
     },
@@ -81,9 +69,36 @@ function fakeCloud() {
   };
 }
 
-function setup({ token = "t" } = {}) {
+/**
+ * GitHub's GraphQL endpoint for list_books: `repos` served 100 a page.
+ * Each repo: { name, config?: string | null, permission?, archived? }.
+ */
+function fakeGraphQL(repos) {
+  const calls = [];
+  async function fetch(url, init) {
+    assert.equal(url, "https://api.github.com/graphql");
+    const { variables } = JSON.parse(init.body);
+    calls.push({ variables, headers: init.headers });
+    const start = variables.after ? Number(variables.after) : 0;
+    const page = repos.slice(start, start + 100);
+    const nodes = page.map((r) => ({
+      nameWithOwner: r.name,
+      description: null,
+      isPrivate: false,
+      isArchived: Boolean(r.archived),
+      pushedAt: "2026-12-10T00:00:00Z",
+      viewerPermission: r.permission || "WRITE",
+      config: r.config === undefined || r.config === null ? null : { text: r.config },
+    }));
+    const end = start + page.length;
+    return Response.json({ data: { viewer: { repositories: { nodes, pageInfo: { hasNextPage: end < repos.length, endCursor: String(end) } } } } });
+  }
+  return { fetch, calls };
+}
+
+function setup({ token = "t", fetch } = {}) {
   const gh = fakeGitHub();
-  const tools = makeTools({ createGitHub: () => gh });
+  const tools = makeTools({ createGitHub: () => gh, fetch });
   const env = { GITHUB_TOKEN: token, CLOUD: fakeCloud() };
   const call = (name, args = {}) => tools.find((t) => t.name === name).handler(args, { env });
   return { gh, env, call, tools };
@@ -105,18 +120,29 @@ test("every tool has a description and an object schema", () => {
 
 test("without a token, tools say where to add one", async () => {
   const { call } = setup({ token: "" });
-  await assert.rejects(call("list_books"), /no GitHub token yet.*approve installing/);
+  await assert.rejects(call("list_books"), /no GitHub token yet.*dashboard/);
 });
 
-test("list_books lists only books and caches the checks", async () => {
-  const { call, gh } = setup();
-  assert.deepEqual((await call("list_books")).books.map((b) => b.repo), ["alice/book"]);
-  const reads = gh.calls.fileAt;
-  await call("list_books");
-  assert.equal(gh.calls.fileAt, reads, "unchanged repositories aren't read again");
-  gh.repos[1].pushedAt = "2026-12-11";
-  await call("list_books");
-  assert.equal(gh.calls.fileAt, reads + 1, "a pushed repository is checked again");
+test("list_books checks 100 repositories a request and lists only books", async () => {
+  const repos = Array.from({ length: 250 }, (_, i) => ({ name: `alice/repo-${i}`, config: "{}" }));
+  repos[3] = { name: "alice/book-a", config: '{"availabooksVersion":1}' };
+  repos[180] = { name: "alice/book-b", config: '{"availabooksVersion":1}' };
+  repos[5] = { name: "alice/archived-book", config: '{"availabooksVersion":1}', archived: true };
+  repos[6] = { name: "bob/read-only-book", config: '{"availabooksVersion":1}', permission: "READ" };
+  repos[7] = { name: "alice/no-config", config: null };
+  const github = fakeGraphQL(repos);
+  const { call } = setup({ fetch: github.fetch });
+  const result = await call("list_books");
+  assert.deepEqual(result.books.map((b) => b.repo), ["alice/book-a", "alice/book-b"]);
+  assert.equal(result.note, undefined);
+  assert.equal(github.calls.length, 3, "250 repositories take three requests");
+  assert.equal(github.calls[0].headers.Authorization, "Bearer t");
+  assert.equal(github.calls[0].headers["User-Agent"], "availabooks-author-package");
+});
+
+test("list_books says when GitHub refuses the token", async () => {
+  const { call } = setup({ fetch: async () => Response.json({ message: "Bad credentials" }, { status: 401 }) });
+  await assert.rejects(call("list_books"), /didn't accept the app's token/);
 });
 
 test("list_branches marks the branches only Author Tools writes", async () => {

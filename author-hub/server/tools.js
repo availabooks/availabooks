@@ -19,8 +19,24 @@ const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const BRANCH = /^[A-Za-z0-9._/-]{1,200}$/;
 const MAX_TEXT = 400_000; // characters returned by read_file
 const MAX_LIST = 1000; // paths returned by list_files
-const BOOK_CHECKS_PER_CALL = 30; // config.json reads per list_books call (Workers allow 50 subrequests)
-const BOOK_CACHE = ["cache", "books"]; // env.CLOUD.data collection and key
+const GRAPHQL = "https://api.github.com/graphql";
+const REPO_PAGES = 20; // 100 repositories a page: list_books reads up to 2,000 in as many requests
+
+// Each page lists 100 repositories the token can reach, with each one's config.json on its default branch, so a
+// book check costs one request per 100 repositories (a Worker may make 50 requests per call).
+const BOOKS_QUERY = `query ($after: String) {
+  viewer {
+    repositories(first: 100, after: $after, affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER],
+                 ownerAffiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], orderBy: { field: PUSHED_AT, direction: DESC }) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        nameWithOwner description isPrivate isArchived pushedAt viewerPermission
+        config: object(expression: "HEAD:config.json") { ... on Blob { text } }
+      }
+    }
+  }
+}`;
+const CAN_PUSH = new Set(["ADMIN", "MAINTAIN", "WRITE"]);
 
 /** Whether config.json's text marks its repository as a book (the rule in author/js/book-config.js). */
 export function isBookConfig(text) {
@@ -97,10 +113,37 @@ export function makeTools({ createGitHub, fetch: fetchImpl }) {
   function github(env) {
     if (!env.GITHUB_TOKEN) {
       throw new ToolError(
-        "This app has no GitHub token yet. The owner's cloud asks for it (GitHub token) on the screen where they approve installing the app.",
+        "This app has no GitHub token yet. The owner adds it in their cloud's dashboard: Apps, this app's settings, GitHub token.",
       );
     }
     return createGitHub(env.GITHUB_TOKEN, { fetch: http });
+  }
+
+  /** Every repository the token can push to that is a book, most recently pushed first. */
+  async function listBooks(env) {
+    github(env); // says so when there is no token
+    const books = [];
+    let after = null;
+    for (let page = 0; page < REPO_PAGES; page++) {
+      const response = await http(GRAPHQL, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${env.GITHUB_TOKEN}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ query: BOOKS_QUERY, variables: { after } }),
+      });
+      const body = await response.json().catch(() => null);
+      if (response.status === 401) throw new ToolError("GitHub didn't accept the app's token. The owner needs to give it a new one.");
+      const repos = body?.data?.viewer?.repositories;
+      if (!response.ok || !repos) {
+        throw new ToolError(`GitHub couldn't list the repositories: ${body?.errors?.[0]?.message || body?.message || `HTTP ${response.status}`}`);
+      }
+      for (const repo of repos.nodes || []) {
+        if (!repo || repo.isArchived || !CAN_PUSH.has(repo.viewerPermission) || !isBookConfig(repo.config?.text ?? "")) continue;
+        books.push({ repo: repo.nameWithOwner, description: repo.description || "", private: repo.isPrivate, changed: repo.pushedAt });
+      }
+      if (!repos.pageInfo?.hasNextPage) return { books };
+      after = repos.pageInfo.endCursor;
+    }
+    return { books, note: `Only the ${REPO_PAGES * 100} most recently changed repositories were checked.` };
   }
 
   async function logActivity(env, entry) {
@@ -131,31 +174,7 @@ export function makeTools({ createGitHub, fetch: fetchImpl }) {
       inputSchema: { type: "object", properties: {} },
       annotations: { readOnlyHint: true },
       async handler(_args, { env }) {
-        const gh = github(env);
-        const repos = await gh.pushableRepos();
-        const cache = (await env.CLOUD.data.get(...BOOK_CACHE)) || {};
-        const unchecked = repos.filter((repo) => cache[repo.fullName]?.pushedAt !== repo.pushedAt);
-        const now = unchecked.slice(0, BOOK_CHECKS_PER_CALL);
-        let next = 0;
-        async function worker() {
-          while (next < now.length) {
-            const repo = now[next++];
-            try {
-              const config = await gh.fileAt(repo.fullName, "config.json");
-              cache[repo.fullName] = { pushedAt: repo.pushedAt, isBook: Boolean(config && isBookConfig(config.text)) };
-            } catch {
-              // Unknown for now; checked again next time.
-            }
-          }
-        }
-        await Promise.all(Array.from({ length: 6 }, worker));
-        for (const name of Object.keys(cache)) if (!repos.some((repo) => repo.fullName === name)) delete cache[name];
-        await env.CLOUD.data.put(...BOOK_CACHE, cache);
-        const books = repos
-          .filter((repo) => cache[repo.fullName]?.isBook)
-          .map((repo) => ({ repo: repo.fullName, description: repo.description, private: repo.private, changed: repo.pushedAt }));
-        const left = unchecked.length - now.length;
-        return left > 0 ? { books, note: `${left} more repositories still to check: call list_books again to see the rest.` } : { books };
+        return listBooks(env);
       },
     },
     {

@@ -16,7 +16,7 @@ The hub lists them as `availabooks-author__<tool>` (the prefix is the app's name
 
 | Tool | Does |
 | --- | --- |
-| `list_books` | Repositories the token can write to whose `config.json` has a numeric `availabooksVersion` (the rule in `author/js/book-config.js`). Results are cached in the app's data by `pushedAt`. At most 30 new repositories are checked per call, to stay under a Worker's 50 subrequests |
+| `list_books` | Repositories the token can write to whose `config.json` has a numeric `availabooksVersion` (the rule in `author/js/book-config.js`). One GraphQL request reads 100 repositories with their `config.json`, so a call stays well under a Worker's 50 subrequests (up to 2,000 repositories) |
 | `list_branches`, `list_files`, `read_file` | Browse a branch; `read_file` returns the blob sha |
 | `writing_guide` | The book's `.claude/skills/availabooks/SKILL.md` (or one of its `references/`) and `AGENTS.md` |
 | `create_branch` | A working branch from `manuscript` or another branch |
@@ -49,11 +49,9 @@ npm run build -w author-hub     # dist/
 To try it, deploy `dist/files.json` to your own cloud with the hub's `deploy_app` (name `availabooks-author`).
 Then call the tools with `list_app_tools` and `call_app_tool`, or reconnect your assistant.
 
-**The token.** The hub asks for `GITHUB_TOKEN` only on the screen where the owner approves installing the package
-from CODE. An app deployed with `deploy_app` has no place to enter it yet, so its GitHub tools answer that the
-token is missing. A settings page for every app, and a fix for `deploy_app` rejecting packages that list binary
-files, have been asked of useMyCloud (hub 0.26.0). Until then, test the GitHub side by running `server/tools.js` in
-Node with your own token, or install a published version.
+**The token.** The hub asks for `GITHUB_TOKEN` when the owner installs the package from CODE. For any app, including
+one deployed with `deploy_app`, the owner can set or replace it in the dashboard, in the app's settings under Apps.
+Until it's set, the GitHub tools answer that the token is missing. Older hubs (0.26.0) only asked at install.
 
 ## Publishing a version
 
