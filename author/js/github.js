@@ -191,10 +191,10 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
 
   /**
    * Every file in a commit's tree, by path: { sha, size, mode }.
-   * @returns {Promise<{ commitSha: string | null, treeSha: string | null, files: Record<string, { sha: string, size: number, mode: string }> }>}
+   * @returns {Promise<{ commitSha: string | null, treeSha: string | null, savedAt: string | null, files: Record<string, { sha: string, size: number, mode: string }> }>}
    */
   async function treeFiles(fullName, commitSha) {
-    if (!commitSha) return { commitSha: null, treeSha: null, files: {} };
+    if (!commitSha) return { commitSha: null, treeSha: null, savedAt: null, files: {} };
     const info = await commit(fullName, commitSha);
     const tree = await call("GET", `/repos/${fullName}/git/trees/${info.tree.sha}?recursive=1`);
     if (tree.truncated) throw new GitHubError("This branch has too many files for GitHub to list in one go.", 0);
@@ -202,7 +202,9 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
     for (const entry of tree.tree) {
       if (entry.type === "blob") files[entry.path] = { sha: entry.sha, size: entry.size, mode: entry.mode };
     }
-    return { commitSha, treeSha: info.tree.sha, files };
+    // When the commit was made: the time the author's AI (or the author) saved this writing.
+    const savedAt = info.committer?.date || info.author?.date || null;
+    return { commitSha, treeSha: info.tree.sha, savedAt, files };
   }
 
   /** A branch's files (see treeFiles); empty when there is no branch. */

@@ -9,22 +9,46 @@ import { changedChapters, chapterList, nameList, newestDraft, nextStep, savedAgo
 import { buildInfo } from "../publish.js";
 import { publishTarget } from "../preview/host.js";
 import { ghost, ghostLines } from "../skeleton.js";
-
-const AI_KEY = "author-tools.ai";
-
-// Where each AI starts a session on a GitHub repository.
-const AIS = [
-  { id: "claude", name: "Claude", url: "https://claude.ai/code", how: (repo) => `Start a Claude Code session on ${repo}.` },
-  { id: "chatgpt", name: "ChatGPT", url: "https://chatgpt.com/codex", how: (repo) => `Start a Codex task on ${repo}.` },
-  { id: "copilot", name: "GitHub Copilot", url: "https://github.com/copilot/agents", how: (repo) => `Start a Copilot agent session on ${repo}.` },
-  { id: "cursor", name: "Cursor", url: "https://cursor.com/agents", how: (repo) => `Start a background agent on ${repo}.` },
-  { id: "other", name: "Another assistant", url: null, how: (repo) => `Open ${repo} in your assistant. Its AGENTS.md tells it how to write the book.` },
-];
+import { AIS, aiLink, chooseAi, chosenAi } from "../ai.js";
 
 const PROMPTS = ["Let's plan the book.", "Write the next chapter from my notes.", "Fix what the preview found."];
 
 // Drafts checked against manuscript; most books have a handful.
 const MOST_DRAFTS = 12;
+
+// The drafts each book was last found to have, for a few seconds: the Overview and Preview both ask.
+const draftsCache = new Map(); // repo -> { at, promise }
+const DRAFTS_FRESH_MS = 15_000;
+
+/**
+ * The book's branches, and each draft's writing that manuscript doesn't have and when it was last saved.
+ * @returns {Promise<{ branches: { name: string, sha: string }[], manuscript: string | null,
+ *   drafts: { name: string, aheadBy: number, files: string[], savedAt: string | null }[] }>}
+ */
+export function loadDrafts(gh, repo, { fresh = false } = {}) {
+  const cached = draftsCache.get(repo);
+  if (!fresh && cached && Date.now() - cached.at < DRAFTS_FRESH_MS) return cached.promise;
+  const promise = (async () => {
+    const branches = await gh.listBranches(repo);
+    const manuscript = branches.find((b) => b.name === MANUSCRIPT_BRANCH)?.sha || null;
+    const drafts = manuscript
+      ? await Promise.all(
+          draftBranches(branches)
+            .filter((b) => b.sha !== manuscript)
+            .slice(0, MOST_DRAFTS)
+            .map(async (b) => {
+              const comparison = await gh.compare(repo, MANUSCRIPT_BRANCH, b.name);
+              return { name: b.name, aheadBy: comparison.aheadBy, files: comparison.files, savedAt: comparison.commits.at(-1)?.date || null };
+            }),
+        )
+      : [];
+    return { branches, manuscript, drafts };
+  })();
+  draftsCache.set(repo, { at: Date.now(), promise });
+  // A failed load isn't kept: the next ask tries again.
+  promise.catch(() => draftsCache.get(repo)?.promise === promise && draftsCache.delete(repo));
+  return promise;
+}
 
 /**
  * @param {object} app
@@ -44,9 +68,9 @@ export function createBookHome(app) {
 
   const choice = $("ai-choice");
   for (const ai of AIS) choice.add(new Option(ai.name, ai.id));
-  choice.value = localStorage.getItem(AI_KEY) || "claude";
+  choice.value = chosenAi().id;
   choice.addEventListener("change", () => {
-    localStorage.setItem(AI_KEY, choice.value);
+    chooseAi(choice.value);
     renderAi();
   });
 
@@ -58,7 +82,7 @@ export function createBookHome(app) {
     button.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(text);
-        $("ai-copied").textContent = `Copied. Paste it into ${currentAi().name === "Another assistant" ? "your assistant" : currentAi().name}.`;
+        $("ai-copied").textContent = `Copied. Paste it into ${aiLink(currentAi(), shown).name}.`;
       } catch (err) {
         app.log(`Couldn't copy to the clipboard: ${err.message}`, "err");
         $("ai-copied").textContent = "Your browser didn't let this page copy. Select the words and copy them yourself.";
@@ -75,8 +99,9 @@ export function createBookHome(app) {
     const ai = currentAi();
     const repo = shown || "";
     const link = $("ai-open");
-    link.href = ai.url || `https://github.com/${repo}`;
-    link.textContent = ai.url ? `Open ${ai.name} ↗` : "Open your book on GitHub ↗";
+    const where = aiLink(ai, repo);
+    link.href = where.href;
+    link.textContent = where.text;
     $("ai-how").textContent = repo ? ai.how(repo) : "";
     $("ai-copied").textContent = "";
   }
@@ -106,8 +131,8 @@ export function createBookHome(app) {
   /** Everything the overview needs, from GitHub and availabooks.org's catalog. */
   async function loadFacts(repo) {
     const gh = app.gh();
-    const [branches, manuscriptFiles, where, staged] = await Promise.all([
-      gh.listBranches(repo),
+    const [{ branches, drafts }, manuscriptFiles, where, staged] = await Promise.all([
+      loadDrafts(gh, repo),
       gh.branchFiles(repo, MANUSCRIPT_BRANCH),
       publishTarget(repo, {}),
       buildInfo(gh, repo, SITE_BRANCH).catch((err) => {
@@ -128,19 +153,6 @@ export function createBookHome(app) {
         app.log(`${repo}'s config.json on ${MANUSCRIPT_BRANCH} isn't valid JSON: ${err.message}`, "err");
       }
     }
-
-    // Each draft's writing that manuscript doesn't have, and when it was last saved.
-    const drafts = manuscript
-      ? await Promise.all(
-          draftBranches(branches)
-            .filter((b) => b.sha !== manuscript)
-            .slice(0, MOST_DRAFTS)
-            .map(async (b) => {
-              const comparison = await gh.compare(repo, MANUSCRIPT_BRANCH, b.name);
-              return { name: b.name, aheadBy: comparison.aheadBy, files: comparison.files, savedAt: comparison.commits.at(-1)?.date || null };
-            }),
-        )
-      : [];
 
     const chapters = chapterList(config, Object.keys(manuscriptFiles.files));
     const draft = newestDraft(drafts);

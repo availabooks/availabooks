@@ -21,11 +21,13 @@ The GitHub token stays in the browser, or in the author's own UseMyCloud hub (`j
 ## How a book is published
 
 1. The AI assistant pushes its work to a branch of the book repository.
-2. **Preview** downloads that branch's source and builds the whole book in a Web Worker with pandoc.wasm and the build
+2. **Preview** picks the draft saved most recently (or the book as it is on `manuscript`, or whichever branch the
+   author chooses), downloads its source and builds the whole book in a Web Worker with pandoc.wasm and the build
    library in the repository's `build/`. The built pages are shown from the preview site,
    preview.availabooks.org (`preview-host/`), an origin of its own so a book's scripts can't reach Author Tools or the
-   GitHub token. The check panel lists
-   broken links, figure references, images and so on, with links to the lines.
+   GitHub token. While the tab is open it checks the branch every 30 seconds and builds again when the AI saves.
+   The check's problems (broken links, figure references, missing images and so on) are listed in plain words, each
+   with "Show me" and a fix request to copy into the author's AI; the check's own words are under Technical details.
 3. **Merge into manuscript** merges the branch into `manuscript`, a separate action in the Publish step.
 4. **Stage** builds `manuscript` the same way and replaces the `site` branch with the build (one commit, no history; unchanged pages, images and narration
    clips reuse their blobs). Then it starts the book's `pages.yml`, which adds the Pagefind search index and deploys
@@ -59,6 +61,9 @@ be published.
 | `js/github.js` | GitHub's REST and Git Data APIs: commits with retry, `replaceBranch`, merges, Pages, workflows, the audio branch |
 | `js/book-source.js`, `js/blob-cache.js` | Loading a branch's source; blobs cached in IndexedDB by sha |
 | `js/preview/` | The build worker (`worker.js`, bundled to `gen/worker.js`) and the page side of previewing (`host.js`) |
+| `js/views/preview.js` | The Preview tab: picks the newest draft, builds it on arrival and again when the branch is saved, phone view, and the check's problems with their fix requests |
+| `js/check-words.js` | The book check's problems in an author's words, and the fix request to paste into an AI |
+| `js/ai.js` | The author's chosen AI and where each one starts a session on a repository |
 | `js/preview/frame.js` | Sends each build to the preview site, in the preview frame or a tab of its own, and answers its requests for images and clips (fetched here, with the token) |
 | `preview-host/` | **preview.availabooks.org**, where previews run, deployed on its own (`.github/workflows/deploy-preview-host.yml`): a page that takes builds from Author Tools only (`public/origins.js` pairs each Author Tools with its preview site), and a service worker that serves them from Cache Storage, with byte ranges so Safari plays narration. Locally, `npm run serve` serves it on the next port |
 | `js/publish.js` | The publish flow |

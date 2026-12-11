@@ -1,10 +1,11 @@
 // Availabooks Author Tools: the page, as screens (js/views.js). Sign in
 // (Use My Cloud, or a GitHub token), Your books (the shelf and New book), and
-// one book, whose sections are still numbered steps (js/steps-ui.js):
-// Configure edits config.json and AGENTS.md and keeps its AI instructions
-// current, Chapters edits chapter files, Preview builds any branch, Publish
-// merges, stages and publishes, and Audio manages narration
-// (js/audio/panel.js). The activity log is at the foot of every screen.
+// one book, in tabs: Overview (js/views/book-home.js), Chapters, Preview
+// (js/views/preview.js), Narration (js/audio/panel.js) and Settings. Some
+// tabs still hold the old numbered steps (js/steps-ui.js): Configure edits
+// config.json and AGENTS.md and keeps its AI instructions current, Chapters
+// edits chapter files, and Publish merges, stages and publishes. The
+// activity log is at the foot of every screen.
 
 import { createGitHub, MANUSCRIPT_BRANCH, PUBLISHED_BRANCH, SITE_BRANCH } from "./github.js";
 import { createVault, vaultMessage } from "./vault.js";
@@ -12,24 +13,14 @@ import { createAudioPanel } from "./audio/panel.js";
 import { createSteps } from "./steps-ui.js";
 import { BOOK_TABS, createViews, routeHash } from "./views.js";
 import { createBookHome } from "./views/book-home.js";
+import { createPreviewView } from "./views/preview.js";
 import { ghost, ghostBookCard } from "./skeleton.js";
 import { scopeSentence, tokenScope } from "./token-scope.js";
 import { NOT_DRAFTS, bookTitle, coverColor, draftBranches, editedAgo, shelfStatus, whereLine } from "./book-status.js";
 import { createFileEditor } from "./file-editor.js";
 import { createChaptersPanel } from "./chapters.js";
 import { checkConfigText, isBookConfig } from "./book-config.js";
-import { loadBookSource } from "./book-source.js";
-import {
-  fetchCatalog,
-  fetchTemplate,
-  forgetOldPreviews,
-  loadAudio,
-  openPreviewTab,
-  pagesUrl,
-  publishTarget,
-  runBuild,
-  showPreview,
-} from "./preview/host.js";
+import { fetchCatalog, forgetOldPreviews, loadAudio, pagesUrl, publishTarget } from "./preview/host.js";
 import { buildInfo, mergeIntoManuscript, publishStaged, PublishError, stage, withNarrationOn } from "./publish.js";
 import { stepList } from "./steps.js";
 import { requestDeploy, watchLive } from "./live-watch.js";
@@ -51,7 +42,7 @@ const LAST_BRANCH_KEY = "author-tools.lastBranch"; // JSON: repo -> branch
 const OFFER_DISMISSED_KEY = "author-tools.cloudOfferDismissed";
 const OPEN_STEPS_KEY = "author-tools.openSteps";
 // The steps that need a chosen book.
-const BOOK_STEPS = ["configure", "chapters", "preview", "publish", "audio"];
+const BOOK_STEPS = ["configure", "chapters", "publish", "audio"];
 const REPO_NAME = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 // Show the shelf's search box once there are more books than this.
 const FILTER_FROM = 8;
@@ -72,6 +63,7 @@ const state = {
   access: new Map(), // repo -> true | error message
   repo: null, // the open book's full name
   branch: null, // the branch Configure, Chapters, Preview and Merge work on
+  branchChosen: false, // the author chose that branch for this book; else Preview picks the newest draft
   loaded: new Map(), // step -> what it last loaded for ("repo@branch"), so opening it again doesn't reload
   busy: false,
   bundle: null,
@@ -118,6 +110,7 @@ const views = createViews({
     return { view: "sign-in" };
   },
   onChange(route) {
+    if (route.view !== "book") preview.hide();
     if (route.view === "books") renderRepos();
     // While signing in, the book opens once signed in (signIn), not now.
     if (route.view !== "book" || !state.gh || !route.repo || route.repo === opening) return;
@@ -135,8 +128,8 @@ function showBook(repo, tab) {
 
 // The steps that used to be numbered, by the tab that holds each now.
 const STEP_TABS = { configure: "settings", chapters: "chapters", preview: "preview", publish: "preview", audio: "narration" };
-// Tabs that work on the branch picked in the branch bar.
-const BRANCH_TABS = new Set(["chapters", "preview", "settings"]);
+// Tabs that work on the branch picked in the branch bar. Preview picks its own (js/views/preview.js).
+const BRANCH_TABS = new Set(["chapters", "settings"]);
 
 /** Shows one of the open book's tabs: its panel, its steps opened, and the overview loaded. */
 function showTab(tab) {
@@ -149,6 +142,8 @@ function showTab(tab) {
   $("book-bar").hidden = !BRANCH_TABS.has(name);
   for (const step of document.querySelectorAll(`.tab-panel[data-panel="${name}"] details.step`)) sections.open(step.dataset.step);
   if (name === "overview" && state.repo) home.show(state.repo);
+  if (name === "preview" && state.repo) preview.show().catch((err) => log(`Couldn't show the preview: ${err.message}`, "err"));
+  else preview.hide();
 }
 
 /** The book screen's header and overview as placeholders, while another book opens. */
@@ -165,8 +160,12 @@ function goTab(tab) {
   views.go({ view: "book", repo: state.repo, tab });
 }
 
-/** Makes a branch the one Chapters, Preview and Settings work on; false if the author keeps unsaved edits. */
-function useBranch(branch) {
+/**
+ * Makes a branch the one Chapters, Preview and Settings work on; false if the author keeps unsaved edits.
+ * chosen: the author chose it (rather than Preview picking the newest draft), so Preview keeps to it.
+ */
+function useBranch(branch, { chosen = true } = {}) {
+  if (chosen) state.branchChosen = true;
   if (branch === state.branch) return true;
   if (!confirmDiscard()) return false;
   const select = $("branch-select");
@@ -185,7 +184,6 @@ const home = createBookHome({
   preview(branch) {
     if (!useBranch(branch)) return;
     goTab("preview");
-    if (!state.busy) $("preview-build").click();
   },
   publish() {
     if (!useBranch(MANUSCRIPT_BRANCH)) return;
@@ -205,6 +203,26 @@ const home = createBookHome({
     const online = !["start", "no-manuscript"].includes(facts.step.kind);
     $("repo-site").hidden = !online;
     if (!online) renderTargetChip("Not online yet", "");
+  },
+});
+
+const preview = createPreviewView({
+  gh: () => state.gh,
+  log,
+  repo: () => state.repo,
+  branch: () => state.branch,
+  branchChosen: () => state.branchChosen,
+  useBranch,
+  isBusy: () => state.busy,
+  busy,
+  editChapter(path, branch) {
+    if (!useBranch(branch)) return;
+    chapters.prefer(state.repo, path, branch);
+    goTab("chapters");
+  },
+  // Until Publish is a screen of its own: the publish steps below the preview, for the branch previewed.
+  publish() {
+    sections.open("publish", { scroll: true });
   },
 });
 
@@ -820,13 +838,10 @@ async function openRepo(repo, { tab, branch } = {}) {
   views.go({ view: "book", repo, tab: toTab }, { replace: views.current.view === "book" && views.current.repo === repo });
   opening = null;
   if (changed) {
-    $("preview-card").hidden = true;
-    $("check-box").hidden = true;
-    $("preview-status").textContent = "Build the branch to see it as readers will.";
-    sections.summary("preview", "");
+    preview.clear();
     $("stage-status").textContent = "";
     $("publish-status").textContent = "";
-    for (const id of ["preview-steps", "stage-steps", "publish-steps"]) {
+    for (const id of ["stage-steps", "publish-steps"]) {
       $(id).innerHTML = "";
       $(id).hidden = true;
     }
@@ -839,6 +854,7 @@ async function openRepo(repo, { tab, branch } = {}) {
     chapters.clear();
     home.clear();
     state.branch = null;
+    state.branchChosen = false;
     state.loaded.clear();
   }
   await Promise.all([loadBranches(branch), renderTarget()]);
@@ -846,7 +862,7 @@ async function openRepo(repo, { tab, branch } = {}) {
   if (changed) sections.enable(BOOK_STEPS);
   checkSetup().catch((err) => log(err.message, "err"));
   showTab(toTab);
-  if (STEP_TABS[tab]) sections.open(tab, { scroll: true });
+  if (BOOK_STEPS.includes(tab)) sections.open(tab, { scroll: true });
   reloadSteps();
 }
 
@@ -892,35 +908,12 @@ $("branch-select").addEventListener("change", () => {
     return;
   }
   state.branch = $("branch-select").value;
+  state.branchChosen = true;
   rememberBranch(state.repo, state.branch);
   renderBranchSummaries();
   reloadSteps();
 });
 
-// The preview opens in a tab of its own through the preview site, which gets its own copy of the build.
-$("preview-open").addEventListener("click", (event) => {
-  event.preventDefault();
-  openPreviewTab().catch((err) => log(`Couldn't open the preview in a new tab: ${err.message}`, "err"));
-});
-
-// ----- Phone view: the preview in a phone's frame, at a phone's width ------
-
-const PHONE_KEY = "author-tools.previewPhone";
-
-function setPhoneView(on) {
-  $("preview-device").classList.toggle("phone", on);
-  $("preview-phone").setAttribute("aria-pressed", String(on));
-  localStorage.setItem(PHONE_KEY, on ? "1" : "");
-  if (on) renderPhoneTime();
-}
-
-/** The phone's clock shows the time now, as a real phone's would. */
-function renderPhoneTime() {
-  $("phone-time").textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M$/i, "");
-}
-
-$("preview-phone").addEventListener("click", () => setPhoneView($("preview-phone").getAttribute("aria-pressed") !== "true"));
-setPhoneView(localStorage.getItem(PHONE_KEY) === "1");
 
 /** The branch, in the summaries of the steps that work on it. */
 function renderBranchSummaries() {
@@ -1029,80 +1022,6 @@ function busy(on) {
   $("merge-go").disabled = on;
   $("instr-update").disabled = on;
   $("narration-on").disabled = on;
-}
-
-$("preview-build").addEventListener("click", async () => {
-  if (state.busy || !state.branch) return;
-  const { repo, branch } = state;
-  const steps = stepList($("preview-steps"));
-  const { progress } = steps;
-  $("preview-status").textContent = "";
-  busy(true);
-  const started = performance.now();
-  try {
-    const source = await loadBookSource(state.gh, repo, branch, { progress });
-    const config = JSON.parse(source.texts["config.json"]);
-    const where = await publishTarget(repo, config);
-    progress("Loading the page template and narration…");
-    const [template, narration] = await Promise.all([fetchTemplate(config), loadAudio(state.gh, repo)]);
-    progress("Building and checking the book…");
-    // Previews always serve narration themselves, from the audio branch.
-    const result = await runBuild({ source, template, slug: where.slug, target: "pages", clips: narration.clips }, (text) =>
-      progress(text, { detail: true }),
-    );
-    renderCheck($("check-box"), $("check-summary"), $("check-list"), result.report, source);
-    if (result.buildError) {
-      steps.fail(`The book didn't build: ${result.buildError}`);
-      log(`Preview of ${branch} failed: ${result.buildError}`, "err");
-      return;
-    }
-    progress("Showing the preview…");
-    const url = await showPreview({ iframe: $("preview-frame"), gh: state.gh, source, site: result.site, audio: narration });
-    if (state.repo !== repo) return;
-    $("preview-open").href = url;
-    renderPhoneTime();
-    $("preview-branch").textContent = branch;
-    $("preview-branch").title = `As it was at commit ${source.commitSha.slice(0, 7)}`;
-    $("preview-card").hidden = false;
-    steps.done();
-    const seconds = ((performance.now() - started) / 1000).toFixed(1);
-    const missing = result.site.missingClips.length;
-    $("preview-status").textContent =
-      `Built ${result.site.chapterCount} chapter page(s) in ${seconds}s.` +
-      (missing && config.audioEnabled ? ` ${missing} narration clip(s) aren't recorded yet.` : "");
-    sections.summary("preview", branch);
-    log(`Previewed ${repo} ${branch} (${source.commitSha.slice(0, 7)}).`, "ok");
-  } catch (err) {
-    steps.fail(err.message);
-    log(`Preview failed: ${err.message}`, "err");
-  } finally {
-    busy(false);
-  }
-});
-
-/** The check's problems, each linked to its line on GitHub. */
-function renderCheck(box, summary, list, report, source) {
-  list.innerHTML = "";
-  const { errors, warnings } = report;
-  summary.textContent = errors || warnings
-    ? `The check found ${errors} problem(s) and ${warnings} warning(s).`
-    : "The check found no problems.";
-  box.hidden = false;
-  box.open = errors > 0;
-  box.classList.toggle("has-errors", errors > 0);
-  for (const problem of report.problems) {
-    const li = document.createElement("li");
-    li.className = problem.severity;
-    const where = document.createElement("a");
-    where.target = "_blank";
-    where.rel = "noopener";
-    where.href = `https://github.com/${source.repo}/blob/${source.commitSha}/${problem.file}${problem.line ? `#L${problem.line}` : ""}`;
-    where.textContent = `${problem.file}${problem.line ? `:${problem.line}` : ""}`;
-    const text = document.createElement("span");
-    text.textContent = ` ${problem.message}`;
-    li.append(where, text);
-    list.appendChild(li);
-  }
 }
 
 // ---------------------------------------------------------------------------
