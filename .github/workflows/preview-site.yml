@@ -121,7 +121,13 @@ jobs:
           [ -n "$url" ] || url=$(grep -oE 'https://pr-[a-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/preview.json" | head -1 || true)
           if [ -z "$url" ]; then
             cat "$RUNNER_TEMP/preview.json"
-            echo "- The preview was made, but its address wasn't in Wrangler's output (see the run log)." >> "$RUNNER_TEMP/problems.md"
+            # workers.dev addresses for previews are a setting of the Worker that only a production deploy
+            # changes (preview_urls in site/wrangler.jsonc).
+            if jq -e '.preview.urls == []' "$RUNNER_TEMP/preview.json" > /dev/null 2>&1; then
+              echo "- The preview was made, but the \`availabooks-site\` Worker gives previews no workers.dev address. \`preview_urls: true\` in \`site/wrangler.jsonc\` turns that on at the next availabooks.org deploy (a push to main touching \`site/\`, or Actions → Deploy availabooks.org → Run workflow); then push here again." >> "$RUNNER_TEMP/problems.md"
+            else
+              echo "- The preview was made, but its address wasn't in Wrangler's output (see the run log)." >> "$RUNNER_TEMP/problems.md"
+            fi
             exit 1
           fi
           echo "url=${url%/}" >> "$GITHUB_OUTPUT"
