@@ -112,7 +112,10 @@ const views = createViews({
     return { view: "sign-in" };
   },
   onChange(route) {
-    if (route.view !== "book") preview.hide();
+    if (route.view !== "book") {
+      preview.hide();
+      publishView.hide();
+    }
     if (route.view === "books") renderRepos();
     // While signing in, the book opens once signed in (signIn), not now.
     if (route.view !== "book" || !state.gh || !route.repo || route.repo === opening) return;
@@ -150,6 +153,7 @@ function showTab(tab) {
   }
   if (name === "overview" && state.repo) home.show(state.repo);
   if (name === "publish" && state.repo) publishView.show();
+  else publishView.hide();
   if (name === "preview" && state.repo) preview.show().catch((err) => log(`Couldn't show the preview: ${err.message}`, "err"));
   else preview.hide();
 }

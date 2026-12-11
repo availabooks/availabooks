@@ -381,37 +381,15 @@
         </div>
 
         <div class="tab-panel" data-panel="publish" hidden>
-          <!-- Publish: one button (js/views/publish.js) -->
+          <!-- Publish: a timeline, each step unlocking the next (js/views/publish.js) -->
           <a id="pub-back" href="#" class="back-link">← Back to the preview</a>
-          <div class="publish-layout">
-            <section id="pub-main" class="publish-main" aria-labelledby="pub-title" aria-busy="true">
-              <h2 id="pub-title" class="display"></h2>
-              <p id="pub-intro" class="pub-intro"></p>
-              <fieldset id="pub-choice" class="pub-choice" hidden>
-                <legend class="sr-only">How to publish</legend>
-                <label class="pub-option">
-                  <input type="radio" name="pub-how" value="publish" checked />
-                  <span><b>Publish to availabooks.org</b><span>Readers see the new writing in 2 to 3 minutes.</span></span>
-                </label>
-                <label class="pub-option">
-                  <input type="radio" name="pub-how" value="review" />
-                  <span><b>Share a review copy first</b><span>Puts a copy at its own web address, for you or an editor to read through. Readers on availabooks.org keep the current version until you publish.</span></span>
-                </label>
-              </fieldset>
-              <div class="pub-go-row">
-                <button id="pub-go" type="button" class="primary big" disabled>Publish</button>
-                <span class="muted small">You can always publish again; nothing is lost.</span>
-              </div>
-              <p id="pub-nothing" class="hint" hidden></p>
-            </section>
-
-            <section class="card pub-progress" aria-labelledby="pub-progress-title" aria-live="polite">
-              <span id="pub-progress-title" class="eyebrow">After you press Publish</span>
-              <ol id="pub-steps" class="pub-steps"></ol>
-              <div id="pub-outcome" class="pub-outcome"></div>
-              <p id="pub-copied" class="hint" role="status"></p>
-            </section>
-          </div>
+          <section id="pub-main" class="publish-main" aria-labelledby="pub-title" aria-busy="true">
+            <h2 id="pub-title" class="display"></h2>
+            <p id="pub-intro" class="pub-intro"></p>
+            <!-- Each step unlocks the next: the review copy is made, and up, before it can be published. -->
+            <ol id="pub-timeline" class="timeline" aria-live="polite"></ol>
+            <p id="pub-copied" class="hint" role="status"></p>
+          </section>
 
         <!-- The separate steps that Publish runs together, for whoever wants them one at a time. -->
         <details class="step disabled" data-step="publish">

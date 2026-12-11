@@ -1,49 +1,61 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { publishPlan, stageStep } from "../js/publish-plan.js";
+import { publishTimeline, stageStep } from "../js/publish-plan.js";
 
-const ids = (plan) => plan.steps.map((s) => s.id);
+const states = (t) => Object.fromEntries(t.steps.map((s) => [s.id, s.state]));
 const current = { sha: "s1", commit: "m1" };
+const listed = { listed: true, manuscript: "m1" };
 
-test("new writing on a listed book: merge, build, make the review copy, put it on availabooks.org", () => {
-  const plan = publishPlan({ branch: "draft", aheadBy: 2, manuscript: "m1", staged: current, published: { sha: "s1" }, listed: true, choice: "publish" });
-  assert.deepEqual(ids(plan), ["merge", "build", "save", "publish"]);
-  assert.equal(plan.title, "Publish the new writing");
-  assert.equal(plan.nothing, null);
+test("new writing on a listed book: the review copy is next, publishing is locked until it's made", () => {
+  const t = publishTimeline({ ...listed, branch: "draft", aheadBy: 2, files: ["chapters/01-a.md", "chapters/02-b.md"], staged: current, published: { sha: "s1" } });
+  assert.deepEqual(states(t), { merge: "todo", stage: "current", publish: "locked" });
+  assert.equal(t.next, "stage");
+  assert.equal(t.title, "Publish the new writing");
+  assert.match(t.steps[0].text, /^2 chapters changed on draft\. Making the review copy adds them/);
+  assert.match(t.steps[2].text, /^Make the review copy first/);
 });
 
-test("a review copy first: no availabooks.org step, but waits for GitHub Pages", () => {
-  const plan = publishPlan({ branch: "draft", aheadBy: 1, manuscript: "m1", staged: current, published: { sha: "s1" }, listed: true, choice: "review" });
-  assert.deepEqual(ids(plan), ["merge", "build", "save", "pages"]);
-  assert.equal(plan.steps.at(-1).done, "The review copy is ready");
+test("a review copy that's current unlocks publishing", () => {
+  const t = publishTimeline({ ...listed, branch: "manuscript", aheadBy: 0, staged: current, published: { sha: "s0" } });
+  assert.deepEqual(states(t), { stage: "done", publish: "current" });
+  assert.equal(t.next, "publish");
+  assert.equal(t.title, "Publish your book");
 });
 
-test("a listed book whose review copy is current only needs publishing", () => {
-  const plan = publishPlan({ branch: "manuscript", aheadBy: 0, manuscript: "m1", staged: current, published: { sha: "s0" }, listed: true, choice: "publish" });
-  assert.deepEqual(ids(plan), ["publish"]);
-  assert.equal(plan.title, "Publish your book");
-  assert.deepEqual(ids(publishPlan({ branch: "manuscript", aheadBy: 0, manuscript: "m1", staged: current, published: null, listed: true, choice: "publish" })), ["publish"]);
+test("while GitHub Pages is putting the copy up, publishing waits", () => {
+  const t = publishTimeline({ ...listed, branch: "manuscript", aheadBy: 0, staged: current, published: null, pagesRun: { status: "in_progress", conclusion: null } });
+  assert.deepEqual(states(t), { stage: "waiting", publish: "locked" });
+  assert.equal(t.next, "stage");
 });
 
-test("manuscript changed since staging: build again", () => {
-  const plan = publishPlan({ branch: "manuscript", aheadBy: 0, manuscript: "m2", staged: current, published: { sha: "s1" }, listed: true, choice: "publish" });
-  assert.deepEqual(ids(plan), ["build", "save", "publish"]);
+test("a failed GitHub Pages run still lets a listed book publish its copy", () => {
+  const t = publishTimeline({ ...listed, branch: "manuscript", aheadBy: 0, staged: current, published: null, pagesRun: { status: "completed", conclusion: "failure" } });
+  assert.deepEqual(states(t), { stage: "warn", publish: "current" });
 });
 
-test("a book at its own address: merge, build, save, wait for GitHub Pages", () => {
-  const plan = publishPlan({ branch: "draft", aheadBy: 1, manuscript: "m1", staged: null, published: null, listed: false, choice: "publish" });
-  assert.deepEqual(ids(plan), ["merge", "build", "save", "pages"]);
-  assert.equal(plan.steps[2].doing, "Saving the book");
-  assert.equal(plan.steps[3].done, "It's at its web address");
+test("manuscript changed since the last copy: make it again, publishing locked", () => {
+  const t = publishTimeline({ ...listed, manuscript: "m2", branch: "manuscript", aheadBy: 0, staged: current, published: { sha: "s1" } });
+  assert.deepEqual(states(t), { stage: "current", publish: "locked" });
+  assert.match(t.steps[0].text, /changed since its last review copy/);
 });
 
-test("nothing to do says why", () => {
-  const up = { branch: "manuscript", aheadBy: 0, manuscript: "m1", staged: current, published: { sha: "s1" } };
-  assert.equal(publishPlan({ ...up, listed: true, choice: "publish" }).nothing, "availabooks.org already has everything in your book.");
-  assert.equal(publishPlan({ ...up, listed: true, choice: "review" }).nothing, "Your review copy already has everything in your book.");
-  assert.equal(publishPlan({ ...up, listed: false, choice: "publish" }).nothing, "Your book's web address already has everything in it.");
-  // A draft with nothing new publishes nothing new either.
-  assert.equal(publishPlan({ ...up, branch: "draft", listed: false, choice: "publish" }).steps.length, 0);
+test("everything out: finished", () => {
+  const t = publishTimeline({ ...listed, branch: "draft", aheadBy: 0, staged: current, published: { sha: "s1" }, pagesRun: { status: "completed", conclusion: "success" } });
+  assert.deepEqual(states(t), { merge: "done", stage: "done", publish: "done" });
+  assert.equal(t.next, null);
+  assert.equal(t.finished, true);
+  assert.equal(t.title, "Your book is published");
+});
+
+test("a book at its own address: the web address is the last step", () => {
+  const own = { listed: false, manuscript: "m1", published: null };
+  const t = publishTimeline({ ...own, branch: "draft", aheadBy: 1, files: ["images/x.png"], staged: null });
+  assert.deepEqual(states(t), { merge: "todo", stage: "current" });
+  assert.equal(t.steps[1].title, "Put it on its web address");
+  assert.match(t.steps[0].text, /^1 file changed on draft\. Publishing adds it/);
+  assert.equal(publishTimeline({ ...own, branch: "manuscript", aheadBy: 0, staged: current }).finished, true);
+  const failed = publishTimeline({ ...own, branch: "manuscript", aheadBy: 0, staged: current, pagesRun: { status: "completed", conclusion: "failure" } });
+  assert.deepEqual(states(failed), { stage: "current" });
 });
 
 test("stageStep: building until the check is done, then saving", () => {

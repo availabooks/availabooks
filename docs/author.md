@@ -39,9 +39,10 @@ what is still open. Status as of December 2026.
 2. **Preview** picks the newest draft, builds the whole book in a Web Worker, and shows it, building again whenever the
    AI saves to that branch. The check's problems (broken links, figure references, missing images) are listed in plain
    words, each with a fix request the author copies into their AI.
-   "Looks good, publish it" opens **Publish**: one button that does what the book needs of steps 3 to 5 (merge, stage,
-   publish, or a review copy first), stopping for the check's problems unless the author publishes anyway. Each step
-   is still there on its own under Technical details.
+   "Looks good, publish it" opens **Publish**: a timeline of steps 3 to 5, each unlocking the next. Making the review
+   copy (merge, stage, and GitHub Pages putting it up) comes first and must succeed before Publish to availabooks.org
+   unlocks, so readers only ever get a copy the author could read first. The check's problems stop the review copy
+   unless the author goes ahead anyway. Each step is still there on its own under Technical details.
 3. **Merge into manuscript** merges the draft into `manuscript`.
 4. **Stage** builds `manuscript` the same way, replaces the `site` branch with the result (one commit, no history;
    unchanged files reuse their blobs), then starts the book's `pages.yml`, which deploys it to the book's GitHub Pages
