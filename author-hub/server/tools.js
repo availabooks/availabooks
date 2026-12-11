@@ -8,6 +8,13 @@
 // hand it a stand-in fetch.
 
 export const AUTHOR_TOOLS = "https://author.availabooks.org/";
+/** Author Tools' origin, named in code.json's usemycloud.companions. */
+export const AUTHOR_TOOLS_ORIGIN = "https://author.availabooks.org";
+// The messages Author Tools answers (author/js/assistant-channel.js).
+export const PREVIEW_REQUEST = "preview.request";
+export const PREVIEW_REPLIES = ["preview.result", "preview.error"];
+const WAIT_MS = 25_000; // the longest the hub waits for one reply
+const REQUEST_TTL = 600; // seconds a request waits for a tab to pick it up
 export const MANUSCRIPT = "manuscript";
 /** Branches only Author Tools writes: the book's source, its builds and its narration. */
 export const PROTECTED_BRANCHES = new Set([MANUSCRIPT, "site", "published", "audio", "gh-pages"]);
@@ -64,6 +71,61 @@ export function previewLink(repo, branch) {
 
 /** A friendly error the assistant can act on. */
 export class ToolError extends Error {}
+
+/** The channel to Author Tools, or null when this hub has no channels or the app doesn't name the site. */
+export function authorToolsChannel(env) {
+  if (!env.CLOUD?.channels?.get) return null;
+  try {
+    return env.CLOUD.channels.get(AUTHOR_TOOLS_ORIGIN);
+  } catch {
+    return null; // not_companion: deployed without code.json's companions
+  }
+}
+
+const text = (value, max) => (typeof value === "string" ? value.slice(0, max) : undefined);
+const count = (value) => (Number.isInteger(value) && value >= 0 ? value : undefined);
+
+/**
+ * What Author Tools reported for a build, keeping only the fields it is meant to send. It comes from a
+ * web page, so it is returned as data: problem messages are the book check's own wording.
+ */
+export function readReply(msg) {
+  const body = msg?.body && typeof msg.body === "object" ? msg.body : {};
+  if (msg?.type === "preview.error") {
+    return { status: "failed", error: text(body.error, 2000) || "Author Tools couldn't build the preview." };
+  }
+  const problems = Array.isArray(body.problems) ? body.problems.slice(0, 100) : [];
+  return {
+    status: body.built === false ? "build_failed" : "built",
+    commit: text(body.commit, 40),
+    ...(body.built === false ? { buildError: text(body.buildError, 2000) } : {}),
+    chapters: count(body.chapters),
+    missingClips: count(body.missingClips),
+    errors: count(body.errors) ?? 0,
+    warnings: count(body.warnings) ?? 0,
+    problems: problems
+      .filter((p) => p && typeof p === "object")
+      .map((p) => ({
+        severity: p.severity === "error" ? "error" : "warning",
+        file: text(p.file, 300),
+        ...(count(p.line) ? { line: p.line } : {}),
+        message: text(p.message, 400),
+      })),
+    ...(count(body.problemsTotal) ? { problemsTotal: body.problemsTotal } : {}),
+  };
+}
+
+/** The reply to request `id`, or null when none came before the deadline. */
+async function waitForReply(channel, id, deadline) {
+  let after = id;
+  while (Date.now() < deadline) {
+    const msg = await channel.wait({ after, types: PREVIEW_REPLIES, timeoutMs: Math.min(WAIT_MS, deadline - Date.now()) });
+    if (!msg) return null;
+    if (msg.replyTo === id) return msg;
+    after = msg.id; // a reply to another request
+  }
+  return null;
+}
 
 function checkRepo(repo) {
   if (typeof repo !== "string" || !REPO.test(repo)) throw new ToolError('repo must be "owner/name", such as "alice/my-book".');
@@ -381,13 +443,58 @@ export function makeTools({ createGitHub, fetch: fetchImpl }) {
       name: "preview",
       title: "Preview a branch",
       description:
-        "Returns a link to give the author: it opens the book on that branch in Author Tools (author.availabooks.org) and builds the preview, whose check panel lists any problems.",
+        "Builds and checks a branch of a book. If the author has Author Tools (author.availabooks.org) open and connected to their cloud, " +
+        "it builds there and returns what the check found (problems with file and line), or pending with a jobId for preview_result " +
+        "when the build takes longer. Otherwise it returns a link to give the author, which opens the branch and builds the preview.",
       inputSchema: { type: "object", properties: { repo: repoArg, branch: { type: "string", description: "The branch to preview." } }, required: ["repo", "branch"] },
-      annotations: { readOnlyHint: true },
-      async handler({ repo, branch }) {
+      async handler({ repo, branch }, { env }) {
         checkRepo(repo);
         checkBranchName(branch);
-        return { link: previewLink(repo, branch) };
+        const link = previewLink(repo, branch);
+        const channel = authorToolsChannel(env);
+        const presence = channel ? await channel.presence().catch(() => null) : null;
+        if (!presence?.listening) {
+          return {
+            status: "link",
+            link,
+            note: "Author Tools isn't open and connected to the author's cloud, so it couldn't build here. Give the author the link: it opens the branch and builds the preview.",
+          };
+        }
+        const jobId = crypto.randomUUID();
+        const { id } = await channel.post(PREVIEW_REQUEST, { jobId, repo, branch }, { ttlSeconds: REQUEST_TTL });
+        const reply = await waitForReply(channel, id, Date.now() + WAIT_MS);
+        if (!reply) {
+          return { status: "pending", jobId, repo, branch, link, note: "Author Tools is building it. Call preview_result with this jobId for what the check found." };
+        }
+        return { jobId, repo, branch, ...readReply(reply), link };
+      },
+    },
+    {
+      name: "preview_result",
+      title: "Get a preview's results",
+      description: "Returns what Author Tools found when it built a preview that preview returned as pending, by its jobId: still pending, the check's problems, or why it failed.",
+      inputSchema: { type: "object", properties: { jobId: { type: "string", description: "The jobId preview returned." } }, required: ["jobId"] },
+      annotations: { readOnlyHint: true },
+      async handler({ jobId }, { env }) {
+        if (typeof jobId !== "string" || !/^[A-Za-z0-9-]{1,64}$/.test(jobId)) throw new ToolError("jobId is the one preview returned.");
+        const channel = authorToolsChannel(env);
+        if (!channel) throw new ToolError("This cloud can't reach Author Tools: it needs hub 0.27.0 or later.");
+        let after = 0;
+        for (let page = 0; page < 5; page++) {
+          const { messages, next } = await channel.list({ after, types: PREVIEW_REPLIES, limit: 50 });
+          const reply = messages.find((msg) => msg.body?.jobId === jobId);
+          if (reply) return { jobId, ...readReply(reply) };
+          if (!next) break;
+          after = next;
+        }
+        const presence = await channel.presence().catch(() => null);
+        return presence?.listening
+          ? { jobId, status: "pending", note: "Author Tools hasn't finished yet. Ask again in a little while." }
+          : {
+              jobId,
+              status: "unknown",
+              note: "There's no result for this job, and Author Tools isn't open now. Results are kept for an hour; call preview again, or give the author the link.",
+            };
       },
     },
   ];

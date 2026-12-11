@@ -10,7 +10,7 @@
   <main>
     <h1>Availabooks author</h1>
     <p class="lead">Your AI assistant can work on your Availabooks books through your own cloud. It reads your
-      book repositories on GitHub, writes on its own branches, and gives you a link to preview its work in
+      book repositories on GitHub, writes on its own branches, and previews its work in
       <a href="https://author.availabooks.org">Author Tools</a>. Merging, staging and publishing stay with you.</p>
 
     <section id="status" hidden>
@@ -35,16 +35,24 @@
           connected, reconnect it so it sees the new tools.</p>
       </li>
       <li>
+        <h3>Optional: let your assistant build previews</h3>
+        <p>With <a href="https://author.availabooks.org">Author Tools</a> open and connected to your cloud, your
+          assistant can ask it to build a preview of its branch and read what the book check found, so it can fix
+          problems before handing the work to you. In Author Tools, connect your cloud, then choose
+          <strong>Allow previews</strong>. It works while the tab is open. Otherwise your assistant gives you a link
+          instead. Your cloud needs version 0.27.0 or later.</p>
+      </li>
+      <li>
         <h3>Optional: add the skill</h3>
         <p>The skill tells your assistant how to use these tools well: work on its own branch, read the book's
-          writing guide first, and hand you a preview link. In Claude, add it under Settings, Capabilities, Skills.</p>
+          writing guide first, and check its work with a preview. In Claude, add it under Settings, Capabilities, Skills.</p>
         <p><a class="button" href="availabooks-author-skill.zip" download>Download the skill</a></p>
       </li>
     </ol>
 
     <h2>Try it</h2>
     <p>Ask your assistant: <q>List my Availabooks books.</q> Then: <q>Draft a new section for chapter 3 on a
-      branch and give me the preview link.</q></p>
+      branch and preview it.</q></p>
 
     <h2>What your assistant has done</h2>
     <p id="activity-empty" class="quiet">Nothing yet.</p>

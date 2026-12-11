@@ -94,6 +94,21 @@
               </form>
               <p id="cloud-offer-error" class="error"></p>
             </div>
+            <div id="assistant-offer" class="offer-box" hidden>
+              <p>
+                <b>Let your AI assistant build previews here.</b> If you use the Availabooks author app in your cloud, your
+                assistant can ask this tab to build a preview of its branch and read what the check found. It can't merge,
+                stage or publish. Your cloud asks you to allow it.
+              </p>
+              <div class="button-row">
+                <button type="button" id="assistant-connect" class="primary">Allow previews</button>
+                <button type="button" id="assistant-dismiss">Not now</button>
+              </div>
+              <p id="assistant-error" class="error"></p>
+            </div>
+            <p id="assistant-status" class="hint" hidden>
+              Your AI assistant can build previews in this tab while it's open (the Availabooks author app in your cloud).
+            </p>
             <div class="button-row">
               <button id="sign-out">Sign out on this device</button>
               <button id="sign-out-forget" hidden>Sign out and delete the token from my cloud</button>

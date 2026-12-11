@@ -18,6 +18,7 @@ import { buildInfo, mergeIntoManuscript, publishStaged, PublishError, stage, wit
 import { stepList } from "./steps.js";
 import { requestDeploy, watchLive } from "./live-watch.js";
 import { readDeepLink, withoutDeepLink } from "./deep-link.js";
+import { answerPreviewRequests, PACKAGE_ID } from "./assistant-channel.js";
 import {
   PAGES_WORKFLOW,
   installedVersion,
@@ -34,6 +35,10 @@ const BOOK_CACHE_KEY = "author-tools.books.v2";
 const LAST_REPO_KEY = "author-tools.lastRepo";
 const LAST_BRANCH_KEY = "author-tools.lastBranch"; // JSON: repo -> branch
 const OFFER_DISMISSED_KEY = "author-tools.cloudOfferDismissed";
+const ASSISTANT_DISMISSED_KEY = "author-tools.assistantOfferDismissed";
+// The hub this browser connected with the "channel" scope. Connecting to it again asks for that scope
+// again, because a connection without it closes the page's channels.
+const CHANNEL_HUB_KEY = "author-tools.channelHub";
 const OPEN_STEPS_KEY = "author-tools.openSteps";
 // The steps that need a chosen book.
 const BOOK_STEPS = ["configure", "chapters", "preview", "publish", "audio"];
@@ -237,6 +242,7 @@ async function signIn(token, { store }) {
   } else if (!state.repo && last) {
     openRepo(last).catch(() => sections.open("choose"));
   }
+  startAssistant();
   await reposLoaded;
   audio.scheduleCommit(true);
 }
@@ -349,8 +355,9 @@ $("cloud-form").addEventListener("submit", (event) => {
   event.preventDefault();
   $("cloud-error").textContent = "";
   // connect() opens a pop-up, so it runs first, straight from the click.
+  const hub = $("cloud-hub").value.trim();
   vault
-    .connect($("cloud-hub").value.trim())
+    .connect(hub, { channels: wantChannels(hub) })
     .then(async () => {
       renderSignOutMenu();
       if (!(await signInFromCloud())) {
@@ -368,8 +375,9 @@ $("cloud-form").addEventListener("submit", (event) => {
 $("cloud-offer-form").addEventListener("submit", (event) => {
   event.preventDefault();
   $("cloud-offer-error").textContent = "";
+  const hub = $("cloud-offer-hub").value.trim();
   vault
-    .connect($("cloud-offer-hub").value.trim())
+    .connect(hub, { channels: wantChannels(hub) })
     .then(saveTokenToCloud)
     .catch((err) => {
       $("cloud-offer-error").textContent = vaultMessage(err);
@@ -390,6 +398,8 @@ vault.onChange(() => {
   if (!vault.connected && state.tokenSource === "cloud") {
     log("Your cloud disconnected this page. You stay signed in until you reload.", "err");
   }
+  if (vault.connected) startAssistant();
+  else stopAssistantNow();
 });
 
 // ---------------------------------------------------------------------------
@@ -741,12 +751,20 @@ function busy(on) {
   $("narration-on").disabled = on;
 }
 
-$("preview-build").addEventListener("click", async () => {
+$("preview-build").addEventListener("click", () => {
   if (state.busy || !state.branch) return;
-  const { repo, branch } = state;
-  const steps = stepList($("preview-steps"));
-  const { progress } = steps;
-  $("preview-status").textContent = "";
+  buildPreview(state.repo, state.branch).catch(() => {}); // it has said what went wrong
+});
+
+/**
+ * Builds and checks a branch. With show, as the Preview step does: its progress, the check and the
+ * preview. Without, only the log says so (a build the AI assistant asked for, of another branch).
+ * @returns {Promise<{ repo, branch, commit, report, buildError, chapterCount?, missingClips? }>}
+ */
+async function buildPreview(repo, branch, { show = true } = {}) {
+  const steps = show ? stepList($("preview-steps")) : null;
+  const progress = steps ? steps.progress : () => {};
+  if (show) $("preview-status").textContent = "";
   busy(true);
   const started = performance.now();
   try {
@@ -760,15 +778,22 @@ $("preview-build").addEventListener("click", async () => {
     const result = await runBuild({ source, template, slug: where.slug, target: "pages", clips: narration.clips }, (text) =>
       progress(text, { detail: true }),
     );
-    renderCheck($("check-box"), $("check-summary"), $("check-list"), result.report, source);
+    const outcome = { repo, branch, commit: source.commitSha, report: result.report, buildError: result.buildError || null };
+    if (show) renderCheck($("check-box"), $("check-summary"), $("check-list"), result.report, source);
     if (result.buildError) {
-      steps.fail(`The book didn't build: ${result.buildError}`);
+      steps?.fail(`The book didn't build: ${result.buildError}`);
       log(`Preview of ${branch} failed: ${result.buildError}`, "err");
-      return;
+      return outcome;
+    }
+    outcome.chapterCount = result.site.chapterCount;
+    outcome.missingClips = config.audioEnabled ? result.site.missingClips.length : 0;
+    if (!show) {
+      log(`Built and checked ${repo} ${branch} (${source.commitSha.slice(0, 7)}) for your AI assistant.`, "ok");
+      return outcome;
     }
     progress("Showing the preview…");
     const url = await storePreview({ gh: state.gh, source, site: result.site, audio: narration });
-    if (state.repo !== repo) return;
+    if (state.repo !== repo) return outcome;
     $("preview-frame").src = url;
     $("preview-open").href = url;
     $("preview-branch").textContent = branch;
@@ -782,13 +807,15 @@ $("preview-build").addEventListener("click", async () => {
       (missing && config.audioEnabled ? ` ${missing} narration clip(s) aren't recorded yet.` : "");
     sections.summary("preview", branch);
     log(`Previewed ${repo} ${branch} (${source.commitSha.slice(0, 7)}).`, "ok");
+    return outcome;
   } catch (err) {
-    steps.fail(err.message);
+    steps?.fail(err.message);
     log(`Preview failed: ${err.message}`, "err");
+    throw err;
   } finally {
     busy(false);
   }
-});
+}
 
 /** The check's problems, each linked to its line on GitHub. */
 function renderCheck(box, summary, list, report, source) {
@@ -814,6 +841,89 @@ function renderCheck(box, summary, list, report, source) {
     list.appendChild(li);
   }
 }
+
+// ---------------------------------------------------------------------------
+// Previews the AI assistant asks for
+//
+// The Availabooks authoring package (author-hub/) in the author's cloud asks this tab, over a
+// useMyCloud channel, to build a branch and send back the check's results (js/assistant-channel.js).
+// Only builds: merging, staging and publishing stay buttons the author presses.
+// ---------------------------------------------------------------------------
+
+let stopAssistant = null;
+let assistantStarting = false;
+
+/** A build the assistant asked for: shown in Preview when it's the open book and branch. */
+async function buildForAssistant(repo, branch) {
+  if (!state.gh) throw new Error("Author Tools is open but not signed in to GitHub. The author needs to sign in there.");
+  if (state.busy) throw new Error("Author Tools is busy with another build or a publish. Ask again in a minute.");
+  const show = state.repo === repo && state.branch === branch;
+  if (show) sections.open("preview");
+  return buildPreview(repo, branch, { show });
+}
+
+/** Starts answering the assistant when this connection allows it; otherwise offers to allow it. */
+async function startAssistant() {
+  if (stopAssistant || assistantStarting || !vault.connected) return renderAssistant();
+  if (!vault.canUseChannels) return renderAssistant();
+  assistantStarting = true;
+  try {
+    stopAssistant = await answerPreviewRequests({ channel: vault.channel(PACKAGE_ID), build: buildForAssistant, log });
+    if (stopAssistant) log("Your AI assistant can build previews in this tab (the Availabooks author app in your cloud).", "ok");
+  } catch (err) {
+    log(`Couldn't listen for your AI assistant: ${vaultMessage(err)}`, "err");
+  } finally {
+    assistantStarting = false;
+  }
+  renderAssistant();
+}
+
+function stopAssistantNow() {
+  if (stopAssistant) stopAssistant();
+  stopAssistant = null;
+  renderAssistant();
+}
+
+let channelsChecked = null; // the hub whose channel support was checked, and the answer
+async function renderAssistant() {
+  $("assistant-status").hidden = !stopAssistant;
+  const offer = $("assistant-offer");
+  if (stopAssistant || !vault.connected || vault.canUseChannels || localStorage.getItem(ASSISTANT_DISMISSED_KEY)) {
+    offer.hidden = true;
+    return;
+  }
+  const hub = vault.lastHub;
+  if (channelsChecked?.hub !== hub) {
+    channelsChecked = { hub, supported: await vault.supportsChannels().catch(() => false) };
+  }
+  offer.hidden = !(channelsChecked.supported && vault.connected && !vault.canUseChannels);
+}
+
+/** Whether connecting to this hub should ask for the "channel" scope (see CHANNEL_HUB_KEY). */
+function wantChannels(hubInput) {
+  const hub = localStorage.getItem(CHANNEL_HUB_KEY);
+  if (!hub) return false;
+  const name = String(hubInput || "").trim().replace(/\/+$/, "");
+  if (!name) return hub === vault.lastHub;
+  return hub === name || hub === `https://${name}` || hub.includes(`.${name}.`);
+}
+
+$("assistant-connect").addEventListener("click", () => {
+  $("assistant-error").textContent = "";
+  vault
+    .connect(vault.lastHub, { channels: true })
+    .then(() => {
+      localStorage.setItem(CHANNEL_HUB_KEY, vault.lastHub);
+      return startAssistant();
+    })
+    .catch((err) => {
+      $("assistant-error").textContent = vaultMessage(err);
+    });
+});
+$("assistant-dismiss").addEventListener("click", () => {
+  localStorage.setItem(ASSISTANT_DISMISSED_KEY, "1");
+  renderAssistant();
+});
 
 // ---------------------------------------------------------------------------
 // Publish
