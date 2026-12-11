@@ -887,6 +887,25 @@ $("branch-select").addEventListener("change", () => {
   reloadSteps();
 });
 
+// ----- Phone view: the preview in a phone's frame, at a phone's width ------
+
+const PHONE_KEY = "author-tools.previewPhone";
+
+function setPhoneView(on) {
+  $("preview-device").classList.toggle("phone", on);
+  $("preview-phone").setAttribute("aria-pressed", String(on));
+  localStorage.setItem(PHONE_KEY, on ? "1" : "");
+  if (on) renderPhoneTime();
+}
+
+/** The phone's clock shows the time now, as a real phone's would. */
+function renderPhoneTime() {
+  $("phone-time").textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M$/i, "");
+}
+
+$("preview-phone").addEventListener("click", () => setPhoneView($("preview-phone").getAttribute("aria-pressed") !== "true"));
+setPhoneView(localStorage.getItem(PHONE_KEY) === "1");
+
 /** The branch, in the summaries of the steps that work on it. */
 function renderBranchSummaries() {
   const on = state.branch ? `on ${state.branch}` : "";
@@ -1026,6 +1045,7 @@ $("preview-build").addEventListener("click", async () => {
     if (state.repo !== repo) return;
     $("preview-frame").src = url;
     $("preview-open").href = url;
+    renderPhoneTime();
     $("preview-branch").textContent = branch;
     $("preview-branch").title = `As it was at commit ${source.commitSha.slice(0, 7)}`;
     $("preview-card").hidden = false;
