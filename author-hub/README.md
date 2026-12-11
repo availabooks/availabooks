@@ -47,8 +47,13 @@ npm run build -w author-hub     # dist/
 ```
 
 To try it, deploy `dist/files.json` to your own cloud with the hub's `deploy_app` (name `availabooks-author`).
-Paste a token into the app's `GITHUB_TOKEN` setting in the dashboard. Then call the tools with `list_app_tools`
-and `call_app_tool`, or reconnect your assistant.
+Then call the tools with `list_app_tools` and `call_app_tool`, or reconnect your assistant.
+
+**The token.** The hub asks for `GITHUB_TOKEN` only on the screen where the owner approves installing the package
+from CODE. An app deployed with `deploy_app` has no place to enter it yet, so its GitHub tools answer that the
+token is missing. A settings page for every app, and a fix for `deploy_app` rejecting packages that list binary
+files, have been asked of useMyCloud (hub 0.26.0). Until then, test the GitHub side by running `server/tools.js` in
+Node with your own token, or install a published version.
 
 ## Publishing a version
 

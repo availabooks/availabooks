@@ -97,7 +97,7 @@ export function makeTools({ createGitHub, fetch: fetchImpl }) {
   function github(env) {
     if (!env.GITHUB_TOKEN) {
       throw new ToolError(
-        "This app has no GitHub token yet. The owner adds one under Apps in their cloud's dashboard: this app's settings, GITHUB_TOKEN.",
+        "This app has no GitHub token yet. The owner's cloud asks for it (GitHub token) on the screen where they approve installing the app.",
       );
     }
     return createGitHub(env.GITHUB_TOKEN, { fetch: http });

@@ -105,7 +105,7 @@ test("every tool has a description and an object schema", () => {
 
 test("without a token, tools say where to add one", async () => {
   const { call } = setup({ token: "" });
-  await assert.rejects(call("list_books"), /GITHUB_TOKEN/);
+  await assert.rejects(call("list_books"), /no GitHub token yet.*approve installing/);
 });
 
 test("list_books lists only books and caches the checks", async () => {
