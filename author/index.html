@@ -378,9 +378,22 @@
           </div>
         </section>
 
-        <!-- Publish -->
+        </div>
+
+        <div class="tab-panel" data-panel="publish" hidden>
+          <!-- Publish: a timeline, each step unlocking the next (js/views/publish.js) -->
+          <a id="pub-back" href="#" class="back-link">← Back to the preview</a>
+          <section id="pub-main" class="publish-main" aria-labelledby="pub-title" aria-busy="true">
+            <h2 id="pub-title" class="display"></h2>
+            <p id="pub-intro" class="pub-intro"></p>
+            <!-- Each step unlocks the next: the review copy is made, and up, before it can be published. -->
+            <ol id="pub-timeline" class="timeline" aria-live="polite"></ol>
+            <p id="pub-copied" class="hint" role="status"></p>
+          </section>
+
+        <!-- The separate steps that Publish runs together, for whoever wants them one at a time. -->
         <details class="step disabled" data-step="publish">
-          <summary><span class="step-num">6</span><span class="step-title">Publish</span><span class="step-sum" id="sum-publish"></span></summary>
+          <summary><span class="step-title">Technical details: merge, stage and publish one at a time</span><span class="step-sum" id="sum-publish"></span></summary>
           <div class="step-body">
             <div class="sub-card" id="merge-card" hidden>
               <h3>Merge <span id="merge-branch-name"></span> into manuscript</h3>

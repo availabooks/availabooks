@@ -296,3 +296,15 @@ test("allowPagesBranch adds the branch only when the environment's rules leave i
     assert.deepEqual(env.posted, []);
   }
 });
+
+test("a refused request names the permission the token needs", async () => {
+  const { createGitHub, permissionFor } = await import("../js/github.js");
+  assert.equal(permissionFor("/repos/o/r/pages").permission, "Pages: Read and write");
+  assert.equal(permissionFor("/repos/o/r/actions/workflows/pages.yml/dispatches").permission, "Actions: Read and write");
+  assert.equal(permissionFor("/repos/o/r/git/refs/heads/site").permission, "Contents: Read and write");
+  assert.equal(permissionFor("/user"), null);
+  const gh = createGitHub("t", {
+    fetch: async () => new Response(JSON.stringify({ message: "Resource not accessible by personal access token" }), { status: 403 }),
+  });
+  await assert.rejects(() => gh.pages("o/r"), /can't turn on or read GitHub Pages in this repository \(Resource not accessible by personal access token\)\. It needs Pages: Read and write/);
+});

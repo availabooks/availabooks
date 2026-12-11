@@ -176,6 +176,13 @@ export class PublishError extends Error {
  *   copy, or null when it couldn't be put there.
  */
 export async function stage({ gh, repo, bundle, ignoreProblems = false, progress = () => {} }) {
+  // 0. The workflow that puts the build on GitHub Pages goes into manuscript first, so the build is
+  // of manuscript as it ends up: installing it afterwards would leave manuscript a commit ahead of
+  // its staged copy, and the book would look changed since it was staged.
+  progress("Checking the GitHub Pages workflow…");
+  const install = await gh.commitToBranch(repo, MANUSCRIPT_BRANCH, ({ files, readText }) => workflowChanges(bundle, PAGES_WORKFLOW, files, readText));
+  if (install) progress(`Installed ${PAGES_WORKFLOW} in ${MANUSCRIPT_BRANCH}.`);
+
   // 1. Build manuscript as it is now. A listed book's narration plays from audio.availabooks.org,
   // which every availabooks.org deploy fills from the audio branch, so its staged copy carries no
   // clips: it stays small (a narrated book's clips can be hundreds of MB, more than GitHub Pages'
@@ -192,9 +199,11 @@ export async function stage({ gh, repo, bundle, ignoreProblems = false, progress
   const result = await runBuild({ source, template, slug: where.slug, target, clips: audio.clips }, (text) =>
     progress(text, { detail: true }),
   );
-  if (result.buildError) throw new PublishError(`The book didn't build: ${result.buildError}`, { report: result.report });
+  // The book's config and files go with the check's report, so its problems can be told by chapter title.
+  const book = { report: result.report, config, paths: Object.keys(source.files) };
+  if (result.buildError) throw new PublishError(`The book didn't build: ${result.buildError}`, book);
   if (result.report.errors && !ignoreProblems) {
-    throw new PublishError(`The check found ${result.report.errors} problem(s). They're listed below.`, { report: result.report, problems: true });
+    throw new PublishError(`The check found ${result.report.errors} problem(s). They're listed below.`, { ...book, problems: true });
   }
 
   // 2. The site branch becomes the build.
@@ -219,9 +228,6 @@ export async function stage({ gh, repo, bundle, ignoreProblems = false, progress
 
   // 3. pages.yml puts it on the book's GitHub Pages.
   if (pagesOk) {
-    progress("Checking the GitHub Pages workflow…");
-    const install = await gh.commitToBranch(repo, MANUSCRIPT_BRANCH, ({ files, readText }) => workflowChanges(bundle, PAGES_WORKFLOW, files, readText));
-    if (install) progress(`Installed ${PAGES_WORKFLOW} in ${MANUSCRIPT_BRANCH}.`);
     try {
       await gh.enablePages(repo);
     } catch (err) {

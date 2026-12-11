@@ -49,6 +49,18 @@ export function branchRuleMatches(rule, branch) {
  * @param {string} token
  * @param {{ fetch?: typeof fetch }} [options] - fetch: a stand-in, for tests.
  */
+/**
+ * The fine-grained token permission a repository API path needs, so a refusal can name it.
+ * @returns {{ permission: string, what: string } | null}
+ */
+export function permissionFor(path) {
+  if (/\/repos\/[^/]+\/[^/]+\/pages\b/.test(path)) return { permission: "Pages: Read and write", what: "turn on or read GitHub Pages" };
+  if (/\/repos\/[^/]+\/[^/]+\/actions\//.test(path)) return { permission: "Actions: Read and write", what: "start or read the GitHub Pages workflow" };
+  if (/\/repos\/[^/]+\/[^/]+\/environments\//.test(path)) return { permission: "Administration: Read and write", what: "change the github-pages environment" };
+  if (/\/repos\/[^/]+\/[^/]+\/(git|merges|contents)\b/.test(path)) return { permission: "Contents: Read and write", what: "change the book's files" };
+  return null;
+}
+
 export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...args) } = {}) {
   async function call(method, path, body, { accept, allow404 = false, allow = [] } = {}) {
     const request = () =>
@@ -100,7 +112,11 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
       return `GitHub refused to change a workflow file (${detail}). The token needs Workflows: Read and write.`;
     }
     if (status === 403 || (status === 404 && /\/git\/(refs|blobs|trees|commits)/.test(path))) {
-      return `This token can't do that in this repository (${detail || `HTTP ${status}`}). Check the token's permissions.`;
+      const need = permissionFor(path);
+      return need
+        ? `This token can't ${need.what} in this repository (${detail || `HTTP ${status}`}). It needs ${need.permission}: edit the token on GitHub ` +
+            "(Settings > Developer settings > Fine-grained tokens), give it that permission, and try again."
+        : `This token can't do that in this repository (${detail || `HTTP ${status}`}). Check the token's permissions.`;
     }
     return `GitHub: ${detail || `HTTP ${status}`} (${path.replace(API, "")})`;
   }
