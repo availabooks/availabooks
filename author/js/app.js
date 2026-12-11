@@ -1,7 +1,8 @@
 // Availabooks Author Tools: the page, as screens (js/views.js). Sign in
 // (Use My Cloud, or a GitHub token), Your books (the shelf and New book), and
 // one book, in tabs: Overview (js/views/book-home.js), Chapters, Preview
-// (js/views/preview.js), Narration (js/audio/panel.js) and Settings. Some
+// (js/views/preview.js), Publish (js/views/publish.js), Narration
+// (js/audio/panel.js) and Settings. Some
 // tabs still hold the old numbered steps (js/steps-ui.js): Configure edits
 // config.json and AGENTS.md and keeps its AI instructions current, Chapters
 // edits chapter files, and Publish merges, stages and publishes. The
@@ -14,6 +15,7 @@ import { createSteps } from "./steps-ui.js";
 import { BOOK_TABS, createViews, routeHash } from "./views.js";
 import { createBookHome } from "./views/book-home.js";
 import { createPreviewView } from "./views/preview.js";
+import { createPublishView } from "./views/publish.js";
 import { ghost, ghostBookCard } from "./skeleton.js";
 import { scopeSentence, tokenScope } from "./token-scope.js";
 import { NOT_DRAFTS, bookTitle, coverColor, draftBranches, editedAgo, shelfStatus, whereLine } from "./book-status.js";
@@ -127,7 +129,7 @@ function showBook(repo, tab) {
 }
 
 // The steps that used to be numbered, by the tab that holds each now.
-const STEP_TABS = { configure: "settings", chapters: "chapters", preview: "preview", publish: "preview", audio: "narration" };
+const STEP_TABS = { configure: "settings", chapters: "chapters", preview: "preview", audio: "narration" };
 // Tabs that work on the branch picked in the branch bar. Preview picks its own (js/views/preview.js).
 const BRANCH_TABS = new Set(["chapters", "settings"]);
 
@@ -135,13 +137,19 @@ const BRANCH_TABS = new Set(["chapters", "settings"]);
 function showTab(tab) {
   const name = BOOK_TABS.includes(tab) ? tab : STEP_TABS[tab] || BOOK_TABS[0];
   for (const panel of document.querySelectorAll(".tab-panel")) panel.hidden = panel.dataset.panel !== name;
+  // Publish is reached from Preview, under the same tab.
+  const lit = name === "publish" ? "preview" : name;
   for (const link of document.querySelectorAll(".book-tabs a")) {
-    if (link.dataset.tab === name) link.setAttribute("aria-current", "page");
+    if (link.dataset.tab === lit) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
   $("book-bar").hidden = !BRANCH_TABS.has(name);
-  for (const step of document.querySelectorAll(`.tab-panel[data-panel="${name}"] details.step`)) sections.open(step.dataset.step);
+  // Publish's separate steps stay folded under Technical details until asked for.
+  if (name !== "publish") {
+    for (const step of document.querySelectorAll(`.tab-panel[data-panel="${name}"] details.step`)) sections.open(step.dataset.step);
+  }
   if (name === "overview" && state.repo) home.show(state.repo);
+  if (name === "publish" && state.repo) publishView.show();
   if (name === "preview" && state.repo) preview.show().catch((err) => log(`Couldn't show the preview: ${err.message}`, "err"));
   else preview.hide();
 }
@@ -187,8 +195,7 @@ const home = createBookHome({
   },
   publish() {
     if (!useBranch(MANUSCRIPT_BRANCH)) return;
-    goTab("preview");
-    sections.open("publish", { scroll: true });
+    goTab("publish");
   },
   editChapter(path, branch) {
     if (!useBranch(branch)) return;
@@ -220,9 +227,22 @@ const preview = createPreviewView({
     chapters.prefer(state.repo, path, branch);
     goTab("chapters");
   },
-  // Until Publish is a screen of its own: the publish steps below the preview, for the branch previewed.
-  publish() {
-    sections.open("publish", { scroll: true });
+  // Publish what's previewed.
+  publish: () => goTab("publish"),
+});
+
+const publishView = createPublishView({
+  gh: () => state.gh,
+  log,
+  repo: () => state.repo,
+  branch: () => state.branch,
+  isBusy: () => state.busy,
+  busy,
+  bundle: loadBundle,
+  tab: goTab,
+  onPublished() {
+    state.loaded.delete("publish");
+    loadStep("publish").catch((err) => log(err.message, "err"));
   },
 });
 
@@ -839,6 +859,7 @@ async function openRepo(repo, { tab, branch } = {}) {
   opening = null;
   if (changed) {
     preview.clear();
+    publishView.clear();
     $("stage-status").textContent = "";
     $("publish-status").textContent = "";
     for (const id of ["stage-steps", "publish-steps"]) {
@@ -862,7 +883,7 @@ async function openRepo(repo, { tab, branch } = {}) {
   if (changed) sections.enable(BOOK_STEPS);
   checkSetup().catch((err) => log(err.message, "err"));
   showTab(toTab);
-  if (BOOK_STEPS.includes(tab)) sections.open(tab, { scroll: true });
+  if (BOOK_STEPS.includes(tab) && tab !== "publish") sections.open(tab, { scroll: true });
   reloadSteps();
 }
 

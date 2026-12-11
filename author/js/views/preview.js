@@ -359,7 +359,8 @@ export function createPreviewView(app) {
       }
       try {
         const { drafts } = await loadDrafts(app.gh(), repo);
-        if (app.repo() !== repo) return;
+        // The author may have moved on meanwhile: pick a branch only for a preview that's showing.
+        if (app.repo() !== repo || !visible) return;
         const draft = newestDraft(drafts);
         newest = draft ? { repo, name: draft.name } : null;
         if (!app.branchChosen()) app.useBranch(draft ? draft.name : MANUSCRIPT_BRANCH, { chosen: false });

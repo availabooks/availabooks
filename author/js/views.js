@@ -8,7 +8,7 @@
 // whenever the shown screen changes.
 
 /** A book's tabs, in the order its navigation shows them. */
-export const BOOK_TABS = ["overview", "chapters", "preview", "narration", "settings"];
+export const BOOK_TABS = ["overview", "chapters", "preview", "publish", "narration", "settings"];
 
 /** Reads a hash such as "#/book/availabooks/sql/chapters" into { view, repo, tab }. */
 export function parseRoute(hash) {

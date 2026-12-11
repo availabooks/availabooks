@@ -378,9 +378,44 @@
           </div>
         </section>
 
-        <!-- Publish -->
+        </div>
+
+        <div class="tab-panel" data-panel="publish" hidden>
+          <!-- Publish: one button (js/views/publish.js) -->
+          <a id="pub-back" href="#" class="back-link">← Back to the preview</a>
+          <div class="publish-layout">
+            <section id="pub-main" class="publish-main" aria-labelledby="pub-title" aria-busy="true">
+              <h2 id="pub-title" class="display"></h2>
+              <p id="pub-intro" class="pub-intro"></p>
+              <fieldset id="pub-choice" class="pub-choice" hidden>
+                <legend class="sr-only">How to publish</legend>
+                <label class="pub-option">
+                  <input type="radio" name="pub-how" value="publish" checked />
+                  <span><b>Publish to availabooks.org</b><span>Readers see the new writing in 2 to 3 minutes.</span></span>
+                </label>
+                <label class="pub-option">
+                  <input type="radio" name="pub-how" value="review" />
+                  <span><b>Share a review copy first</b><span>Puts a copy at its own web address, for you or an editor to read through. Readers on availabooks.org keep the current version until you publish.</span></span>
+                </label>
+              </fieldset>
+              <div class="pub-go-row">
+                <button id="pub-go" type="button" class="primary big" disabled>Publish</button>
+                <span class="muted small">You can always publish again; nothing is lost.</span>
+              </div>
+              <p id="pub-nothing" class="hint" hidden></p>
+            </section>
+
+            <section class="card pub-progress" aria-labelledby="pub-progress-title" aria-live="polite">
+              <span id="pub-progress-title" class="eyebrow">After you press Publish</span>
+              <ol id="pub-steps" class="pub-steps"></ol>
+              <div id="pub-outcome" class="pub-outcome"></div>
+              <p id="pub-copied" class="hint" role="status"></p>
+            </section>
+          </div>
+
+        <!-- The separate steps that Publish runs together, for whoever wants them one at a time. -->
         <details class="step disabled" data-step="publish">
-          <summary><span class="step-num">6</span><span class="step-title">Publish</span><span class="step-sum" id="sum-publish"></span></summary>
+          <summary><span class="step-title">Technical details: merge, stage and publish one at a time</span><span class="step-sum" id="sum-publish"></span></summary>
           <div class="step-body">
             <div class="sub-card" id="merge-card" hidden>
               <h3>Merge <span id="merge-branch-name"></span> into manuscript</h3>

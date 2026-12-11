@@ -1892,3 +1892,210 @@ a.button.dark {
     padding: 1.25rem;
   }
 }
+
+/* ----- The Publish screen (js/views/publish.js) ----- */
+
+.publish-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
+  align-items: start;
+  gap: 1.75rem;
+  margin: 1rem 0 1.5rem;
+}
+
+@media (max-width: 860px) {
+  .publish-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.publish-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+}
+
+.publish-main h2 {
+  margin: 0;
+  font-size: 2rem;
+}
+
+.pub-intro {
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.55;
+}
+
+.pub-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pub-option {
+  display: flex;
+  gap: 0.9rem;
+  padding: 1.1rem;
+  border: 1px solid #c9cfdb;
+  border-radius: 12px;
+  background: var(--card);
+  cursor: pointer;
+}
+
+.pub-option:has(input:checked) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.pub-option input {
+  width: 18px;
+  height: 18px;
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+.pub-option > span {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.pub-option > span > span {
+  color: var(--muted);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.pub-go-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+
+button.big {
+  padding: 0.8rem 1.6rem;
+  border-radius: 10px;
+  font-size: 1.05rem;
+}
+
+.pub-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  margin: 0;
+  padding: 1.5rem;
+  border-radius: 16px;
+}
+
+.pub-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: pub-step;
+}
+
+.pub-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  counter-increment: pub-step;
+}
+
+.pub-mark {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  box-sizing: border-box;
+  background: #eef0f4;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.pub-step.todo .pub-mark::before {
+  content: counter(pub-step);
+}
+
+.pub-step.done .pub-mark {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.pub-step.fail .pub-mark {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.pub-step.doing .pub-mark {
+  border: 3px solid #d6def0;
+  border-top-color: var(--accent);
+  background: none;
+  animation: step-spin 0.9s linear infinite;
+}
+
+.pub-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.pub-step.todo .pub-label {
+  color: var(--muted);
+}
+
+.pub-step.doing .pub-label {
+  font-weight: 600;
+}
+
+.pub-note,
+.pub-body a {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.pub-body a {
+  color: var(--accent);
+}
+
+.pub-outcome {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid #eef0f4;
+}
+
+.pub-outcome:empty {
+  display: none;
+}
+
+.pub-outcome p {
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.pub-outcome-title {
+  font-size: 1.05rem;
+}
+
+.pub-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  margin-top: 0.4rem;
+}

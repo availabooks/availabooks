@@ -50,6 +50,11 @@ export function loadDrafts(gh, repo, { fresh = false } = {}) {
   return promise;
 }
 
+/** Drafts change when one is merged or saved: the next ask for this book loads them again. */
+export function forgetDrafts(repo) {
+  draftsCache.delete(repo);
+}
+
 /**
  * @param {object} app
  * @param {() => any} app.gh

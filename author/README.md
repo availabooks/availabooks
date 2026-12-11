@@ -28,10 +28,15 @@ The GitHub token stays in the browser, or in the author's own UseMyCloud hub (`j
    GitHub token. While the tab is open it checks the branch every 30 seconds and builds again when the AI saves.
    The check's problems (broken links, figure references, missing images and so on) are listed in plain words, each
    with "Show me" and a fix request to copy into the author's AI; the check's own words are under Technical details.
-3. **Merge into manuscript** merges the branch into `manuscript`, a separate action in the Publish step.
+   **Publish** (from the preview's "Looks good, publish it") is one button that runs what the book needs of steps 3
+   to 5 below, worked out by `js/publish-plan.js`: a listed book can publish to availabooks.org or share a review copy
+   first. The check's problems stop it with the problems in plain words, a fix request, and "Publish anyway"; a book
+   that doesn't build stops it. The steps are still there one at a time under Technical details.
+3. **Merge into manuscript** merges the branch into `manuscript`.
 4. **Stage** builds `manuscript` the same way and replaces the `site` branch with the build (one commit, no history; unchanged pages, images and narration
    clips reuse their blobs). Then it starts the book's `pages.yml`, which adds the Pagefind search index and deploys
-   to the repository's GitHub Pages. Stage installs `pages.yml` on `manuscript` if it's missing; it runs on
+   to the repository's GitHub Pages. Stage installs `pages.yml` on `manuscript` if it's missing, before building, so the build is of
+   `manuscript` as it ends up; it runs on
    `workflow_dispatch` from `manuscript`, because the `site` branch has no workflow files. If the repository's
    `github-pages` environment only lets certain branches deploy and `manuscript` isn't one (left from older setups),
    Stage adds it (this needs the token's Administration permission; without it, Stage warns and says where to add
@@ -62,6 +67,8 @@ be published.
 | `js/book-source.js`, `js/blob-cache.js` | Loading a branch's source; blobs cached in IndexedDB by sha |
 | `js/preview/` | The build worker (`worker.js`, bundled to `gen/worker.js`) and the page side of previewing (`host.js`) |
 | `js/views/preview.js` | The Preview tab: picks the newest draft, builds it on arrival and again when the branch is saved, phone view, and the check's problems with their fix requests |
+| `js/views/publish.js` | The Publish screen: publish or share a review copy first, one button that runs the plan, its steps as they happen, and "Your book is live" |
+| `js/publish-plan.js` | Which of merge, build, save, GitHub Pages and availabooks.org a book needs when Publish is pressed |
 | `js/check-words.js` | The book check's problems in an author's words, and the fix request to paste into an AI |
 | `js/ai.js` | The author's chosen AI and where each one starts a session on a repository |
 | `js/preview/frame.js` | Sends each build to the preview site, in the preview frame or a tab of its own, and answers its requests for images and clips (fetched here, with the token) |
