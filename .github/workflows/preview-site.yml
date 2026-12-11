@@ -117,6 +117,8 @@ jobs:
             echo "- Cloudflare refused the preview: $why \"No access\" or \"Authentication error\" means \`CLOUDFLARE_API_TOKEN\` can't edit Workers on availabooks@gmail.com's account: give it Account → Workers Scripts → Edit." >> "$RUNNER_TEMP/problems.md"
             exit 1
           fi
+          # Wrangler prints its progress before the JSON: keep from the JSON's first line on.
+          sed -i -n '/^{/,$p' "$RUNNER_TEMP/preview.json"
           url=$(jq -r '.preview.urls[0] // empty' "$RUNNER_TEMP/preview.json" 2>/dev/null || true)
           [ -n "$url" ] || url=$(grep -oE 'https://pr-[a-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/preview.json" | head -1 || true)
           if [ -z "$url" ]; then
