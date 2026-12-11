@@ -451,12 +451,179 @@ main {
 }
 
 #preview-frame {
+  display: block;
   width: 100%;
   height: 78vh;
   border: 1px solid var(--line);
   border-radius: 6px;
   margin-top: 0.5rem;
   background: #fff;
+}
+
+.preview-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+/* A two-state button: pressed is on. */
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 36px;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid #c9cfdb;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.toggle[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+/* Only a phone's parts show in phone view. */
+.device:not(.phone) .phone-status,
+.device:not(.phone) .phone-home {
+  display: none;
+}
+
+/* Phone view: a 390px-wide screen (a common phone's width, so the book lays out as it does on one) in a
+   dark body with rounded corners, the camera island, a status bar, side buttons and the home bar. */
+.device.phone {
+  display: flex;
+  justify-content: center;
+  padding: 1.5rem 0 1rem;
+}
+
+.device.phone .phone-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 390px;
+  padding: 12px;
+  border-radius: 56px;
+  background: #1d2330;
+  box-shadow:
+    inset 0 0 0 2px #3a4254,
+    0 0 0 1px #0d1018,
+    0 24px 48px rgba(29, 35, 48, 0.28);
+  box-sizing: content-box;
+}
+
+/* Side buttons: volume on the left, power on the right. */
+.device.phone .phone-body::before,
+.device.phone .phone-body::after {
+  content: "";
+  position: absolute;
+  width: 4px;
+  border-radius: 2px;
+  background: #2b3242;
+}
+
+.device.phone .phone-body::before {
+  left: -4px;
+  top: 150px;
+  height: 120px;
+  background: linear-gradient(#2b3242 0 45%, transparent 45% 55%, #2b3242 55%);
+}
+
+.device.phone .phone-body::after {
+  right: -4px;
+  top: 190px;
+  height: 80px;
+}
+
+.device.phone .phone-status {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 50px;
+  padding: 0 30px 0 34px;
+  border-radius: 44px 44px 0 0;
+  background: #fff;
+  color: #000;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.device.phone .phone-island {
+  position: absolute;
+  left: 50%;
+  top: 11px;
+  width: 112px;
+  height: 32px;
+  border-radius: 16px;
+  background: #000;
+  transform: translateX(-50%);
+}
+
+.device.phone .phone-icons {
+  display: inline-flex;
+  gap: 6px;
+  fill: currentColor;
+}
+
+.device.phone #preview-frame {
+  width: 390px;
+  height: min(744px, 70vh);
+  margin: 0;
+  border: 0;
+  border-radius: 0 0 44px 44px;
+}
+
+.device.phone .phone-home {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  width: 134px;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.75);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* On a phone the page is already phone-sized: no frame and no toggle. */
+@media (max-width: 560px) {
+  #preview-phone {
+    display: none;
+  }
+
+  .device.phone {
+    display: block;
+    padding: 0;
+  }
+
+  .device.phone .phone-body {
+    display: block;
+    width: auto;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .device.phone .phone-body::before,
+  .device.phone .phone-body::after,
+  .device.phone .phone-status,
+  .device.phone .phone-home {
+    display: none;
+  }
+
+  .device.phone #preview-frame {
+    width: 100%;
+    height: 78vh;
+    margin-top: 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+  }
 }
 
 .stack {
@@ -664,32 +831,6 @@ details.minor > summary {
 #repo-filter {
   flex: 1;
   min-width: 12rem;
-}
-
-/* The open book, kept in view while scrolling through its steps. */
-.book-bar {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-  flex-wrap: wrap;
-  background: var(--card);
-  border: 1px solid var(--accent);
-  border-radius: 10px;
-  padding: 0.6rem 1.25rem;
-  margin-bottom: 0.75rem;
-  box-shadow: 0 2px 6px rgba(29, 35, 48, 0.06);
-}
-
-.book-bar h1 {
-  margin: 0;
-}
-
-.book-bar p {
-  margin: 0.15rem 0 0;
 }
 
 /* A file editor (js/file-editor.js). */
@@ -1243,4 +1384,362 @@ summary:focus-visible {
   height: 1.5rem;
   width: 12rem;
   vertical-align: middle;
+}
+
+/* ----- One book: header, tabs and the overview ----- */
+
+.book-head {
+  margin: 0.5rem 0 1.5rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.book-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.book-head-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  min-width: 0;
+}
+
+.book-head-title .back-link {
+  flex-basis: 100%;
+}
+
+.book-head h1.display {
+  font-size: 1.9rem;
+  margin: 0;
+}
+
+.book-links {
+  margin: 0;
+  font-size: 0.93rem;
+  color: var(--muted);
+}
+
+.book-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.75rem;
+  margin-top: 1rem;
+}
+
+.book-tabs a {
+  padding: 0.6rem 0 0.75rem;
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 3px solid transparent;
+  font-weight: 500;
+}
+
+.book-tabs a:hover {
+  color: var(--ink);
+}
+
+.book-tabs a[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+
+.branch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin: -0.5rem 0 1rem;
+  font-size: 0.93rem;
+  color: var(--muted);
+}
+
+.branch-bar select {
+  margin-left: 0.4rem;
+  font: inherit;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid #c9cfdb;
+  border-radius: 6px;
+}
+
+.book-home {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.75rem;
+  align-items: flex-start;
+}
+
+.home-main {
+  flex: 999 1 34rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.home-side {
+  flex: 1 1 18rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.book-home .card {
+  margin: 0;
+  border-radius: 16px;
+  padding: 1.5rem 1.75rem;
+}
+
+.book-home h2 {
+  font-size: 1.15rem;
+  margin: 0 0 0.5rem;
+}
+
+.card-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.card-title-row h2 {
+  margin: 0;
+}
+
+.next-step {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.next-step .eyebrow {
+  color: #7a4800;
+}
+
+.next-step[data-kind="up-to-date"] .eyebrow {
+  color: var(--ok);
+}
+
+.next-step h2.display {
+  font-size: 1.6rem;
+  margin: 0;
+}
+
+.next-step p {
+  margin: 0;
+  font-size: 1.02rem;
+  line-height: 1.55;
+  color: #3d4556;
+}
+
+.start-steps {
+  margin: 0.75rem 0 0;
+  padding-left: 1.3rem;
+  line-height: 1.6;
+  color: #3d4556;
+}
+
+.progress {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.progress li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.progress .bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+}
+
+.progress li.done {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.progress li.done .bar {
+  background: var(--accent);
+}
+
+.progress li.current {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.progress li.current .bar {
+  background: #a9bdf0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  align-items: center;
+}
+
+.actions button,
+a.button {
+  font-size: 1rem;
+  font-weight: 600;
+  padding: 0.75rem 1.4rem;
+  border-radius: 10px;
+}
+
+button.secondary {
+  background: #fff;
+  border: 1px solid #c9cfdb;
+}
+
+a.button {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+}
+
+a.button.dark {
+  background: var(--ink);
+  color: #fff;
+}
+
+.home-chapters {
+  list-style: none;
+  counter-reset: chapter;
+  margin: 0;
+  padding: 0;
+}
+
+.home-chapters li {
+  counter-increment: chapter;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-height: 3rem;
+  border-top: 1px solid #eef0f4;
+}
+
+.home-chapters li:not(.muted):not(.ghost-row)::before {
+  content: counter(chapter);
+  width: 1.5rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.home-chapters .chapter-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.home-chapters .link-btn {
+  min-height: 44px;
+  padding: 0 0.25rem;
+}
+
+.home-side .card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.home-side p {
+  margin: 0;
+  line-height: 1.5;
+  color: #3d4556;
+}
+
+.home-side .eyebrow {
+  font-size: 0.8rem;
+  margin: 0.25rem 0 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.93rem;
+  font-weight: 500;
+}
+
+.field select {
+  font: inherit;
+  font-weight: 400;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #c9cfdb;
+  border-radius: 8px;
+}
+
+.prompts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.prompt {
+  text-align: left;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.65rem 0.8rem;
+  min-height: 44px;
+}
+
+#listen-go {
+  font-weight: 500;
+}
+
+.ghost-heading {
+  height: 1.9rem;
+  width: 22rem;
+  max-width: 80%;
+}
+
+.ghost-button {
+  height: 2.9rem;
+  width: 13rem;
+  border-radius: 10px;
+}
+
+.ghost-row {
+  min-height: 3rem;
+}
+
+.chip:empty {
+  display: none;
+}
+
+/* Phones: the narration extensions are desktop-only, so their pill makes room for the rest. */
+@media (max-width: 560px) {
+  .topbar {
+    padding: 0.6rem 1rem;
+  }
+
+  .topbar .subtitle,
+  #ext-status {
+    display: none;
+  }
+
+  .book-head h1.display {
+    font-size: 1.6rem;
+  }
+
+  .book-home .card {
+    padding: 1.25rem;
+  }
 }

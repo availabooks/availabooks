@@ -10,7 +10,8 @@ import { createGitHub, MANUSCRIPT_BRANCH, PUBLISHED_BRANCH, SITE_BRANCH } from "
 import { createVault, vaultMessage } from "./vault.js";
 import { createAudioPanel } from "./audio/panel.js";
 import { createSteps } from "./steps-ui.js";
-import { createViews } from "./views.js";
+import { BOOK_TABS, createViews, routeHash } from "./views.js";
+import { createBookHome } from "./views/book-home.js";
 import { ghost, ghostBookCard } from "./skeleton.js";
 import { scopeSentence, tokenScope } from "./token-scope.js";
 import { NOT_DRAFTS, bookTitle, coverColor, draftBranches, editedAgo, shelfStatus, whereLine } from "./book-status.js";
@@ -109,16 +110,93 @@ const views = createViews({
   onChange(route) {
     if (route.view === "books") renderRepos();
     // While signing in, the book opens once signed in (signIn), not now.
-    if (route.view === "book" && state.gh && route.repo && route.repo !== state.repo && route.repo !== opening) {
-      showBook(route.repo);
-    }
+    if (route.view !== "book" || !state.gh || !route.repo || route.repo === opening) return;
+    if (route.repo !== state.repo) showBook(route.repo, route.tab);
+    else showTab(route.tab);
   },
 });
 
 /** Opens a book; openRepo has already said why when it can't. */
-function showBook(repo) {
-  openRepo(repo).catch((err) => console.info(`Didn't open ${repo}: ${err.message}`));
+function showBook(repo, tab) {
+  // Until it opens, the screen shows placeholders rather than the last book.
+  if (repo !== state.repo) clearBookScreen();
+  openRepo(repo, { tab }).catch((err) => console.info(`Didn't open ${repo}: ${err.message}`));
 }
+
+// The steps that used to be numbered, by the tab that holds each now.
+const STEP_TABS = { configure: "settings", chapters: "chapters", preview: "preview", publish: "preview", audio: "narration" };
+// Tabs that work on the branch picked in the branch bar.
+const BRANCH_TABS = new Set(["chapters", "preview", "settings"]);
+
+/** Shows one of the open book's tabs: its panel, its steps opened, and the overview loaded. */
+function showTab(tab) {
+  const name = BOOK_TABS.includes(tab) ? tab : STEP_TABS[tab] || BOOK_TABS[0];
+  for (const panel of document.querySelectorAll(".tab-panel")) panel.hidden = panel.dataset.panel !== name;
+  for (const link of document.querySelectorAll(".book-tabs a")) {
+    if (link.dataset.tab === name) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  $("book-bar").hidden = !BRANCH_TABS.has(name);
+  for (const step of document.querySelectorAll(`.tab-panel[data-panel="${name}"] details.step`)) sections.open(step.dataset.step);
+  if (name === "overview" && state.repo) home.show(state.repo);
+}
+
+/** The book screen's header and overview as placeholders, while another book opens. */
+function clearBookScreen() {
+  $("repo-title").replaceChildren(ghost("ghost-title"));
+  renderTargetChip("", "");
+  $("repo-staged").hidden = true;
+  $("repo-site").hidden = true;
+  home.clear();
+}
+
+/** Goes to a tab of the open book, by its address, so Back returns. */
+function goTab(tab) {
+  views.go({ view: "book", repo: state.repo, tab });
+}
+
+/** Makes a branch the one Chapters, Preview and Settings work on; false if the author keeps unsaved edits. */
+function useBranch(branch) {
+  if (branch === state.branch) return true;
+  if (!confirmDiscard()) return false;
+  const select = $("branch-select");
+  if (![...select.options].some((o) => o.value === branch)) select.add(new Option(branch, branch));
+  select.value = branch;
+  state.branch = branch;
+  rememberBranch(state.repo, branch);
+  renderBranchSummaries();
+  reloadSteps();
+  return true;
+}
+
+const home = createBookHome({
+  gh: () => state.gh,
+  log,
+  preview(branch) {
+    if (!useBranch(branch)) return;
+    goTab("preview");
+    if (!state.busy) $("preview-build").click();
+  },
+  publish() {
+    if (!useBranch(MANUSCRIPT_BRANCH)) return;
+    goTab("preview");
+    sections.open("publish", { scroll: true });
+  },
+  editChapter(path, branch) {
+    if (!useBranch(branch)) return;
+    chapters.prefer(state.repo, path, branch);
+    goTab("chapters");
+  },
+  tab: goTab,
+  onFacts(facts) {
+    if (facts.repo !== state.repo) return;
+    if (facts.config?.title) $("repo-title").textContent = facts.config.title;
+    // A book that has never been built isn't anywhere for readers yet.
+    const online = !["start", "no-manuscript"].includes(facts.step.kind);
+    $("repo-site").hidden = !online;
+    if (!online) renderTargetChip("Not online yet", "");
+  },
+});
 
 // The address the page was opened at, before signing in redirects anywhere.
 if (views.requested().view && views.requested().view !== "sign-in") wanted = views.requested();
@@ -284,7 +362,7 @@ async function signIn(token, { store }) {
   const reposLoaded = loadRepos();
   const first = firstScreen();
   if (first.view === "book") {
-    openRepo(first.repo).catch((err) => {
+    openRepo(first.repo, { tab: first.tab }).catch((err) => {
       console.info(`Didn't reopen ${first.repo}: ${err.message}`);
       views.go({ view: "books" }, { replace: true });
     });
@@ -724,9 +802,12 @@ async function openRepo(repo, { tab, branch } = {}) {
   const known = state.repos.find((r) => r.fullName === repo);
   $("repo-title").textContent = known ? bookTitle(known) : repo.split("/")[1];
   $("repo-github-link").href = `https://github.com/${repo}`;
+  for (const link of document.querySelectorAll(".book-tabs a")) link.href = routeHash({ view: "book", repo, tab: link.dataset.tab });
   if ($("new-book").open) $("new-book").close();
+  const showing = views.current.view === "book" && views.current.repo === repo ? views.current.tab : null;
+  const toTab = BOOK_TABS.includes(tab) ? tab : STEP_TABS[tab] || showing || BOOK_TABS[0];
   opening = repo;
-  views.go({ view: "book", repo });
+  views.go({ view: "book", repo, tab: toTab }, { replace: views.current.view === "book" && views.current.repo === repo });
   opening = null;
   if (changed) {
     $("preview-card").hidden = true;
@@ -746,17 +827,16 @@ async function openRepo(repo, { tab, branch } = {}) {
     configEditor.clear();
     agentsEditor.clear();
     chapters.clear();
+    home.clear();
     state.branch = null;
     state.loaded.clear();
   }
   await Promise.all([loadBranches(branch), renderTarget()]);
   if (state.repo !== repo) return;
-  if (changed) {
-    sections.enable(BOOK_STEPS);
-    if (!BOOK_STEPS.some((name) => sections.isOpen(name))) sections.restore(["preview"]);
-  }
+  if (changed) sections.enable(BOOK_STEPS);
   checkSetup().catch((err) => log(err.message, "err"));
-  if (tab) sections.open(tab, { scroll: true });
+  showTab(toTab);
+  if (STEP_TABS[tab]) sections.open(tab, { scroll: true });
   reloadSteps();
 }
 
@@ -807,6 +887,25 @@ $("branch-select").addEventListener("change", () => {
   reloadSteps();
 });
 
+// ----- Phone view: the preview in a phone's frame, at a phone's width ------
+
+const PHONE_KEY = "author-tools.previewPhone";
+
+function setPhoneView(on) {
+  $("preview-device").classList.toggle("phone", on);
+  $("preview-phone").setAttribute("aria-pressed", String(on));
+  localStorage.setItem(PHONE_KEY, on ? "1" : "");
+  if (on) renderPhoneTime();
+}
+
+/** The phone's clock shows the time now, as a real phone's would. */
+function renderPhoneTime() {
+  $("phone-time").textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M$/i, "");
+}
+
+$("preview-phone").addEventListener("click", () => setPhoneView($("preview-phone").getAttribute("aria-pressed") !== "true"));
+setPhoneView(localStorage.getItem(PHONE_KEY) === "1");
+
 /** The branch, in the summaries of the steps that work on it. */
 function renderBranchSummaries() {
   const on = state.branch ? `on ${state.branch}` : "";
@@ -824,14 +923,19 @@ async function renderTarget() {
   const where = await publishTarget(repo, {});
   if (state.repo !== repo) return;
   state.target = where;
-  $("repo-target").textContent = where.target === "availabooks" ? "availabooks.org" : where.known ? "GitHub Pages" : "GitHub Pages?";
+  renderTargetChip(where.target === "availabooks" ? "On availabooks.org" : "At its own web address", where.target === "availabooks" ? "ok" : "");
   $("repo-target").title = where.known ? "Where readers find this book" : "availabooks.org's catalog couldn't be read; Stage checks again";
-  $("repo-target").className = `pill ${where.target === "availabooks" ? "pill-on" : ""}`;
   $("repo-site-link").href = where.url;
   // A listed book's GitHub Pages copy is its staged copy; any other book's is the book.
   $("repo-staged").hidden = where.target !== "availabooks";
   $("repo-staged-link").href = pagesUrl(repo);
   renderPublishExplain();
+}
+
+/** The chip by the book's title saying where readers find it. */
+function renderTargetChip(text, kind) {
+  $("repo-target").textContent = text;
+  $("repo-target").className = `chip${kind ? ` chip-${kind}` : ""}`;
 }
 
 /** Things to set up or fix, listed under the header. */
@@ -941,6 +1045,7 @@ $("preview-build").addEventListener("click", async () => {
     if (state.repo !== repo) return;
     $("preview-frame").src = url;
     $("preview-open").href = url;
+    renderPhoneTime();
     $("preview-branch").textContent = branch;
     $("preview-branch").title = `As it was at commit ${source.commitSha.slice(0, 7)}`;
     $("preview-card").hidden = false;
