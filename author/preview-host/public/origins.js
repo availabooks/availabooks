@@ -11,8 +11,8 @@ const PRODUCTION_APP = "https://author.availabooks.org";
 const PRODUCTION_PREVIEW = "https://preview.availabooks.org";
 
 // Cloudflare PR previews: pr-<n>-availabooks-author.<subdomain>.workers.dev and
-// pr-<n>-availabooks-preview.<subdomain>.workers.dev (.github/workflows/preview-author.yml).
-const PR_HOST = /^pr-(\d+)-availabooks-(author|preview)\.([a-z0-9-]+)\.workers\.dev$/;
+// pr-<n>-availabooks-previews.<subdomain>.workers.dev (.github/workflows/preview-author.yml).
+const PR_HOST = /^pr-(\d+)-availabooks-(author|previews)\.([a-z0-9-]+)\.workers\.dev$/;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1"]);
 
 /**
@@ -22,7 +22,7 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1"]);
  */
 export function previewOriginFor(app) {
   const pr = PR_HOST.exec(app.hostname);
-  if (pr && pr[2] === "author") return `https://pr-${pr[1]}-availabooks-preview.${pr[3]}.workers.dev`;
+  if (pr && pr[2] === "author") return `https://pr-${pr[1]}-availabooks-previews.${pr[3]}.workers.dev`;
   if (LOCAL_HOSTS.has(app.hostname)) return `${app.protocol}//${app.hostname}:${Number(app.port || 80) + 1}`;
   return PRODUCTION_PREVIEW;
 }
@@ -34,7 +34,7 @@ export function previewOriginFor(app) {
  */
 export function appOriginFor(preview) {
   const pr = PR_HOST.exec(preview.hostname);
-  if (pr && pr[2] === "preview") return `https://pr-${pr[1]}-availabooks-author.${pr[3]}.workers.dev`;
+  if (pr && pr[2] === "previews") return `https://pr-${pr[1]}-availabooks-author.${pr[3]}.workers.dev`;
   if (LOCAL_HOSTS.has(preview.hostname)) return `${preview.protocol}//${preview.hostname}:${Number(preview.port || 80) - 1}`;
   if (`${preview.protocol}//${preview.hostname}` === PRODUCTION_PREVIEW) return PRODUCTION_APP;
   return null;

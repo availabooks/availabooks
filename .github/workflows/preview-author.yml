@@ -2,7 +2,7 @@
 # the change without running it locally. (author.availabooks.org itself stays on GitHub Pages: deploy-author.yml.)
 #   PR opened or pushed: pr-<number>-availabooks-author.<subdomain>.workers.dev, linked in a PR comment
 #                        that also says what's wrong when the preview can't be made or doesn't work,
-#                        and pr-<number>-availabooks-preview.<subdomain>.workers.dev, the preview site it
+#                        and pr-<number>-availabooks-previews.<subdomain>.workers.dev, the preview site it
 #                        shows book previews on (author/preview-host/, paired by its public/origins.js).
 #   PR closed:           both are deleted.
 # Cloudflare's Worker Previews, under the Worker "availabooks-author" (author/wrangler.jsonc), which has
@@ -148,7 +148,7 @@ jobs:
             [ "$code" = 200 ] || echo "- \`$path\` doesn't load on the preview (HTTP $code)." >> "$problems"
           done
           # Book previews show from the paired preview site.
-          host="${URL/availabooks-author/availabooks-preview}"
+          host="${URL/availabooks-author/availabooks-previews}"
           for i in 1 2 3 4 5 6; do [ "$(get "$host/sw.js")" = 200 ] && break; sleep 5; done
           for path in / /sw.js /host.js /origins.js; do
             code=$(get "$host$path")

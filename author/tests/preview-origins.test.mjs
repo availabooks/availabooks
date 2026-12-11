@@ -18,10 +18,10 @@ test("author.availabooks.org previews on preview.availabooks.org, and only it se
 test("a PR's Author Tools pairs with the same PR's preview site", () => {
   assert.equal(
     previewOriginFor(at("https://pr-19-availabooks-author.availabooks.workers.dev/")),
-    "https://pr-19-availabooks-preview.availabooks.workers.dev",
+    "https://pr-19-availabooks-previews.availabooks.workers.dev",
   );
   assert.equal(
-    appOriginFor(at("https://pr-19-availabooks-preview.availabooks.workers.dev/")),
+    appOriginFor(at("https://pr-19-availabooks-previews.availabooks.workers.dev/")),
     "https://pr-19-availabooks-author.availabooks.workers.dev",
   );
 });
