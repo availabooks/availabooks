@@ -12,6 +12,7 @@ import { createAudioPanel } from "./audio/panel.js";
 import { createSteps } from "./steps-ui.js";
 import { createViews } from "./views.js";
 import { ghost, ghostBookCard } from "./skeleton.js";
+import { scopeSentence, tokenScope } from "./token-scope.js";
 import { NOT_DRAFTS, bookTitle, coverColor, draftBranches, editedAgo, shelfStatus, whereLine } from "./book-status.js";
 import { createFileEditor } from "./file-editor.js";
 import { createChaptersPanel } from "./chapters.js";
@@ -296,6 +297,16 @@ async function signIn(token, { store }) {
 
 function renderTokenSource() {
   $("token-source").textContent = SOURCE_LABELS[state.tokenSource] || "";
+  // Which accounts the token works on shows once its repositories are known.
+  const scopeLine = $("token-scope");
+  if (!state.user) scopeLine.replaceChildren();
+  else if (state.loadingRepos) scopeLine.replaceChildren(ghost("ghost-line", { width: "80%" }));
+  else scopeLine.textContent = scopeSentence(currentScope(), state.user.login);
+}
+
+/** The accounts the signed-in token works on (js/token-scope.js). */
+function currentScope() {
+  return tokenScope({ token: state.token || "", login: state.user?.login || "", repos: state.repos });
 }
 
 function showSignIn() {
@@ -465,6 +476,7 @@ vault.onChange(() => {
 async function loadRepos() {
   state.loadingRepos = true;
   renderRepos();
+  renderTokenSource();
   try {
     state.repos = await state.gh.pushableRepos();
   } catch (err) {
@@ -474,6 +486,7 @@ async function loadRepos() {
     return;
   } finally {
     state.loadingRepos = false;
+    renderTokenSource();
   }
   renderRepos();
   await checkWhichAreBooks();
@@ -1434,19 +1447,33 @@ function openNewBook() {
 }
 
 /** You, then each organization owning a repository you can push to. */
+/**
+ * The accounts a new book can belong to, from what the token works on: a
+ * fine-grained token's one owner, or for a classic token you and your
+ * organizations, you first.
+ */
 function renderOwners() {
   const select = $("nb-owner");
   const current = select.value;
   const me = state.user.login;
-  const orgs = [...new Set(state.repos.map((repo) => repo.fullName.split("/")[0]))].filter((owner) => owner !== me).sort();
+  const scope = currentScope();
   select.innerHTML = "";
-  for (const owner of [me, ...orgs]) {
+  for (const owner of scope.owners) {
     const option = document.createElement("option");
     option.value = owner;
     option.textContent = owner === me ? `${owner} (you)` : owner;
     select.appendChild(option);
   }
-  if ([me, ...orgs].includes(current)) select.value = current;
+  if (scope.owners.includes(current)) select.value = current;
+  select.disabled = scope.owners.length === 1;
+  $("nb-owner-summary").textContent = `The book will belong to ${select.value}.`;
+  $("nb-owner-note").textContent =
+    scope.kind === "fine-grained"
+      ? scope.owner
+        ? `Your token only works on ${scope.owner}'s repositories, so the book goes there. To make a book for another account, sign in with a token made for it. ` +
+          "Making books needs the token to have All repositories and Administration: Read and write."
+        : "Your token can't see any repositories yet, so this assumes it's for your own account. Making books needs a token with All repositories and Administration: Read and write."
+      : "A private repository still publishes a public book, but needs a paid GitHub plan for GitHub Pages.";
 }
 
 let repoNameEdited = false;

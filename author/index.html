@@ -23,6 +23,7 @@
           </summary>
           <div class="menu">
             <p>Signed in to GitHub as <b id="user-login"></b>, with the <span id="token-source"></span>.</p>
+            <p id="token-scope" class="muted"></p>
             <button id="sign-out" type="button">Sign out on this device</button>
             <button id="sign-out-forget" type="button" hidden>Sign out and delete the token from my cloud</button>
           </div>
@@ -168,16 +169,12 @@
             <span class="hint">Writing with someone else? You can add co-authors later in the book's config.json.</span>
           </label>
           <details class="minor">
-            <summary>More options</summary>
-            <p class="hint">Where the book is kept on GitHub and whether its files are public. We choose sensible defaults from the title.</p>
+            <summary>More options <span id="nb-owner-summary" class="muted"></span></summary>
+            <p class="hint">Where the book is kept on GitHub and whether its files are public. We choose sensible defaults from your token and the title.</p>
             <label>Owner <select id="nb-owner"></select></label>
+            <p id="nb-owner-note" class="hint"></p>
             <label>Repository name <input id="nb-repo" required pattern="[A-Za-z0-9._-]+" /></label>
             <label class="check"><input id="nb-private" type="checkbox" /> Keep the book's files private</label>
-            <p class="hint">
-              A fine-grained token can only make repositories for the owner it was made for (its <b>Resource owner</b>),
-              and only when it has access to <b>All repositories</b>. A private repository still publishes a public book, but needs a
-              paid GitHub plan for GitHub Pages.
-            </p>
           </details>
           <div class="button-row end">
             <button type="button" id="nb-cancel">Cancel</button>
