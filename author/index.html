@@ -505,44 +505,205 @@
         </div>
 
         <div class="tab-panel" data-panel="settings" hidden>
-        <!-- Configure -->
-        <details class="step disabled" data-step="configure">
-          <summary><span class="step-num">3</span><span class="step-title">Configure</span><span class="step-sum" id="sum-configure"></span></summary>
-          <div class="step-body">
-            <ul id="setup-notes" class="setup-notes"></ul>
+          <!-- Settings (js/views/settings.js): the book in brief, its AI, and Advanced for people who know GitHub. -->
+          <div class="settings-main">
+            <h2 class="display">Settings</h2>
+            <ul id="setup-notes" class="setup-notes card" hidden></ul>
 
-            <div class="sub-card">
-              <h3>config.json</h3>
-              <p class="hint">
-                The book's title, authors, chapters and settings, on the chosen branch. Saving checks that it's valid JSON and still
-                has <code>availabooksVersion</code>, <code>title</code>, <code>authors</code> and <code>appSlug</code>.
-              </p>
-              <div id="config-editor"></div>
-            </div>
+            <section id="about-card" class="card settings-card" aria-labelledby="about-title" aria-busy="true">
+              <div class="card-title-row">
+                <h3 id="about-title">About the book</h3>
+                <a id="about-edit" data-tab="details">All book details: cover, chapters, reader features</a>
+              </div>
+              <dl id="about-list" class="about-list"></dl>
+            </section>
 
-            <div class="sub-card" id="instr-card">
-              <h3>Instructions for AI assistants</h3>
-              <p>
-                The book carries the house rules for writing it, in <code>.claude/skills/availabooks/</code>, and its
-                <code>AGENTS.md</code> tells every assistant (Claude, Codex, Copilot, Cursor and others) to read them. Adding or
-                updating them commits to <code>manuscript</code>.
-              </p>
-              <p id="instr-status"></p>
-              <ul id="instr-files" class="file-list"></ul>
-              <button id="instr-update" class="primary" hidden>Update the instructions</button>
-              <p id="instr-result" class="hint"></p>
-            </div>
+            <section id="ai-settings" class="card settings-card" aria-labelledby="ai-settings-title" aria-busy="true">
+              <h3 id="ai-settings-title">Your AI</h3>
+              <div id="house-style" class="house-style" role="status"></div>
+              <div class="house-actions">
+                <button id="house-update" type="button" class="primary" hidden>Update</button>
+                <span id="house-result" class="hint" role="status"></span>
+              </div>
+              <label class="field" for="remember">Anything your AI should always remember about this book</label>
+              <textarea id="remember" class="text-field" rows="4" disabled
+                placeholder="For example: Write for adult learners with no programming background. Call them learners, never students."></textarea>
+              <p class="field-foot"><span class="hint">Saved to your book's AGENTS.md as you type. Every AI that opens the book reads it.</span>
+                <span id="remember-status" class="save-state" role="status"></span></p>
+            </section>
 
-            <div class="sub-card">
-              <h3>AGENTS.md</h3>
-              <p class="hint">
-                Your own rules for this book go here, on the chosen branch, outside the part between the
-                <code>availabooks:start</code> and <code>availabooks:end</code> markers, which this page keeps.
-              </p>
-              <div id="agents-editor"></div>
-            </div>
+            <details id="settings-advanced" class="card advanced">
+              <summary>Advanced <span class="muted small">for people who know GitHub</span></summary>
+              <div class="adv-rows">
+                <div class="adv-row">
+                  <label for="adv-branch">Branch that Chapters and the files below edit</label>
+                  <select id="adv-branch" class="mono"></select>
+                </div>
+                <div class="adv-row">
+                  <span id="adv-separate-label">Merge, stage and publish as separate steps</span>
+                  <label class="check small"><input id="adv-separate" type="checkbox" aria-labelledby="adv-separate-label" /> On</label>
+                </div>
+                <div class="adv-row adv-instr">
+                  <span>AI instructions in the repository</span>
+                  <span class="small"><span id="instr-status"></span>
+                    <button id="instr-files-toggle" type="button" class="link-btn" aria-expanded="false" aria-controls="instr-files" hidden>see files</button></span>
+                  <ul id="instr-files" class="file-list" hidden></ul>
+                </div>
+                <div class="adv-row">
+                  <span>Repository</span>
+                  <span class="small"><a id="adv-repo" class="mono" target="_blank" rel="noopener"></a> · <a href="#/books">open another by name</a></span>
+                </div>
+                <div class="adv-row">
+                  <span>Narration clips and the audio branch</span>
+                  <a id="adv-clips" class="small" data-tab="narration">Manage clips</a>
+                </div>
+                <div class="adv-row">
+                  <span>GitHub Pages runs and activity log</span>
+                  <span class="small"><a id="adv-runs" target="_blank" rel="noopener">GitHub Pages runs ↗</a> ·
+                    <button id="adv-history" type="button" class="link-btn">Show the activity log</button></span>
+                </div>
+                <div class="adv-row">
+                  <span>Signed in to GitHub as <b id="adv-user"></b> <span id="adv-source" class="muted small"></span></span>
+                  <button id="adv-sign-out" type="button">Sign out</button>
+                </div>
+              </div>
+
+              <!-- The files themselves, on the branch above. -->
+              <details class="step disabled" data-step="configure">
+                <summary><span class="step-title">Edit config.json and AGENTS.md directly</span><span class="step-sum" id="sum-configure"></span></summary>
+                <div class="step-body">
+                  <div class="sub-card">
+                    <h3>config.json</h3>
+                    <p class="hint">
+                      The book's title, authors, chapters and settings, on the chosen branch. Saving checks that it's valid JSON and still
+                      has <code>availabooksVersion</code>, <code>title</code>, <code>authors</code> and <code>appSlug</code>.
+                    </p>
+                    <div id="config-editor"></div>
+                  </div>
+                  <div class="sub-card">
+                    <h3>AGENTS.md</h3>
+                    <p class="hint">
+                      Your own rules for this book go here, on the chosen branch, outside the part between the
+                      <code>availabooks:start</code> and <code>availabooks:end</code> markers, which this page keeps.
+                    </p>
+                    <div id="agents-editor"></div>
+                  </div>
+                </div>
+              </details>
+            </details>
           </div>
-        </details>
+        </div>
+
+        <div class="tab-panel" data-panel="details" hidden>
+          <!-- Book details (js/views/book-details.js): a form over config.json on manuscript that saves itself. -->
+          <div class="details-layout">
+            <div class="details-main">
+              <div class="details-head">
+                <a class="back-link" data-tab="settings">← Settings</a>
+                <h2 class="display">Book details</h2>
+                <p class="muted">How your book introduces itself and what readers can do in it. Changes show in your next preview and go online when you publish.</p>
+              </div>
+              <p id="bd-status" class="sr-only" role="status"></p>
+              <p id="bd-error" class="error-box" role="alert" hidden></p>
+
+              <form id="bd-form" class="details-form" aria-busy="true" novalidate>
+                <section class="card settings-card" aria-labelledby="bd-cover-title">
+                  <h3 id="bd-cover-title">Cover and description</h3>
+                  <label class="field">Title <input id="bd-title" class="text-field" autocomplete="off" required /></label>
+                  <p id="bd-title-problem" class="field-problem" hidden></p>
+                  <div class="field">
+                    <span id="bd-authors-label">Authors</span>
+                    <div id="bd-authors" class="chips-input" role="group" aria-labelledby="bd-authors-label">
+                      <input id="bd-author-add" placeholder="Add an author" aria-label="Add an author (press Enter)" autocomplete="off" />
+                    </div>
+                    <p id="bd-authors-problem" class="field-problem" hidden></p>
+                  </div>
+                  <div class="field-pair">
+                    <label class="field">Subject <input id="bd-subject" class="text-field" placeholder="For example: Databases" autocomplete="off" /></label>
+                    <label class="field">What to call a chapter
+                      <select id="bd-label"></select>
+                    </label>
+                  </div>
+                  <label id="bd-label-other-wrap" class="field" hidden>Your word for a chapter
+                    <input id="bd-label-other" class="text-field" autocomplete="off" placeholder="For example: Topic" /></label>
+                  <label class="field">Short description
+                    <textarea id="bd-description" class="text-field" rows="3" placeholder="A sentence or two for the catalog and the book's first page."></textarea>
+                  </label>
+                  <div class="field">
+                    <span>Cover picture <span class="muted small">(behind the table of contents)</span></span>
+                    <div class="cover-row">
+                      <div id="bd-cover-thumb" class="cover-thumb"></div>
+                      <div class="cover-actions">
+                        <span id="bd-cover-name" class="small"></span>
+                        <label class="small">Choose from the book's pictures
+                          <select id="bd-cover-pick"></select></label>
+                        <span class="small">
+                          <label class="link-btn" for="bd-cover-file">Upload a new one</label>
+                          <input id="bd-cover-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif" class="sr-only" />
+                          · <button id="bd-cover-remove" type="button" class="link-btn">Remove</button>
+                        </span>
+                        <span id="bd-cover-status" class="hint" role="status"></span>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="card settings-card" aria-labelledby="bd-chapters-title">
+                  <div class="card-title-row">
+                    <h3 id="bd-chapters-title">Chapter order</h3>
+                    <span class="muted small">Drag to reorder, or use the arrows. Your AI adds new chapters for you.</span>
+                  </div>
+                  <ol id="bd-chapters" class="order-list"></ol>
+                  <p id="bd-editions" class="hint" hidden></p>
+                </section>
+
+                <section class="card settings-card" aria-labelledby="bd-features-title">
+                  <h3 id="bd-features-title">What readers can do</h3>
+                  <div id="bd-features" class="feature-list"></div>
+                </section>
+
+                <section class="card settings-card" aria-labelledby="bd-address-title">
+                  <h3 id="bd-address-title">Web address</h3>
+                  <p id="bd-address" class="address"></p>
+                  <p class="hint">Changing it breaks links people have already shared, so it's under Advanced.</p>
+                </section>
+
+                <details class="card advanced">
+                  <summary>Advanced <span class="muted small">web address, reader version, editions, the raw file</span></summary>
+                  <div class="stack-gap">
+                    <label class="field">Web address (appSlug)
+                      <input id="bd-slug" class="text-field mono" autocomplete="off" spellcheck="false" /></label>
+                    <p id="bd-slug-problem" class="field-problem" hidden></p>
+                    <label class="field">Reader version (system)
+                      <select id="bd-system">
+                        <option value="stable">Stable (recommended)</option>
+                        <option value="dev">Development: the newest reader, as it's being made</option>
+                      </select></label>
+                    <p id="bd-editions-adv" class="small"></p>
+                    <a id="bd-raw" class="small" data-tab="settings">Edit config.json as text</a>
+                  </div>
+                </details>
+              </form>
+            </div>
+
+            <aside class="details-side" aria-labelledby="bd-look-heading">
+              <h3 id="bd-look-heading" class="eyebrow">How readers see it</h3>
+              <div id="bd-look" class="look-card" aria-hidden="true">
+                <div id="bd-look-hero" class="look-hero">
+                  <span id="bd-look-subject" class="look-subject"></span>
+                  <span id="bd-look-title" class="look-title"></span>
+                  <span id="bd-look-authors" class="look-authors"></span>
+                </div>
+                <ol id="bd-look-chapters" class="look-chapters"></ol>
+              </div>
+              <span class="hint">Updates as you type.</span>
+            </aside>
+          </div>
+
+          <div class="save-bar">
+            <span id="bd-saved" class="save-state" role="status"></span>
+            <button id="bd-undo" type="button" disabled>Undo last change</button>
+          </div>
         </div>
       </section>
 
