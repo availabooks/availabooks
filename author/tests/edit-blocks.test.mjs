@@ -187,3 +187,13 @@ Inner.
     "::: {.objectives}\n- Read a chapter\n- Follow a link\n- Ask a question\n",
   );
 });
+
+test("the preview site's QR code maker is the reader's", async () => {
+  const { readFileSync } = await import("node:fs");
+  const here = new URL("../", import.meta.url);
+  assert.equal(
+    readFileSync(new URL("preview-host/public/qrcode.js", here), "utf8"),
+    readFileSync(new URL("../runtime/system/qrcode.js", here), "utf8"),
+    "copy runtime/system/qrcode.js to preview-host/public/ again",
+  );
+});

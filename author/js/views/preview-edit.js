@@ -60,6 +60,17 @@ export function createPreviewEdit(app) {
     if (!book || event.source !== book) return;
     const data = event.data || {};
     if (data.type === "ab-hello") tell({ type: "ab-mode", on: s.on });
+    if (data.type === "ab-copy-image" && data.blob instanceof Blob && data.blob.type === "image/png") {
+      // Safari lets only the top page copy: the book's page asks this one to put its QR code on the clipboard.
+      navigator.clipboard
+        .write([new ClipboardItem({ "image/png": data.blob })])
+        .then(() => tell({ type: "ab-copied", id: data.id, ok: true }))
+        .catch((err) => {
+          app.log(`Couldn't copy the QR code: ${err.message}`, "err");
+          tell({ type: "ab-copied", id: data.id, ok: false });
+        });
+      return;
+    }
     if (!s.on) return;
     if (data.type === "ab-pick") pick(data).catch((err) => fail(`Couldn't open that for editing: ${err.message}`));
     else if (data.type === "ab-change") change(data).catch((err) => fail(err.message));
@@ -81,7 +92,7 @@ export function createPreviewEdit(app) {
   }
 
   /** How a block the author clicked can be edited: in place, its caption in place, or as text here. */
-  async function pick({ key, html, caption, point }) {
+  async function pick({ key, html, caption, point, skipText }) {
     const found = blockFor(key);
     if (!found) return;
     const { path, block } = found;
@@ -95,7 +106,8 @@ export function createPreviewEdit(app) {
     }
     s.allowed.set(key, { path, block, mode, atoms });
     tell({ type: "ab-allow", key, mode, point });
-    if (mode === "text") openText(key);
+    // Reached with Tab, a block that only opens as text is passed over: the page moves on.
+    if (mode === "text" && !skipText) openText(key);
     else closeText();
   }
 

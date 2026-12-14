@@ -89,9 +89,15 @@ function payload() {
 
 // ----- Editing in place ------------------------------------------------------------------------------
 
-function pick(el, event) {
+let pendingLink = null; // a link clicked in a block not yet being edited: its card shows once it is
+let tabbing = null; // { key, dir }: the block Tab moved to, still being asked about
+const textOnly = new Set(); // blocks that only open as text, which Tab passes over
+
+function pick(el, event, { tab = 0 } = {}) {
   if (active?.el === el) return;
   finish();
+  pendingLink = event?.target?.closest?.("a[href]") || null;
+  tabbing = tab ? { key: el.dataset.abKey, dir: tab } : null;
   el.classList.add("ab-asking");
   const figure = el.tagName === "FIGURE";
   tell({
@@ -101,13 +107,38 @@ function pick(el, event) {
     html: figure ? null : cleaned(el).outerHTML,
     caption: figure ? captionHtml(el) : null,
     point: event ? { x: event.clientX, y: event.clientY } : null,
+    // Reached with Tab: a block that only opens as text is passed over, not opened.
+    skipText: Boolean(tab),
   });
+}
+
+/** The blocks that can be edited, in page order: a box's own blocks rather than the box. */
+function editableBlocks() {
+  return [...document.querySelectorAll("[data-ab-key]")].filter((el) => !el.querySelector("[data-ab-key]") && !textOnly.has(el.dataset.abKey));
+}
+
+/** Tab and Shift+Tab: the next (dir 1) or previous (dir -1) block that can be edited, after el. */
+function moveFrom(el, dir) {
+  const all = [...document.querySelectorAll("[data-ab-key]")].filter((x) => !x.querySelector("[data-ab-key]"));
+  let i = all.indexOf(el);
+  if (i < 0) return;
+  const blocks = editableBlocks();
+  for (i += dir; i >= 0 && i < all.length; i += dir) {
+    if (!blocks.includes(all[i])) continue;
+    all[i].scrollIntoView({ block: "nearest", behavior: "smooth" });
+    pick(all[i], null, { tab: dir });
+    return;
+  }
 }
 
 function begin(key, mode, point) {
   const el = document.querySelector(`[data-ab-key="${CSS.escape(key)}"]`);
   if (!el) return;
   el.classList.remove("ab-asking");
+  const tab = tabbing?.key === key ? tabbing.dir : 0;
+  tabbing = null;
+  if (mode === "text") textOnly.add(key);
+  if (mode === "text" && tab) return moveFrom(el, tab);
   if (mode === "text") {
     document.querySelectorAll(".ab-aside").forEach((x) => x.classList.remove("ab-aside"));
     el.classList.add("ab-aside");
@@ -149,6 +180,9 @@ function begin(key, mode, point) {
     }
   }
   showToolbar();
+  const link = pendingLink;
+  pendingLink = null;
+  if (linkAt(link)) showLinkCard(link);
 }
 
 /** Sends what's waiting, and leaves the block. */
@@ -164,6 +198,8 @@ function finish() {
   if (target.classList.contains("ab-words")) target.replaceWith(...target.childNodes);
   el.classList.remove("ab-active");
   hideToolbar();
+  if (card) card.hidden = true;
+  cardLink = null;
   tell({ type: "ab-done", key: active.key });
   active = null;
 }
@@ -198,7 +234,7 @@ function chapterNumber() {
 
 /** Makes the heading being edited a heading of level n: its element changes, and the page's numbers follow. */
 function setLevel(n) {
-  if (!active || !headingLevel(active.el) || headingLevel(active.el) === n) return;
+  if (!active || !headingLevel(active.el) || headingLevel(active.el) === n || n < TOP_LEVEL || n > BOTTOM_LEVEL) return;
   const old = active.el;
   const next = document.createElement(`h${n}`);
   for (const name of old.getAttributeNames()) next.setAttribute(name, old.getAttribute(name));
@@ -232,16 +268,24 @@ function renumber() {
   }
 }
 
+// Headings move between ## (a section, 1.1), ### (1.1.1) and #### (1.1.1.1).
+const TOP_LEVEL = 2;
+const BOTTOM_LEVEL = 4;
+
 function renderLevels() {
   if (!levels) return;
   const level = headingLevel(active?.el);
-  levels.hidden = !level || level < 2;
+  levels.hidden = !level || level < TOP_LEVEL;
+  if (levels.hidden) return;
   const chapter = chapterNumber();
-  for (const b of levels.children) {
-    const n = Number(b.dataset.level);
-    b.textContent = [chapter, ...Array(n - 1).fill("1")].join(".");
-    b.setAttribute("aria-pressed", String(n === level));
-  }
+  const shape = (n) => [chapter, ...Array(n - 1).fill("1")].join(".");
+  const [up, down] = levels.children;
+  up.disabled = level <= TOP_LEVEL;
+  down.disabled = level >= BOTTOM_LEVEL;
+  up.title = up.disabled ? "This is already the biggest heading" : `Up a level, a bigger heading (${shape(level)} → ${shape(level - 1)})`;
+  down.title = down.disabled ? "This is already the smallest heading" : `Down a level, a smaller heading (${shape(level)} → ${shape(level + 1)})`;
+  up.setAttribute("aria-label", up.title);
+  down.setAttribute("aria-label", down.title);
 }
 
 function makeToolbar() {
@@ -267,21 +311,26 @@ function makeToolbar() {
   button("Bold", "<b>B</b>", () => document.execCommand("bold"));
   button("Italic", "<i>I</i>", () => document.execCommand("italic"));
   button("Link", "Link", () => {
-    const href = prompt("Link to (a web address):", "https://");
-    if (href && /^(https?:|mailto:)/i.test(href.trim())) document.execCommand("createLink", false, href.trim());
+    const selection = getSelection();
+    const inLink = linkAt(selection.anchorNode);
+    if (inLink) return showLinkCard(inLink, "edit");
+    // A new link: on the words selected, or on the address itself when nothing is.
+    const range = selection.rangeCount && active.target.contains(selection.anchorNode) ? selection.getRangeAt(0).cloneRange() : null;
+    showLinkCard(null, "edit", range);
   });
   button("Remove formatting", "Plain", () => document.execCommand("removeFormat"));
-  // A heading's level: a section (1.1), a subsection (1.1.1) or below it (1.1.1.1), as ##, ### and ####.
+  // A heading's level, one step at a time: up is a bigger heading (1.1.1 → 1.1), down a smaller one.
   levels = document.createElement("span");
   levels.className = "ab-levels";
   levels.setAttribute("role", "group");
   levels.setAttribute("aria-label", "Heading level");
   toolbar.append(levels);
-  for (const [n, name] of [[2, "Section"], [3, "Subsection"], [4, "Sub-subsection"]]) {
-    const b = button(name, "", () => setLevel(n));
-    b.dataset.level = String(n);
-    levels.append(b);
-  }
+  const arrow = (d) =>
+    `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  levels.append(
+    button("Up a level", arrow("M8 13V3M3.5 7.5 8 3l4.5 4.5"), () => setLevel(headingLevel(active?.el) - 1)),
+    button("Down a level", arrow("M8 3v10M3.5 8.5 8 13l4.5-4.5"), () => setLevel(headingLevel(active?.el) + 1)),
+  );
   const done = button("Done", "Done", () => finish());
   done.className = "ab-done";
   document.body.append(toolbar);
@@ -305,6 +354,340 @@ function placeToolbar() {
 
 function hideToolbar() {
   if (toolbar) toolbar.hidden = true;
+}
+
+// ----- Links: see one, change it, remove it, or make a QR code of it --------------------------------------
+
+let card = null;
+let cardLink = null; // the <a> the card is about; null while making a new link
+let cardRange = null; // where a new link goes
+
+/** An ordinary link (not one the build made, nor a footnote) the node is in, in the block being edited. */
+function linkAt(node) {
+  const el = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
+  const a = el?.closest("a[href]");
+  return a && active?.target.contains(a) && !a.matches(ATOMS) ? a : null;
+}
+
+/** What an author typed as a link's address, made whole (example.org → https://example.org), or null. */
+function address(typed) {
+  const value = String(typed).trim();
+  if (!value) return null;
+  if (/^(https?:|mailto:|tel:|#)/i.test(value)) return value;
+  if (/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(value)) return `https://${value}`;
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return `mailto:${value}`;
+  return null;
+}
+
+function cardButton(text, run, cls = "") {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = text;
+  if (cls) b.className = cls;
+  b.addEventListener("click", run);
+  return b;
+}
+
+function showLinkCard(link, view = "view", range = null) {
+  if (!active) return;
+  if (!card) {
+    card = document.createElement("div");
+    card.className = "ab-linkcard";
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-label", "Link");
+    // The card holds the focus while it's open, so the words being edited don't count as left.
+    card.tabIndex = -1;
+    document.body.append(card);
+  }
+  cardLink = link;
+  cardRange = range;
+  card.hidden = false;
+  card.replaceChildren();
+  if (view === "edit") renderLinkEdit();
+  else {
+    if (view === "qr") renderLinkQr();
+    else renderLinkView();
+    // Clicking the link keeps the caret in the words; a button in the card, now gone, gives the card focus.
+    if (!active.target.contains(document.activeElement)) card.focus();
+  }
+  placeCard();
+}
+
+function renderLinkView() {
+  const href = cardLink.getAttribute("href");
+  const open = document.createElement("a");
+  open.className = "ab-linkcard-url";
+  open.href = href;
+  open.target = "_blank";
+  open.rel = "noopener";
+  open.textContent = `${href.replace(/^mailto:/, "")} ↗`;
+  open.title = "Open the link in a new tab";
+  const row = document.createElement("div");
+  row.className = "ab-linkcard-row";
+  row.append(
+    cardButton("Edit link", () => showLinkCard(cardLink, "edit")),
+    cardButton("QR code", () => showLinkCard(cardLink, "qr")),
+    cardButton("Remove link", removeLink),
+  );
+  card.append(open, row);
+}
+
+function renderLinkEdit() {
+  const form = document.createElement("form");
+  const label = document.createElement("label");
+  label.textContent = cardLink ? "Link to" : "Link the words to";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.inputMode = "url";
+  input.spellcheck = false;
+  input.value = cardLink ? cardLink.getAttribute("href") : "";
+  input.placeholder = "https://example.org";
+  label.append(input);
+  const problem = document.createElement("p");
+  problem.className = "ab-linkcard-problem";
+  problem.hidden = true;
+  const row = document.createElement("div");
+  row.className = "ab-linkcard-row";
+  row.append(cardButton("Save", () => form.requestSubmit(), "ab-primary"), cardButton("Cancel", closeLinkCard));
+  form.append(label, problem, row);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const href = address(input.value);
+    if (!href) {
+      problem.hidden = false;
+      problem.textContent = "That isn't a web address. Try one like https://example.org.";
+      input.focus();
+      return;
+    }
+    saveLink(href);
+  });
+  input.addEventListener("keydown", (event) => {
+    event.stopPropagation();
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeLinkCard();
+    }
+  });
+  card.append(form);
+  input.focus();
+  input.select();
+}
+
+function saveLink(href) {
+  if (cardLink) {
+    cardLink.setAttribute("href", href);
+  } else {
+    active.target.focus();
+    const selection = getSelection();
+    selection.removeAllRanges();
+    if (cardRange && !cardRange.collapsed) {
+      selection.addRange(cardRange);
+      document.execCommand("createLink", false, href);
+    } else {
+      // Nothing selected: the address itself becomes the link's words.
+      const a = document.createElement("a");
+      a.href = href;
+      a.textContent = href.replace(/^mailto:/, "");
+      const range = cardRange || document.createRange();
+      if (!cardRange) {
+        range.selectNodeContents(active.target);
+        range.collapse(false);
+      }
+      range.insertNode(a);
+      range.setStartAfter(a);
+      range.collapse(true);
+      selection.addRange(range);
+    }
+  }
+  changed();
+  closeLinkCard();
+}
+
+function removeLink() {
+  if (!cardLink) return;
+  cardLink.replaceWith(...cardLink.childNodes);
+  changed();
+  closeLinkCard();
+}
+
+let qrLibrary = null;
+
+/** The QR code maker (qrcode.js, the same as the reader's, served beside this file). */
+function loadQr() {
+  if (window.qrcode) return Promise.resolve(window.qrcode);
+  qrLibrary ||= new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = new URL("qrcode.js", import.meta.url).href;
+    script.onload = () => (window.qrcode ? resolve(window.qrcode) : reject(new Error("qrcode.js loaded without window.qrcode")));
+    script.onerror = () => reject(new Error("Couldn't load qrcode.js"));
+    document.head.append(script);
+  }).catch((err) => {
+    qrLibrary = null;
+    throw err;
+  });
+  return qrLibrary;
+}
+
+async function renderLinkQr() {
+  const href = cardLink.href;
+  const box = document.createElement("div");
+  box.className = "ab-linkcard-qr";
+  box.textContent = "Making the QR code…";
+  const caption = document.createElement("p");
+  caption.className = "ab-linkcard-caption";
+  caption.textContent = href.replace(/^mailto:/, "");
+  const row = document.createElement("div");
+  row.className = "ab-linkcard-row";
+  card.append(box, caption, row);
+  let svg;
+  try {
+    svg = brandedQr(await loadQr(), href);
+  } catch (err) {
+    console.error("Couldn't make a QR code for", href, err);
+    box.textContent = "Couldn't make the QR code. Try again in a moment.";
+    row.append(cardButton("Back", () => showLinkCard(cardLink)));
+    return;
+  }
+  // A picture, so the browser's own Copy Image and Save Image work on it too.
+  const picture = new Image();
+  picture.alt = `QR code for ${href}`;
+  pngBlob(svg)
+    .then((blob) => (picture.src = URL.createObjectURL(blob)))
+    .catch((err) => console.error("Couldn't draw the QR code as a picture:", err));
+  box.replaceChildren(picture);
+  const name = `qr-${(cardLink.textContent || "link").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "link"}`;
+  const copy = cardButton("Copy image", async () => {
+    let copied = false;
+    try {
+      // Safari wants the clipboard item at once, with its picture still being made.
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob(svg) })]);
+      copied = true;
+    } catch (err) {
+      // Safari doesn't let a page inside another site's frame copy: Author Tools, around it, can.
+      console.warn("Copying in the preview wasn't allowed, so Author Tools copies the QR code:", err);
+      try {
+        copied = await copyThroughAuthorTools(await pngBlob(svg));
+      } catch (err2) {
+        console.error("Couldn't copy the QR code:", err2);
+      }
+    }
+    copy.textContent = copied ? "Copied ✓" : "Couldn't copy: right-click it, or download it";
+    setTimeout(() => (copy.textContent = "Copy image"), 3000);
+  }, "ab-primary");
+  row.append(
+    copy,
+    cardButton("Download image", () =>
+      pngBlob(svg)
+        .then((blob) => download(blob, `${name}.png`))
+        .catch((err) => console.error("Couldn't save the QR code as a PNG:", err)),
+    ),
+    cardButton("SVG", () => download(new Blob([svg], { type: "image/svg+xml" }), `${name}.svg`)),
+    cardButton("Back", () => showLinkCard(cardLink)),
+  );
+  placeCard();
+}
+
+function download(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  // Inside the card, so the focus never seems to leave it (which would end the editing).
+  const holder = card && !card.hidden ? card : document.body;
+  holder.append(a);
+  a.click();
+  a.remove();
+  if (holder === card && !card.contains(document.activeElement)) card.focus();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+// Availabooks' colours (runtime/system/css.css): ink navy, and the orange of heading numbers.
+const BRAND_INK = "#1B2A4A";
+const BRAND_ORANGE = "#C2662D";
+
+/**
+ * A link's QR code in Availabooks' look: slightly rounded navy squares, rounded corner markers with orange
+ * centres, on a white card with rounded corners.
+ */
+function brandedQr(qrcode, text) {
+  qrcode.stringToBytes = qrcode.stringToBytesFuncs["UTF-8"];
+  const qr = qrcode(0, "M");
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount();
+  const margin = 4;
+  const size = n + margin * 2;
+  const finder = (r, c) => (r < 7 && c < 7) || (r < 7 && c >= n - 7) || (r >= n - 7 && c < 7);
+  // Squares touch, rounded only at their corners: gaps between them stop scanners reading the code.
+  const dots = [];
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      if (!finder(r, c) && qr.isDark(r, c)) dots.push(`<rect x="${c + margin}" y="${r + margin}" width="1" height="1" rx="0.3"/>`);
+    }
+  }
+  const eyes = [[0, 0], [0, n - 7], [n - 7, 0]]
+    .map(([r, c]) => {
+      const x = c + margin;
+      const y = r + margin;
+      return (
+        `<rect x="${x + 0.5}" y="${y + 0.5}" width="6" height="6" rx="1.8" fill="none" stroke="${BRAND_INK}" stroke-width="1"/>` +
+        `<rect x="${x + 2}" y="${y + 2}" width="3" height="3" rx="0.9" fill="${BRAND_ORANGE}"/>`
+      );
+    })
+    .join("");
+  const label = String(text).replace(/[<>&"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" role="img" aria-label="QR code for ${label}">` +
+    `<rect width="${size}" height="${size}" rx="${size * 0.08}" fill="#fff"/>` +
+    `<g fill="${BRAND_INK}">${dots.join("")}</g>${eyes}</svg>`
+  );
+}
+
+let copyAsks = 0;
+const copyAnswers = new Map();
+
+/** Asks Author Tools to put a picture on the clipboard: whether it could. */
+function copyThroughAuthorTools(blob) {
+  const id = ++copyAsks;
+  return new Promise((resolve) => {
+    copyAnswers.set(id, resolve);
+    tell({ type: "ab-copy-image", id, blob });
+    setTimeout(() => copyAnswers.has(id) && (copyAnswers.delete(id), resolve(false)), 5000);
+  });
+}
+
+/** The QR code as a 1200px PNG, for slides and print; outside its rounded corners is see-through. */
+async function pngBlob(svg) {
+  const image = new Image();
+  const url = URL.createObjectURL(new Blob([svg.replace("<svg ", '<svg width="1200" height="1200" ')], { type: "image/svg+xml" }));
+  try {
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1200;
+    canvas.getContext("2d").drawImage(image, 0, 0, 1200, 1200);
+    return await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("The canvas made no PNG"))), "image/png"));
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function placeCard() {
+  if (!card || card.hidden || !active) return;
+  const anchor = cardLink || active.target;
+  const box = (cardLink ? cardLink.getClientRects()[0] : null) || anchor.getBoundingClientRect();
+  const width = card.offsetWidth || 300;
+  const left = Math.min(Math.max(8, box.left), innerWidth - width - 8);
+  card.style.top = `${Math.round(box.bottom + 8 + scrollY)}px`;
+  card.style.left = `${Math.round(left + scrollX)}px`;
+}
+
+function closeLinkCard() {
+  if (!card || card.hidden) return;
+  card.hidden = true;
+  cardLink = null;
+  cardRange = null;
+  if (active) active.target.focus();
 }
 
 // ----- Turning Edit on and off -----------------------------------------------------------------------
@@ -331,8 +714,26 @@ function addStyle() {
     .ab-toolbar button:hover, .ab-toolbar button:focus-visible { background: #3a4254; }
     .ab-toolbar .ab-levels { display: flex; gap: 2px; margin: 0 4px; padding: 0 4px; border-left: 1px solid #3a4254; border-right: 1px solid #3a4254; }
     .ab-toolbar .ab-levels[hidden] { display: none; }
-    .ab-toolbar .ab-levels button { font-variant-numeric: tabular-nums; }
-    .ab-toolbar .ab-levels button[aria-pressed="true"] { background: #fff; color: #1d2330; }
+    .ab-toolbar .ab-levels button { display: inline-grid; place-items: center; }
+    .ab-toolbar button:disabled { opacity: .35; cursor: default; background: none; }
+    .ab-linkcard { position: absolute; z-index: 2147483001; width: min(320px, calc(100vw - 16px)); box-sizing: border-box;
+      padding: 12px; border-radius: 12px; background: #fff; color: #1d2330; border: 1px solid #d5dbe6;
+      box-shadow: 0 10px 28px rgba(29,35,48,.22); font: 14px/1.4 system-ui, sans-serif; }
+    .ab-linkcard[hidden] { display: none; }
+    .ab-linkcard:focus { outline: none; }
+    .ab-linkcard a.ab-linkcard-url { display: block; color: #2357c6; text-decoration: underline; overflow-wrap: anywhere; margin-bottom: 10px; }
+    .ab-linkcard label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+    .ab-linkcard input { font: inherit; font-weight: 400; padding: 8px 10px; border: 1px solid #b9c2d3; border-radius: 8px; }
+    .ab-linkcard input:focus { outline: 2px solid #2357c6; outline-offset: 1px; }
+    .ab-linkcard-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .ab-linkcard-row button { all: unset; box-sizing: border-box; min-height: 34px; padding: 6px 12px; border-radius: 8px;
+      border: 1px solid #c9cfdb; background: #fff; color: #1d2330; cursor: pointer; }
+    .ab-linkcard-row button:hover, .ab-linkcard-row button:focus-visible { background: #eef3ff; }
+    .ab-linkcard-row button.ab-primary { background: #2357c6; border-color: #2357c6; color: #fff; font-weight: 600; }
+    .ab-linkcard-problem { margin: 8px 0 0; color: #b3261e; }
+    .ab-linkcard-qr { display: grid; place-items: center; min-height: 120px; }
+    .ab-linkcard-qr img { width: 220px; height: 220px; filter: drop-shadow(0 1px 3px rgba(27,42,74,.18)); }
+    .ab-linkcard-caption { margin: 6px 0 0; color: #5b6475; font-size: 12px; text-align: center; overflow-wrap: anywhere; }
     .ab-toolbar .ab-done { background: #2357c6; font-weight: 600; margin-left: 4px; }
   `;
   document.head.append(style);
@@ -356,7 +757,7 @@ document.addEventListener(
   "click",
   (event) => {
     if (!on) return;
-    if (toolbar?.contains(event.target)) return;
+    if (toolbar?.contains(event.target) || card?.contains(event.target)) return;
     const el = blockOf(event.target);
     // Links in the chapter's text don't go anywhere while editing; the book's own navigation still works.
     if (el && event.target.closest("a")) event.preventDefault();
@@ -364,7 +765,13 @@ document.addEventListener(
       if (active && !active.el.contains(event.target)) finish();
       return;
     }
-    if (active?.el === el) return;
+    if (active?.el === el) {
+      // A link in the words being edited: its card. Anywhere else in them: the card goes.
+      const link = linkAt(event.target);
+      if (link) showLinkCard(link);
+      else if (card && !card.hidden) closeLinkCard();
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     pick(el, event);
@@ -405,9 +812,16 @@ document.addEventListener(
       range.collapse(event.key === "Home");
       getSelection().removeAllRanges();
       getSelection().addRange(range);
+    } else if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      // Tab: on to the next thing to edit (Shift+Tab: back), as in a form.
+      event.preventDefault();
+      const from = active.el;
+      finish();
+      moveFrom(from, event.shiftKey ? -1 : 1);
     } else if (event.key === "Escape") {
       event.preventDefault();
-      finish();
+      if (card && !card.hidden) closeLinkCard();
+      else finish();
     } else if (event.key === "Enter" && active.el.tagName !== "UL" && active.el.tagName !== "OL") {
       // A new paragraph or a line break isn't something a paragraph can hold here: Enter finishes.
       event.preventDefault();
@@ -429,20 +843,25 @@ document.addEventListener("paste", (event) => {
 document.addEventListener("focusout", (event) => {
   if (!active) return;
   const next = event.relatedTarget;
-  if (next && (active.target.contains(next) || toolbar?.contains(next))) return;
+  if (next && (active.target.contains(next) || toolbar?.contains(next) || card?.contains(next))) return;
   // Clicking the toolbar keeps focus in the text (its buttons stop mousedown), so leaving is leaving.
   setTimeout(() => {
-    if (active && !active.target.contains(document.activeElement)) finish();
+    const at = document.activeElement;
+    if (active && !active.target.contains(at) && !card?.contains(at)) finish();
   }, 0);
 });
 
-addEventListener("scroll", placeToolbar, { passive: true });
-addEventListener("resize", placeToolbar);
+addEventListener("scroll", () => (placeToolbar(), placeCard()), { passive: true });
+addEventListener("resize", () => (placeToolbar(), placeCard()));
 
 addEventListener("message", (event) => {
   if (!app || event.origin !== app || event.source !== top) return;
   const data = event.data || {};
   if (data.type === "ab-mode") setMode(Boolean(data.on));
+  else if (data.type === "ab-copied") {
+    copyAnswers.get(data.id)?.(Boolean(data.ok));
+    copyAnswers.delete(data.id);
+  }
   else if (data.type === "ab-allow" && on) begin(data.key, data.mode, data.point);
   else if (data.type === "ab-replace") {
     const el = document.querySelector(`[data-ab-key="${CSS.escape(data.key)}"]`);
