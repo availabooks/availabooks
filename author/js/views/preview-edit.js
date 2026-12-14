@@ -7,7 +7,7 @@
 // (js/edit-blocks.js): an AI's changes elsewhere in the chapter meanwhile are kept, and if the AI changed
 // the same block, the author chooses which to keep.
 
-import { comparableHtml, parseFigure, replaceBlock, restoreAtoms, allBlocks, withFigure, atomSources } from "../edit-blocks.js";
+import { comparableHtml, insertAfter, parseFigure, replaceBlock, restoreAtoms, allBlocks, withFigure, atomSources } from "../edit-blocks.js";
 import { convertText } from "../preview/host.js";
 import { savedAgo } from "./settings.js";
 
@@ -29,6 +29,7 @@ export function createPreviewEdit(app) {
     on: false,
     blocks: new Map(), // path -> the chapter's blocks, as built (updated as edits save)
     allowed: new Map(), // key -> { path, block, mode, atoms }
+    added: new Map(), // key -> { path, block } of blocks added in the preview (a paragraph, a picture) since it was built
     queue: Promise.resolve(), // saves, one at a time
     saving: 0,
     savedAt: null,
@@ -74,6 +75,8 @@ export function createPreviewEdit(app) {
     if (!s.on) return;
     if (data.type === "ab-pick") pick(data).catch((err) => fail(`Couldn't open that for editing: ${err.message}`));
     else if (data.type === "ab-change") change(data).catch((err) => fail(err.message));
+    else if (data.type === "ab-new") addParagraph(data);
+    else if (data.type === "ab-insert-picture") insertPicture(data).catch((err) => fail(`Couldn't add the picture: ${err.message}`));
   });
 
   function blocksOf(path) {
@@ -85,6 +88,7 @@ export function createPreviewEdit(app) {
   }
 
   function blockFor(key) {
+    if (s.added.has(key)) return s.added.get(key);
     const m = /^(.+):(\d+(?:\.\d+)*)$/.exec(String(key));
     if (!m) return null;
     const block = blocksOf(m[1]).find((b) => b.id === m[2]);
@@ -101,10 +105,12 @@ export function createPreviewEdit(app) {
     const atoms = atomSources(figure ? figure.caption : block.text);
     if (figure && typeof caption === "string") {
       if (await sameAs(`<p>${caption}</p>`, figure.caption, atoms)) mode = "caption";
-    } else if (!figure && typeof html === "string" && /^<(p|h[1-6]|ul|ol|blockquote)\b/i.test(html)) {
+    } else if (!figure && typeof html === "string" && /^<(p|h[1-6]|ul|ol|blockquote|table)\b/i.test(html)) {
       if (await sameAs(html, block.text, atoms)) mode = "inline";
     }
-    s.allowed.set(key, { path, block, mode, atoms });
+    // A paragraph added here and not yet saved has nothing to compare with: it's edited in place.
+    if (block.pending) mode = "inline";
+    s.allowed.set(key, { path, block, mode, atoms: block.pending ? [] : atoms });
     tell({ type: "ab-allow", key, mode, point });
     // Reached with Tab, a block that only opens as text is passed over: the page moves on.
     if (mode === "text" && !skipText) openText(key);
@@ -163,12 +169,15 @@ export function createPreviewEdit(app) {
       parent = commitSha;
       const latest = await readText(path);
       if (latest === null) throw new Error(`${path} isn't on ${built.branch} any more.`);
-      const target = at ?? block;
-      const out = replaceBlock(latest, target, next);
+      // A paragraph added in the preview goes in after the block it follows, the first time it's saved.
+      const adding = block.pending;
+      const out = adding ? insertAfter(latest, anchorOf(block), next) : replaceBlock(latest, at ?? block, next);
       if (out.conflict) throw Object.assign(new Error("changed meanwhile"), { conflict: true });
-      return out.text === latest ? null : { message: `Edit ${chapter} in the preview (Author Tools)`, putText: { [path]: out.text } };
+      const message = adding ? `Add a paragraph to ${chapter} in the preview (Author Tools)` : `Edit ${chapter} in the preview (Author Tools)`;
+      return out.text === latest ? null : { message, putText: { [path]: out.text } };
     });
     block.text = next;
+    block.pending = false;
     s.savedAt = Date.now();
     s.edits++;
     if (result) {
@@ -178,6 +187,79 @@ export function createPreviewEdit(app) {
       app.onCommit(result.commitSha);
     }
     return key;
+  }
+
+  /** The block a new one goes after: past any added before it that were never written in. */
+  function anchorOf(block) {
+    let after = block.after;
+    while (after?.pending) after = after.after;
+    return after;
+  }
+
+  /** The page has a new paragraph after a block: it's saved once it has words in it. */
+  function addParagraph({ afterKey, key }) {
+    const after = blockFor(afterKey);
+    if (!after || typeof key !== "string" || s.added.has(key)) return;
+    const block = { id: key, text: "", start: after.block.start + 1, pending: true, after: after.block };
+    s.added.set(key, { path: after.path, block });
+    s.allowed.set(key, { path: after.path, block, mode: "inline", atoms: [] });
+  }
+
+  const PICTURE_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" };
+  const PICTURE_LIMIT = 5 * 1024 * 1024;
+
+  /** A file's name made safe for images/: lowercase words joined by hyphens. */
+  function pictureName(name, ext) {
+    const base = String(name || "picture").replace(/\.[^.]*$/, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+    return `${base || "picture"}.${ext}`;
+  }
+
+  /** A picture chosen in the preview: into images/, and a figure after the block, in one commit. */
+  async function insertPicture({ afterKey, key, blob, name, caption }) {
+    const after = blockFor(afterKey);
+    const ext = blob instanceof Blob ? PICTURE_TYPES[blob.type] : null;
+    if (!after || typeof key !== "string" || !ext) return fail("That picture couldn't be added: choose a PNG, JPEG, GIF or WebP file.");
+    if (blob.size > PICTURE_LIMIT) return fail("That picture is over 5 MB: make it smaller and try again.");
+    const built = app.built();
+    if (!built) return;
+    const { path } = after;
+    const chapter = path.replace(/^chapters\//, "").replace(/\.md$/, "");
+    s.saving++;
+    s.error = "";
+    render();
+    const done = s.queue.then(async () => {
+      const escaped = String(caption || "").replace(/[&<>]/g, (ch) => `&#${ch.charCodeAt(0)};`);
+      const words = escaped.trim() ? (await convertText("markdown", `<p>${escaped}</p>`)).trim().replace(/\s*\n\s*/g, " ") : "";
+      const sha = await app.gh().createBlob(built.repo, new Uint8Array(await blob.arrayBuffer()));
+      let figure = null;
+      let file = null;
+      const anchor = after.block.pending ? anchorOf(after.block) : after.block;
+      const result = await app.gh().commitToBranch(built.repo, built.branch, async ({ files, readText }) => {
+        const latest = await readText(path);
+        if (latest === null) throw new Error(`${path} isn't on ${built.branch} any more.`);
+        // A name no other picture has.
+        file = `images/${pictureName(name, ext)}`;
+        for (let n = 2; files[file]; n++) file = `images/${pictureName(name, ext).replace(/\.(\w+)$/, `-${n}.$1`)}`;
+        figure = `![${words}](${file})`;
+        const out = insertAfter(latest, anchor, figure);
+        if (out.conflict) throw new Error("the paragraph before it changed meanwhile, so it isn't clear where the picture goes. Try again");
+        return { message: `Add a picture to ${chapter} in the preview (Author Tools)`, put: { [file]: sha }, putText: { [path]: out.text } };
+      });
+      const block = { id: key, text: figure, start: anchor.start + 1 };
+      s.added.set(key, { path, block });
+      s.savedAt = Date.now();
+      s.edits++;
+      app.log(`Added ${file} to ${path} on ${built.branch} (${result.commitSha.slice(0, 7)}).`, "ok");
+      app.onCommit(result.commitSha);
+      tell({ type: "ab-picture-saved", key });
+    });
+    s.queue = done
+      .catch((err) => fail(`Couldn't add the picture: ${err.message}`))
+      .finally(() => {
+        s.saving--;
+        render();
+      });
+    return s.queue;
   }
 
   function fail(message) {
@@ -307,6 +389,7 @@ export function createPreviewEdit(app) {
     reset() {
       s.blocks.clear();
       s.allowed.clear();
+      s.added.clear();
       s.edits = 0;
       s.newWriting = false;
       s.error = "";

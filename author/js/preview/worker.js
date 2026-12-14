@@ -85,13 +85,14 @@ async function build(message) {
 
 /**
  * One pandoc conversion, for an edit in the preview: the edited HTML to markdown, or markdown to HTML.
- * Raw HTML is left out of markdown, so an edit can only ever be text and its formatting.
+ * Raw HTML is left out of markdown, so an edit can only ever be text and its formatting. Tables come back as
+ * pipe tables (| a | b |), the kind books are written with.
  */
 async function convert({ from, to, text }) {
   const engine = await pandoc(() => {});
   const options =
     to === "markdown"
-      ? { from: "html", to: "markdown-smart-raw_html-native_divs-native_spans-header_attributes-link_attributes", wrap: "none" }
+      ? { from: "html", to: "markdown-smart-raw_html-native_divs-native_spans-header_attributes-link_attributes-simple_tables-multiline_tables-grid_tables", wrap: "none" }
       : { from: "markdown-smart", to: "html", wrap: "none" };
   const result = engine.convert(options, text, {});
   if (!result.stdout && result.stderr) throw new Error(`pandoc: ${result.stderr.trim()}`);

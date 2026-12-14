@@ -61,10 +61,15 @@ function cleaned(el) {
   const copy = el.cloneNode(true);
   copy.querySelectorAll(`${NUMBER}, .ab-toolbar`).forEach((x) => x.remove());
   copy.querySelectorAll(".ab-words").forEach((x) => x.replaceWith(...x.childNodes));
+  // A line break at the end of a paragraph or cell only holds the caret open in an empty one.
+  copy.querySelectorAll("br").forEach((br) => !br.nextSibling && br.remove());
   [...copy.querySelectorAll(ATOMS)].forEach((atom, i) => atom.replaceWith(document.createTextNode(`⟦ab:${i}⟧`)));
   for (const node of [copy, ...copy.querySelectorAll("*")]) {
     for (const name of [...node.getAttributeNames()]) {
-      if (name.startsWith("data-") || name === "contenteditable" || name === "spellcheck" || name === "style") node.removeAttribute(name);
+      // A table cell's alignment is the author's (a pipe table's :--:); any other style is the page's.
+      const alignment = name === "style" && /^(TH|TD|COL)$/.test(node.tagName) ? /text-align:\s*(left|right|center)/.exec(node.getAttribute("style")) : null;
+      if (alignment) node.setAttribute("style", `text-align: ${alignment[1]};`);
+      else if (name.startsWith("data-") || name === "contenteditable" || name === "spellcheck" || name === "style") node.removeAttribute(name);
     }
     node.classList?.remove(...[...(node.classList || [])].filter((c) => c.startsWith("ab-")));
     if (node.getAttribute?.("class") === "") node.removeAttribute("class");
@@ -220,6 +225,7 @@ function changed() {
 
 let toolbar = null;
 let levels = null;
+let tableTools = null;
 
 function headingLevel(el) {
   const m = /^H([1-6])$/.exec(el?.tagName || "");
@@ -331,6 +337,21 @@ function makeToolbar() {
     button("Up a level", arrow("M8 13V3M3.5 7.5 8 3l4.5 4.5"), () => setLevel(headingLevel(active?.el) - 1)),
     button("Down a level", arrow("M8 3v10M3.5 8.5 8 13l4.5-4.5"), () => setLevel(headingLevel(active?.el) + 1)),
   );
+  button("Insert a picture after this", "Picture", () => choosePicture());
+  // A table's rows and columns, while a table is being edited.
+  tableTools = document.createElement("span");
+  tableTools.className = "ab-levels ab-table-tools";
+  tableTools.setAttribute("role", "group");
+  tableTools.setAttribute("aria-label", "Table");
+  toolbar.append(tableTools);
+  tableTools.append(
+    button("Add a row above", "+ Row ↑", () => addRow(-1)),
+    button("Add a row below", "+ Row ↓", () => addRow(1)),
+    button("Add a column to the left", "+ Col ←", () => addColumn(-1)),
+    button("Add a column to the right", "+ Col →", () => addColumn(1)),
+    button("Delete this row", "− Row", () => deleteRow()),
+    button("Delete this column", "− Col", () => deleteColumn()),
+  );
   const done = button("Done", "Done", () => finish());
   done.className = "ab-done";
   document.body.append(toolbar);
@@ -340,6 +361,7 @@ function showToolbar() {
   if (!toolbar) makeToolbar();
   toolbar.hidden = false;
   renderLevels();
+  if (tableTools) tableTools.hidden = active?.el.tagName !== "TABLE";
   placeToolbar();
 }
 
@@ -361,6 +383,7 @@ function hideToolbar() {
 let card = null;
 let cardLink = null; // the <a> the card is about; null while making a new link
 let cardRange = null; // where a new link goes
+let cardAnchor = null; // what the card sits under when it isn't about a link (a picture's caption)
 
 /** An ordinary link (not one the build made, nor a footnote) the node is in, in the block being edited. */
 function linkAt(node) {
@@ -388,8 +411,16 @@ function cardButton(text, run, cls = "") {
   return b;
 }
 
-function showLinkCard(link, view = "view", range = null) {
-  if (!active) return;
+function openCard(anchor) {
+  ensureCard();
+  cardLink = null;
+  cardRange = null;
+  cardAnchor = anchor;
+  card.hidden = false;
+  card.replaceChildren();
+}
+
+function ensureCard() {
   if (!card) {
     card = document.createElement("div");
     card.className = "ab-linkcard";
@@ -399,6 +430,12 @@ function showLinkCard(link, view = "view", range = null) {
     card.tabIndex = -1;
     document.body.append(card);
   }
+}
+
+function showLinkCard(link, view = "view", range = null) {
+  if (!active) return;
+  ensureCard();
+  cardAnchor = null;
   cardLink = link;
   cardRange = range;
   card.hidden = false;
@@ -673,8 +710,9 @@ async function pngBlob(svg) {
 }
 
 function placeCard() {
-  if (!card || card.hidden || !active) return;
-  const anchor = cardLink || active.target;
+  if (!card || card.hidden) return;
+  const anchor = cardLink || cardAnchor || active?.target;
+  if (!anchor) return;
   const box = (cardLink ? cardLink.getClientRects()[0] : null) || anchor.getBoundingClientRect();
   const width = card.offsetWidth || 300;
   const left = Math.min(Math.max(8, box.left), innerWidth - width - 8);
@@ -687,7 +725,252 @@ function closeLinkCard() {
   card.hidden = true;
   cardLink = null;
   cardRange = null;
+  cardAnchor = null;
   if (active) active.target.focus();
+}
+
+// ----- Tables: cells, rows and columns ----------------------------------------------------------------
+
+function currentCell() {
+  const node = getSelection().anchorNode;
+  const el = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
+  const cell = el?.closest("td, th");
+  return cell && active?.el.contains(cell) ? cell : null;
+}
+
+function rowsOf(table) {
+  return [...table.rows];
+}
+
+function putCaretIn(cell, atEnd = false) {
+  const range = document.createRange();
+  range.selectNodeContents(cell);
+  range.collapse(!atEnd);
+  getSelection().removeAllRanges();
+  getSelection().addRange(range);
+}
+
+/** An empty cell like another (th in the header row), keeping its column's alignment. */
+function emptyCell(like) {
+  const cell = document.createElement(like?.tagName === "TH" ? "th" : "td");
+  const align = /text-align:\s*(left|right|center)/.exec(like?.getAttribute("style") || "");
+  if (align) cell.style.textAlign = align[1];
+  return cell;
+}
+
+function addRow(dir) {
+  const cell = currentCell();
+  const table = active.el;
+  const row = cell?.closest("tr") || rowsOf(table).at(-1);
+  if (!row) return;
+  // The header row stays the header: a row above it goes below it instead.
+  const header = row.parentElement.tagName === "THEAD";
+  const body = table.tBodies[0] || table.createTBody();
+  const model = (header ? body.rows[0] : row) || row;
+  const next = document.createElement("tr");
+  for (const c of model.cells) next.append(emptyCell(c.tagName === "TH" && !header ? c : { tagName: "TD", getAttribute: (n) => c.getAttribute(n) }));
+  if (header) body.prepend(next);
+  else if (dir < 0) row.before(next);
+  else row.after(next);
+  putCaretIn(next.cells[Math.max(0, cell ? cell.cellIndex : 0)]);
+  changed();
+}
+
+function addColumn(dir) {
+  const cell = currentCell();
+  const table = active.el;
+  const index = cell ? cell.cellIndex + (dir > 0 ? 1 : 0) : rowsOf(table)[0]?.cells.length || 0;
+  for (const row of rowsOf(table)) {
+    const fresh = document.createElement(row.parentElement.tagName === "THEAD" ? "th" : "td");
+    const at = row.cells[index];
+    if (at) at.before(fresh);
+    else row.append(fresh);
+  }
+  table.querySelector("colgroup")?.remove(); // column widths no longer add up; the build works them out again
+  putCaretIn((cell?.closest("tr") || rowsOf(table)[0]).cells[index]);
+  changed();
+}
+
+function deleteRow() {
+  const cell = currentCell();
+  const row = cell?.closest("tr");
+  if (!row) return;
+  if (row.parentElement.tagName === "THEAD") return flash("A table keeps its header row: change its words instead.");
+  const table = active.el;
+  if (rowsOf(table).length <= 2) return flash("A table needs a row besides its header.");
+  const next = row.nextElementSibling || row.previousElementSibling;
+  const index = cell.cellIndex;
+  row.remove();
+  if (next) putCaretIn(next.cells[Math.min(index, next.cells.length - 1)]);
+  changed();
+}
+
+function deleteColumn() {
+  const cell = currentCell();
+  if (!cell) return;
+  const table = active.el;
+  if (cell.parentElement.cells.length <= 1) return flash("A table needs at least one column.");
+  const index = cell.cellIndex;
+  const row = cell.parentElement;
+  for (const r of rowsOf(table)) r.cells[index]?.remove();
+  table.querySelector("colgroup")?.remove();
+  putCaretIn(row.cells[Math.min(index, row.cells.length - 1)]);
+  changed();
+}
+
+/** Moves the caret by rows and columns in the table; false when it would leave it. */
+function moveInTable(down, across) {
+  const cell = currentCell();
+  if (!cell) return false;
+  const rows = rowsOf(active.el);
+  const r = rows.indexOf(cell.parentElement) + down;
+  const c = cell.cellIndex + across;
+  if (r < 0 || r >= rows.length || c < 0 || c >= rows[r].cells.length) return false;
+  putCaretIn(rows[r].cells[c], true);
+  return true;
+}
+
+/** Tab in a table: the next cell (or the first of the next row); past the last cell, a new row. */
+function tableTab(dir) {
+  const cell = currentCell();
+  if (!cell) return false;
+  const cells = rowsOf(active.el).flatMap((row) => [...row.cells]);
+  const i = cells.indexOf(cell) + dir;
+  if (i >= 0 && i < cells.length) {
+    putCaretIn(cells[i], true);
+    return true;
+  }
+  if (dir > 0) {
+    addRow(1);
+    putCaretIn(cell.closest("tr").nextElementSibling.cells[0]);
+    return true;
+  }
+  return false;
+}
+
+let flashTimer = null;
+
+/** A short note by the toolbar, for something that can't be done. */
+function flash(text) {
+  if (!toolbar) return;
+  let note = toolbar.querySelector(".ab-flash");
+  if (!note) {
+    note = document.createElement("span");
+    note.className = "ab-flash";
+    note.setAttribute("role", "status");
+    toolbar.append(note);
+  }
+  note.textContent = text;
+  note.hidden = false;
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => (note.hidden = true), 3500);
+}
+
+// ----- New paragraphs and pictures -----------------------------------------------------------------------
+
+let added = 0;
+
+/** A key for a block made here: the same file as the block it follows. */
+function newKey(afterKey) {
+  return `${afterKey.replace(/:[^:]*$/, "")}:new-${Date.now().toString(36)}-${++added}`;
+}
+
+/** Enter in a paragraph: what's after the caret becomes a new paragraph below it, being edited. */
+function splitParagraph() {
+  const { el, target, key } = active;
+  const selection = getSelection();
+  if (!selection.rangeCount) return;
+  const range = selection.getRangeAt(0);
+  range.deleteContents();
+  const rest = document.createRange();
+  rest.setStart(range.startContainer, range.startOffset);
+  rest.setEnd(target, target.childNodes.length);
+  const moved = rest.extractContents();
+  const next = document.createElement("p");
+  next.append(moved);
+  if (!next.textContent.trim()) next.replaceChildren(document.createElement("br"));
+  if (!target.textContent.trim()) target.replaceChildren(document.createElement("br"));
+  el.after(next);
+  const fresh = newKey(key);
+  next.dataset.abKey = fresh;
+  tell({ type: "ab-new", afterKey: key, key: fresh });
+  // The paragraph split saves first, then the new one.
+  if (active.timer) clearTimeout(active.timer);
+  send();
+  finish();
+  begin(fresh, "inline");
+  putCaretIn(next);
+  if (next.textContent.trim()) changed();
+}
+
+let picker = null;
+
+/** Picture: choose a file, give it a caption, and it goes in after the block being edited. */
+function choosePicture() {
+  if (!active) return;
+  const afterKey = active.key;
+  const after = active.el;
+  if (!picker) {
+    picker = document.createElement("input");
+    picker.type = "file";
+    picker.accept = "image/png,image/jpeg,image/gif,image/webp";
+    picker.hidden = true;
+    document.body.append(picker);
+  }
+  picker.value = "";
+  picker.onchange = () => {
+    const file = picker.files?.[0];
+    if (file) askCaption(file, afterKey, after);
+  };
+  picker.click();
+}
+
+function askCaption(file, afterKey, after) {
+  if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return flash("Choose a PNG, JPEG, GIF or WebP picture.");
+  if (file.size > 5 * 1024 * 1024) return flash("That picture is over 5 MB: make it smaller and try again.");
+  // Choosing the file took the focus, which ended the editing: the card stands on its own, under the block.
+  openCard(after);
+  const url = URL.createObjectURL(file);
+  const form = document.createElement("form");
+  const thumb = new Image();
+  thumb.src = url;
+  thumb.alt = "";
+  thumb.className = "ab-linkcard-thumb";
+  const label = document.createElement("label");
+  label.textContent = "Caption (readers see it under the picture)";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.placeholder = "What the picture shows";
+  label.append(input);
+  const row = document.createElement("div");
+  row.className = "ab-linkcard-row";
+  row.append(cardButton("Add picture", () => form.requestSubmit(), "ab-primary"), cardButton("Cancel", () => (URL.revokeObjectURL(url), closeLinkCard())));
+  form.append(thumb, label, row);
+  input.addEventListener("keydown", (event) => {
+    event.stopPropagation();
+    if (event.key === "Escape") closeLinkCard();
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const caption = input.value.trim();
+    const figure = document.createElement("figure");
+    const img = new Image();
+    img.src = url;
+    img.alt = caption;
+    const figcaption = document.createElement("figcaption");
+    figcaption.textContent = caption;
+    figure.append(img, figcaption);
+    figure.classList.add("ab-saving");
+    const key = newKey(afterKey);
+    figure.dataset.abKey = key;
+    after.after(figure);
+    closeLinkCard();
+    finish();
+    tell({ type: "ab-insert-picture", afterKey, key, blob: file, name: file.name, caption });
+  });
+  card.replaceChildren(form);
+  placeCard();
+  input.focus();
 }
 
 // ----- Turning Edit on and off -----------------------------------------------------------------------
@@ -734,6 +1017,13 @@ function addStyle() {
     .ab-linkcard-qr { display: grid; place-items: center; min-height: 120px; }
     .ab-linkcard-qr img { width: 220px; height: 220px; filter: drop-shadow(0 1px 3px rgba(27,42,74,.18)); }
     .ab-linkcard-caption { margin: 6px 0 0; color: #5b6475; font-size: 12px; text-align: center; overflow-wrap: anywhere; }
+    .ab-toolbar { flex-wrap: wrap; max-width: min(720px, calc(100vw - 16px)); }
+    .ab-toolbar .ab-table-tools[hidden] { display: none; }
+    .ab-toolbar .ab-flash { flex-basis: 100%; padding: 6px 8px 2px; color: #ffd8a8; }
+    .ab-toolbar .ab-flash[hidden] { display: none; }
+    html.ab-editing table.ab-active td, html.ab-editing table.ab-active th { outline: 1px dashed #c9d6f5; outline-offset: -1px; min-width: 3em; }
+    html.ab-editing figure.ab-saving { opacity: .6; }
+    .ab-linkcard-thumb { display: block; max-width: 100%; max-height: 160px; margin: 0 auto 10px; border-radius: 8px; }
     .ab-toolbar .ab-done { background: #2357c6; font-weight: 600; margin-left: 4px; }
   `;
   document.head.append(style);
@@ -804,7 +1094,11 @@ document.addEventListener(
   "keydown",
   (event) => {
     if (!active || !active.target.contains(event.target)) return;
-    if ((event.key === "Home" || event.key === "End") && !event.shiftKey && active.target.classList.contains("ab-words")) {
+    if ((event.key === "Home" || event.key === "End") && !event.shiftKey && currentCell()) {
+      // In a table, Home and End go to the start and end of the cell.
+      event.preventDefault();
+      putCaretIn(currentCell(), event.key === "End");
+    } else if ((event.key === "Home" || event.key === "End") && !event.shiftKey && active.target.classList.contains("ab-words")) {
       // A heading's words are a span of their own, where browsers don't move Home and End reliably.
       event.preventDefault();
       const range = document.createRange();
@@ -813,8 +1107,10 @@ document.addEventListener(
       getSelection().removeAllRanges();
       getSelection().addRange(range);
     } else if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
-      // Tab: on to the next thing to edit (Shift+Tab: back), as in a form.
       event.preventDefault();
+      // In a table, Tab goes cell to cell, and on from the last cell adds a row, as in a document.
+      if (active.el.tagName === "TABLE" && tableTab(event.shiftKey ? -1 : 1)) return event.stopPropagation();
+      // Tab: on to the next thing to edit (Shift+Tab: back), as in a form.
       const from = active.el;
       finish();
       moveFrom(from, event.shiftKey ? -1 : 1);
@@ -822,8 +1118,16 @@ document.addEventListener(
       event.preventDefault();
       if (card && !card.hidden) closeLinkCard();
       else finish();
+    } else if (event.key === "Enter" && active.el.tagName === "TABLE") {
+      // In a table, Enter goes to the cell below.
+      event.preventDefault();
+      moveInTable(1, 0);
+    } else if (event.key === "Enter" && active.el.tagName === "P" && active.mode === "inline" && !event.shiftKey) {
+      // Enter starts a new paragraph, as in a document: what's after the caret moves into it.
+      event.preventDefault();
+      splitParagraph();
     } else if (event.key === "Enter" && active.el.tagName !== "UL" && active.el.tagName !== "OL") {
-      // A new paragraph or a line break isn't something a paragraph can hold here: Enter finishes.
+      // A heading or a caption holds one line: Enter finishes it.
       event.preventDefault();
       if (!event.shiftKey) finish();
     }
@@ -858,7 +1162,9 @@ addEventListener("message", (event) => {
   if (!app || event.origin !== app || event.source !== top) return;
   const data = event.data || {};
   if (data.type === "ab-mode") setMode(Boolean(data.on));
-  else if (data.type === "ab-copied") {
+  else if (data.type === "ab-picture-saved") {
+    document.querySelector(`[data-ab-key="${CSS.escape(data.key)}"]`)?.classList.remove("ab-saving");
+  } else if (data.type === "ab-copied") {
     copyAnswers.get(data.id)?.(Boolean(data.ok));
     copyAnswers.delete(data.id);
   }
