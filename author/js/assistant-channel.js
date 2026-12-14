@@ -74,9 +74,13 @@ export function resultBody(jobId, outcome) {
  * @param {(repo: string, branch: string) => Promise<object>} options.build - builds and checks a branch; resolves with
  *   resultBody's outcome, or rejects with an Error whose message the assistant can pass on to the author
  * @param {(text: string, kind?: string) => void} [options.log]
+ * @param {string[]} [options.otherTypes] - other messages to listen for on the same channel (the AI's announcements,
+ *   js/ai-presence.js). One listener serves all of them: each one resumes from a position kept per channel, so two
+ *   listeners would lose each other's place.
+ * @param {(msg: object) => void} [options.onOther] - called with each of those, without waiting for a build
  * @returns {Promise<(() => void) | null>} stop, or null when the package isn't installed in this cloud
  */
-export async function answerPreviewRequests({ channel, build, log = () => {} }) {
+export async function answerPreviewRequests({ channel, build, log = () => {}, otherTypes = [], onOther = () => {} }) {
   if (!(await channel.installed())) return null;
   let queue = Promise.resolve();
 
@@ -100,8 +104,16 @@ export async function answerPreviewRequests({ channel, build, log = () => {} }) 
   // The listener keeps waiting while a build runs, so the package still sees this page as present.
   return channel.listen(
     (msg) => {
+      if (msg.type !== REQUEST) {
+        try {
+          onOther(msg);
+        } catch (err) {
+          log(`Couldn't show what your assistant did: ${err.message}`, "err");
+        }
+        return;
+      }
       queue = queue.then(() => handle(msg)).catch((err) => log(`Couldn't answer your assistant: ${err.message}`, "err"));
     },
-    { types: [REQUEST] },
+    { types: [REQUEST, ...otherTypes] },
   );
 }

@@ -18,12 +18,13 @@ import { ghost, ghostLines } from "../skeleton.js";
 import { aiLink, chosenAi } from "../ai.js";
 import { loadDrafts } from "./book-home.js";
 import { createPreviewEdit } from "./preview-edit.js";
+import { createPreviewAi } from "./preview-ai.js";
 import { markBlocks } from "../edit-blocks.js";
 import { previewOriginFor } from "../../preview-host/public/origins.js";
 
 const PHONE_KEY = "author-tools.previewPhone";
 // How often to look for new writing on the branch shown, while the Preview tab is in view.
-const WATCH_MS = 30_000;
+const WATCH_MS = 10_000;
 
 /**
  * @param {object} app
@@ -145,8 +146,12 @@ export function createPreviewView(app) {
     previewOrigin: previewOriginFor(location),
     built: () => (showingNow() ? built : null),
     // A save of ours is what the preview shows (near enough): watching for new writing skips it.
-    onCommit(sha) {
-      if (built) built.sha = sha;
+    onCommit(sha, change) {
+      if (!built) return;
+      // What the preview knows of the chapter moves with the author's save, so that what the AI changes next is
+      // told apart from what the author did. (If the AI saved in between, the chapter is left as built.)
+      if (change && built.texts[change.path] === change.before) built.texts[change.path] = change.after;
+      built.sha = sha;
     },
     showNewWriting: () => refresh({ force: true }).catch((err) => app.log(`Couldn't show the new writing: ${err.message}`, "err")),
     /** Builds again from what's saved, and opens on the page the author was on. */
@@ -154,6 +159,18 @@ export function createPreviewView(app) {
       reopen = page;
       return refresh({ force: true });
     },
+  });
+
+  // ----- Watching the AI work ------------------------------------------------
+
+  const ai = createPreviewAi({
+    frame: () => $("preview-frame"),
+    previewOrigin: previewOriginFor(location),
+    built: () => (showingNow() ? built : null),
+    name: () => (chosenAi().id === "other" ? "Your AI" : chosenAi().name),
+    refresh: () => refresh(),
+    revert: (change) => edit.revert(change),
+    log: app.log,
   });
 
   function renderMode() {
@@ -471,13 +488,19 @@ export function createPreviewView(app) {
       const sha = await app.gh().headSha(repo, branch);
       if (app.repo() !== repo || app.branch() !== branch) return;
       if (sha === built.sha) return;
-      // While editing, the page isn't swapped from under the author: they choose when to see it.
-      if (edit.on || edit.busy()) {
-        edit.noteNewWriting();
+      // The page isn't swapped from under the author while they're typing or a save is out: it waits for them to stop.
+      if (ai.typing || edit.busy() || edit.conflicted) {
+        ai.defer();
+        if (edit.on) edit.noteNewWriting();
         return;
       }
       $("preview-status").textContent = "There's new writing: updating the preview…";
+      const was = built.texts;
+      // The page shows again where the author was, scrolled as it was.
+      reopen = edit.keepPlace();
       await build();
+      // What changed since the preview was built came from the AI (the author's own saves are already in it).
+      if (built && built.repo === repo && built.branch === branch && built.texts !== was) ai.wrote(was, built.texts);
       // When each draft was saved has changed too.
       if (app.repo() === repo) await renderPicker(repo, { fresh: true });
       return;
@@ -541,6 +564,9 @@ export function createPreviewView(app) {
     /** Builds and checks another book or branch without showing it. */
     checkQuietly,
 
+    /** How the AI reaches this page: "ready", "allow", "install" or "unknown" (see js/views/preview-ai.js). */
+    setAiConnection: (state) => ai.setConnection(state),
+
     /** The author left the Preview tab: stop watching for new writing. */
     hide() {
       visible = false;
@@ -549,6 +575,7 @@ export function createPreviewView(app) {
 
     /** Another book is opening. */
     clear() {
+      ai.clear();
       built = null;
       newest = null;
       items = [];

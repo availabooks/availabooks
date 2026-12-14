@@ -31,6 +31,7 @@ import { stepList } from "./steps.js";
 import { requestDeploy, watchLive } from "./live-watch.js";
 import { readDeepLink, withoutDeepLink } from "./deep-link.js";
 import { answerPreviewRequests, PACKAGE_ID } from "./assistant-channel.js";
+import { AI_EDITED, AI_FOCUS, announce as announceAi } from "./ai-presence.js";
 import { PAGES_WORKFLOW, installedVersion, managedBlock, newBookFiles, slugify } from "./instructions.js";
 
 const TOKEN_KEY = "author-tools.token";
@@ -1197,7 +1198,14 @@ async function startAssistant() {
   if (!vault.canUseChannels) return renderAssistant();
   assistantStarting = true;
   try {
-    stopAssistant = await answerPreviewRequests({ channel: vault.channel(PACKAGE_ID), build: buildForAssistant, log });
+    stopAssistant = await answerPreviewRequests({
+      channel: vault.channel(PACKAGE_ID),
+      build: buildForAssistant,
+      log,
+      // What the assistant is looking at and has saved (its focus tool, write_file): shown in the preview.
+      otherTypes: [AI_FOCUS, AI_EDITED],
+      onOther: (msg) => announceAi(msg, log),
+    });
     if (stopAssistant) log("Your AI assistant can build previews in this tab (the Availabooks author app in your cloud).", "ok");
   } catch (err) {
     log(`Couldn't listen for your AI assistant: ${vaultMessage(err)}`, "err");
@@ -1216,6 +1224,8 @@ function stopAssistantNow() {
 let channelsChecked = null; // the hub whose channel support was checked, and the answer
 async function renderAssistant() {
   $("assistant-status").hidden = !stopAssistant;
+  // The Preview tab's card says whether the AI can show its work there, and how to connect it if not.
+  preview.setAiConnection(stopAssistant ? "ready" : vault.connected && !vault.canUseChannels ? "allow" : "install");
   const offer = $("assistant-offer");
   if (stopAssistant || !vault.connected || vault.canUseChannels || localStorage.getItem(ASSISTANT_DISMISSED_KEY)) {
     offer.hidden = true;
@@ -1237,8 +1247,9 @@ function wantChannels(hubInput) {
   return hub === name || hub === `https://${name}` || hub.includes(`.${name}.`);
 }
 
-$("assistant-connect").addEventListener("click", () => {
-  $("assistant-error").textContent = "";
+/** Connects again with the channel scope, so the author's AI can reach this page; errors show in `errorEl`. */
+function allowAssistant(errorEl) {
+  errorEl.textContent = "";
   vault
     .connect(vault.lastHub, { channels: true })
     .then(() => {
@@ -1246,9 +1257,11 @@ $("assistant-connect").addEventListener("click", () => {
       return startAssistant();
     })
     .catch((err) => {
-      $("assistant-error").textContent = vaultMessage(err);
+      errorEl.textContent = vaultMessage(err);
     });
-});
+}
+$("assistant-connect").addEventListener("click", () => allowAssistant($("assistant-error")));
+$("watch-allow").addEventListener("click", () => allowAssistant($("watch-allow-error")));
 $("assistant-dismiss").addEventListener("click", () => {
   localStorage.setItem(ASSISTANT_DISMISSED_KEY, "1");
   renderAssistant();

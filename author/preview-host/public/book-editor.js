@@ -12,10 +12,11 @@
 // Messages only go to, and are only taken from, the Author Tools this preview site belongs to.
 
 import { appOriginFor } from "/origins.js";
+import { markBlocks } from "/book-keys.js";
+import "/book-ai.js";
 
 const app = appOriginFor(location);
 const top = window.top !== window ? window.top : null;
-const MARK = /^\s*ab-src:(.+):(\d+(?:\.\d+)*)\s*$/;
 const ATOMS = "a.footnote-ref, a.book-link, a.figure-link";
 const FIGURE_NUMBER = /^\s*(Figure|Fig\.|Table)\s+[\w.]+:\s*/;
 const TYPING_PAUSE = 900;
@@ -31,26 +32,6 @@ function tell(message) {
 }
 
 // ----- Finding the blocks ----------------------------------------------------------------------------
-
-/**
- * Every marked block on the page: its key ("path:n") on its element. Under a root of its own (blocks just added),
- * keyFor gives each mark's key.
- */
-function markBlocks(root = document.body, keyFor = (path, id) => `${path}:${id}`) {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_COMMENT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const mark = MARK.exec(node.data);
-    if (!mark) continue;
-    let el = node.nextSibling;
-    while (el && el.nodeType !== Node.ELEMENT_NODE) {
-      // Text other than whitespace between the mark and an element: the block isn't an element.
-      if (el.nodeType === Node.TEXT_NODE && el.data.trim()) el = null;
-      else el = el.nextSibling;
-    }
-    if (!el || el.tagName === "SCRIPT" || el.tagName === "SECTION") continue;
-    el.dataset.abKey = keyFor(mark[1], mark[2]);
-  }
-}
 
 function blockOf(node) {
   const el = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;

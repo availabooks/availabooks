@@ -1,0 +1,62 @@
+// Tests js/ai-presence.js: reading the AI's announcements, finding the paragraph it names, and working out what it changed.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { changesBetween, diffBlocks, findPassage, readEdited, readFocus } from "../js/ai-presence.js";
+
+const chapter = (...blocks) => `---\ntitle: Joins\n---\n\n${blocks.join("\n\n")}\n`;
+
+test("readFocus keeps the fields the package sends, trimmed and capped, and refuses the rest", () => {
+  const body = { repo: "alice/book", branch: "draft/x", path: "chapters/03-joins.md", text: "  To keep every customer  ", note: "x".repeat(500) };
+  const got = readFocus(body);
+  assert.equal(got.text, "To keep every customer");
+  assert.equal(got.note.length, 160);
+  assert.equal(got.done, false);
+  assert.equal(readFocus({ ...body, done: true }).done, true);
+  assert.equal(readFocus({ ...body, path: "../x" }), null);
+  assert.equal(readFocus({ ...body, repo: "not a repo" }), null);
+  assert.equal(readFocus(null), null);
+});
+
+test("readEdited reads a save or a delete", () => {
+  const body = { repo: "alice/book", branch: "draft/x", path: "chapters/01.md", commit: "abc123", action: "delete" };
+  assert.deepEqual(readEdited(body), { ...body });
+  assert.equal(readEdited({ ...body, action: "nonsense" }).action, "write");
+  assert.equal(readEdited({ ...body, branch: "a..b" }), null);
+});
+
+test("findPassage finds the paragraph by its opening words, and the innermost block in a box", () => {
+  const text = chapter("First paragraph here.", "To keep every customer,\neven those without orders, use a left join.", "::: {.note}\nA note about joins.\n:::");
+  assert.equal(findPassage(text, "To keep every  customer, even"), "1");
+  assert.equal(findPassage(text, "A note about joins"), "2.0");
+  assert.equal(findPassage(text, "nothing like this"), null);
+  assert.equal(findPassage(text, ""), null);
+});
+
+test("diffBlocks names rewritten, added and removed blocks, by the new chapter's ids", () => {
+  const before = chapter("One.", "Two.", "Three.");
+  const after = chapter("One.", "Two, rewritten.", "Three.", "Four, new.");
+  const { changes, removed } = diffBlocks(before, after);
+  assert.deepEqual(changes, [
+    { id: "1", kind: "changed", text: "Two, rewritten.", before: "Two." },
+    { id: "3", kind: "added", text: "Four, new." },
+  ]);
+  assert.equal(removed, 0);
+  // The other way round: "Two." replaces the rewrite, and "Four, new." is gone.
+  assert.deepEqual(diffBlocks(after, before).changes.map((c) => `${c.id}:${c.kind}`), ["1:changed"]);
+  assert.equal(diffBlocks(after, before).removed, 1);
+  assert.deepEqual(diffBlocks(before, before), { changes: [], removed: 0 });
+});
+
+test("diffBlocks sees a block inserted in the middle as an addition, not a pile of changes", () => {
+  const { changes } = diffBlocks(chapter("A.", "B.", "C."), chapter("A.", "New.", "B.", "C."));
+  assert.deepEqual(changes, [{ id: "1", kind: "added", text: "New." }]);
+});
+
+test("changesBetween looks only at chapters whose text differs", () => {
+  const old = { "chapters/01.md": chapter("A."), "chapters/02.md": chapter("B."), "config.json": "{}" };
+  const next = { "chapters/01.md": chapter("A."), "chapters/02.md": chapter("B, better."), "config.json": '{"a":1}' };
+  const got = changesBetween(old, next);
+  assert.equal(got.length, 1);
+  assert.equal(got[0].path, "chapters/02.md");
+  assert.equal(got[0].changes[0].kind, "changed");
+});

@@ -1,0 +1,141 @@
+// Watching the author's AI work in the preview. The AI is connected to the author's cloud (the Availabooks
+// authoring package, author-hub/), which tells this page two things over a useMyCloud channel: which paragraph
+// the AI is looking at (ai.focus, from its focus tool) and which file it just saved (ai.edited, from
+// write_file and delete_file). Both are announcements from code in the author's cloud, so they are data: they
+// can only make this page highlight or refresh a preview. They never change the book.
+//
+// An AI that pushes straight to GitHub sends neither; the preview's own check for new writing finds its saves
+// instead, and diffBlocks works out what changed.
+
+import { allBlocks } from "./edit-blocks.js";
+
+export const AI_FOCUS = "ai.focus";
+export const AI_EDITED = "ai.edited";
+
+/** Where the channel's announcements go inside this page: the preview listens (js/views/preview-ai.js). */
+export const bus = new EventTarget();
+
+const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const BRANCH = /^[A-Za-z0-9._/-]{1,200}$/;
+const text = (value, max) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : undefined);
+
+function place(body) {
+  if (!body || typeof body !== "object") return null;
+  const { repo, branch, path } = body;
+  if (typeof repo !== "string" || !REPO.test(repo)) return null;
+  if (typeof branch !== "string" || !BRANCH.test(branch) || branch.includes("..")) return null;
+  if (typeof path !== "string" || !path || path.length > 300 || path.includes("..")) return null;
+  return { repo, branch, path };
+}
+
+/** What an ai.focus message says, or null when it isn't one. */
+export function readFocus(body) {
+  const where = place(body);
+  if (!where) return null;
+  return { ...where, text: text(body.text, 600), note: text(body.note, 160), done: body.done === true };
+}
+
+/** What an ai.edited message says, or null when it isn't one. */
+export function readEdited(body) {
+  const where = place(body);
+  if (!where) return null;
+  return { ...where, commit: text(body.commit, 40) || null, action: body.action === "delete" ? "delete" : "write" };
+}
+
+const squash = (s) => String(s).replace(/\s+/g, " ").trim();
+
+/**
+ * The block of a chapter a passage is in, found by its words: the first block that holds the passage's opening, or the
+ * whole passage when it's short. Blocks inside boxes count; the outer box only when nothing inside holds it.
+ * @returns {string | null} the block's id (as in <!--ab-src:path:id-->), or null
+ */
+export function findPassage(chapterText, passage) {
+  const wanted = squash(passage || "").slice(0, 80);
+  if (!wanted) return null;
+  const blocks = allBlocks(chapterText);
+  const holds = blocks.filter((b) => squash(b.text).includes(wanted));
+  if (!holds.length) return null;
+  // The innermost block that holds it: the last one that starts after the others.
+  return holds.reduce((inner, b) => (b.id.split(".").length >= inner.id.split(".").length ? b : inner)).id;
+}
+
+/**
+ * What changed in a chapter between two versions of its markdown, by its top-level blocks: a block with new words is
+ * "changed" (with what it said before), a block that wasn't there is "added", and blocks that are gone are counted.
+ * Ids are the new chapter's.
+ * @returns {{ changes: { id: string, kind: "changed" | "added", text: string, before?: string }[], removed: number }}
+ */
+export function diffBlocks(oldText, newText) {
+  const top = (t) => allBlocks(t || "").filter((b) => !b.id.includes("."));
+  const a = top(oldText);
+  const b = top(newText);
+  const same = (x, y) => squash(x.text) === squash(y.text);
+  // Longest common subsequence of blocks: what stayed as it was.
+  const lcs = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      lcs[i][j] = same(a[i], b[j]) ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    }
+  }
+  const changes = [];
+  let removed = 0;
+  let olds = [];
+  let news = [];
+  // Blocks between two that stayed: the old ones that went and the new ones that came. They pair up in order as
+  // changes (a rewritten paragraph is one that went and one that came); the new ones left over are additions.
+  const flush = () => {
+    news.forEach((block, n) => {
+      if (n < olds.length) changes.push({ id: block.id, kind: "changed", text: block.text, before: olds[n].text });
+      else changes.push({ id: block.id, kind: "added", text: block.text });
+    });
+    removed += Math.max(0, olds.length - news.length);
+    olds = [];
+    news = [];
+  };
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && same(a[i], b[j])) {
+      flush();
+      i++;
+      j++;
+    } else if (j >= b.length || (i < a.length && lcs[i + 1][j] >= lcs[i][j + 1])) olds.push(a[i++]);
+    else news.push(b[j++]);
+  }
+  flush();
+  return { changes, removed };
+}
+
+/** What the AI changed across a build: every chapter file whose text differs, as { path, changes, removed }. */
+export function changesBetween(oldTexts, newTexts) {
+  const out = [];
+  for (const path of Object.keys(newTexts)) {
+    if (!/^chapters\/.+\.md$/.test(path)) continue;
+    if (oldTexts[path] === newTexts[path]) continue;
+    const { changes, removed } = diffBlocks(oldTexts[path] ?? "", newTexts[path]);
+    if (changes.length || removed) out.push({ path, changes, removed });
+  }
+  return out;
+}
+
+const STALE_MS = 60_000; // a focus older than this (a message a reconnect replays) is no longer where the AI is
+
+/**
+ * Passes one of the AI's announcements to this page's preview. The channel is the one the package's tools post on; the
+ * page listens once for everything on it (assistant-channel.js hands these over).
+ * @param {{ type: string, body: unknown, createdAt?: string | number }} msg
+ * @param {(text: string, kind?: string) => void} log
+ */
+export function announce(msg, log = () => {}, now = Date.now()) {
+  if (msg.type === AI_FOCUS) {
+    const focus = readFocus(msg.body);
+    if (!focus) return log("Your AI sent a focus message this page couldn't read.", "err");
+    const sent = typeof msg.createdAt === "number" ? msg.createdAt * (msg.createdAt < 1e12 ? 1000 : 1) : Date.parse(msg.createdAt);
+    if (Number.isFinite(sent) && now - sent > STALE_MS) return;
+    bus.dispatchEvent(new CustomEvent("focus", { detail: focus }));
+  } else if (msg.type === AI_EDITED) {
+    const edited = readEdited(msg.body);
+    if (!edited) return log("Your AI sent a save message this page couldn't read.", "err");
+    bus.dispatchEvent(new CustomEvent("edited", { detail: edited }));
+  }
+}

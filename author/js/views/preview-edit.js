@@ -37,7 +37,7 @@ const $ = (id) => document.getElementById(id);
  *   frame: () => HTMLIFrameElement,
  *   previewOrigin: string,
  *   built: () => ({ repo: string, branch: string, sha: string, texts: Record<string, string> } | null),
- *   onCommit: (sha: string) => void,
+ *   onCommit: (sha: string, change?: { path: string, before: string, after: string }) => void,
  *   showNewWriting: () => void,
  * }} app
  */
@@ -235,7 +235,7 @@ export function createPreviewEdit(app) {
       app.log(`Saved an edit to ${path} on ${built.branch} (${result.commitSha.slice(0, 7)}).`, "ok");
       // A save on top of the preview's own commit is only this edit; on top of another, the AI saved too.
       if (parent && parent !== built.sha) noteNewWriting();
-      app.onCommit(result.commitSha);
+      app.onCommit(result.commitSha, change && { path, before: change.before, after: change.after });
     }
     return key;
   }
@@ -356,7 +356,7 @@ export function createPreviewEdit(app) {
       s.savedAt = Date.now();
       s.edits++;
       app.log(`Added ${file} to ${path} on ${built.branch} (${result.commitSha.slice(0, 7)}).`, "ok");
-      app.onCommit(result.commitSha);
+      app.onCommit(result.commitSha, change && { path, before: change.before, after: change.after });
       tell({ type: "ab-picture-saved", key });
     });
     s.queue = done
@@ -416,7 +416,7 @@ export function createPreviewEdit(app) {
         if (result) {
           app.log(`${message.replace(/ \(Author Tools\)$/, "")}: saved on ${built.branch} (${result.commitSha.slice(0, 7)}).`, "ok");
           if (parent && parent !== built.sha) noteNewWriting();
-          app.onCommit(result.commitSha);
+          app.onCommit(result.commitSha, change && { path, before: change.before, after: change.after });
         }
         done?.();
       })
@@ -899,8 +899,39 @@ export function createPreviewEdit(app) {
     get edits() {
       return s.edits;
     },
+    /** The book page the author is on, as a preview opens on it (and the next page that loads goes back to where it was scrolled). */
+    keepPlace() {
+      s.restore = true;
+      return s.page.replace(/^\/p\/[^/]+\//, "") || null;
+    },
     /** Waits for every save. */
     settle: () => s.queue,
     busy: () => s.saving > 0,
+    /** A change of the author's own is waiting on a choice (the AI changed the same part). */
+    get conflicted() {
+      return Boolean(s.conflict);
+    },
+    /**
+     * Puts back what the AI changed: a block's words as they were, saved as an edit of the author's, and the preview built
+     * again where it was. Says whether it was done.
+     */
+    async revert({ path, before, after }) {
+      let ok = false;
+      await saveChange({
+        path,
+        what: "undo your AI's change",
+        message: `Undo your AI's change to ${chapterOf(path)} in the preview (Author Tools)`,
+        edit: (latest) => retarget(latest, after, before),
+        history: false,
+        done: () => {
+          ok = true;
+        },
+      });
+      if (ok) {
+        s.restore = true;
+        await app.rebuild(s.page.replace(/^\/p\/[^/]+\//, "") || null);
+      }
+      return ok;
+    },
   };
 }

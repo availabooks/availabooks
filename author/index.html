@@ -419,6 +419,39 @@
             </div>
 
             <aside class="preview-side">
+              <section id="watch-card" class="card ai-card" aria-labelledby="watch-title" hidden>
+                <div class="ai-head">
+                  <span id="watch-avatar" class="ai-avatar" aria-hidden="true"></span>
+                  <div>
+                    <h3 id="watch-title">Your AI</h3>
+                    <span id="watch-sub" class="hint"></span>
+                  </div>
+                </div>
+                <p id="watch-now" class="ai-now" role="status" hidden><span class="ai-dot" aria-hidden="true"></span><span id="watch-now-text"></span></p>
+                <ul id="watch-changes" class="ai-changes" hidden></ul>
+                <button id="watch-clear" type="button" class="link-button" hidden>Clear the marks in the preview</button>
+                <p id="watch-hint" class="hint">
+                  Ask your AI for changes in its own window and watch them appear here. You can keep editing anywhere else; if you
+                  both change the same paragraph, you choose which version to keep.
+                </p>
+                <details id="watch-connect" class="ai-connect" hidden>
+                  <summary>Connect your AI so you can watch it work here</summary>
+                  <div id="watch-connect-allow" hidden>
+                    <p>
+                      Your cloud is connected, and the Availabooks author app can pass messages to this page once you allow it. Then your AI
+                      can show which paragraph it's thinking about and type its changes out here.
+                    </p>
+                    <button id="watch-allow" type="button" class="primary">Allow your AI to show its work here</button>
+                    <p id="watch-allow-error" class="error"></p>
+                  </div>
+                  <ol id="watch-connect-install" hidden>
+                    <li>Sign in here with Use My Cloud (your cloud needs to be version 0.27.0 or later).</li>
+                    <li>In your cloud, install the Availabooks author app (<code>code:@thegove/availabooks-author</code>) and paste your GitHub token into its settings.</li>
+                    <li>Add your cloud's address followed by <code>/mcp</code> to your AI as a connector, as your cloud's dashboard shows under AI assistants.</li>
+                    <li>Come back to this page. It says "Connected through your cloud" when your AI can reach it.</li>
+                  </ol>
+                </details>
+              </section>
               <section id="edit-card" class="card edit-card" aria-labelledby="edit-title" hidden>
                 <h3 id="edit-title">Editing</h3>
                 <p id="edit-where" class="hint"></p>
