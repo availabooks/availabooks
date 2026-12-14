@@ -59,8 +59,11 @@ function blockOf(node) {
 /** A copy of an element as its markdown made it: without what the build and the page's scripts added. */
 function cleaned(el) {
   const copy = el.cloneNode(true);
-  copy.querySelectorAll(`${NUMBER}, .ab-toolbar`).forEach((x) => x.remove());
-  copy.querySelectorAll(".ab-words").forEach((x) => x.replaceWith(...x.childNodes));
+  copy.querySelectorAll(`${NUMBER}, .abe-toolbar`).forEach((x) => x.remove());
+  // The editor's own wrapper, and the reader's highlights (notes.js paints them as <mark class="ab-hl">), aren't
+  // the author's writing: their words stay, the wrapping goes.
+  copy.querySelectorAll(".abe-words, mark.ab-hl, mark.ab-flash").forEach((x) => x.replaceWith(...x.childNodes));
+  copy.querySelectorAll(".ab-ui").forEach((x) => x.remove());
   // A line break at the end of a paragraph or cell only holds the caret open in an empty one.
   copy.querySelectorAll("br").forEach((br) => !br.nextSibling && br.remove());
   [...copy.querySelectorAll(ATOMS)].forEach((atom, i) => atom.replaceWith(document.createTextNode(`⟦ab:${i}⟧`)));
@@ -71,7 +74,7 @@ function cleaned(el) {
       if (alignment) node.setAttribute("style", `text-align: ${alignment[1]};`);
       else if (name.startsWith("data-") || name === "contenteditable" || name === "spellcheck" || name === "style") node.removeAttribute(name);
     }
-    node.classList?.remove(...[...(node.classList || [])].filter((c) => c.startsWith("ab-")));
+    node.classList?.remove(...[...(node.classList || [])].filter((c) => c.startsWith("abe-") || c.startsWith("ab-")));
     if (node.getAttribute?.("class") === "") node.removeAttribute("class");
   }
   return copy;
@@ -103,7 +106,7 @@ function pick(el, event, { tab = 0 } = {}) {
   finish();
   pendingLink = event?.target?.closest?.("a[href]") || null;
   tabbing = tab ? { key: el.dataset.abKey, dir: tab } : null;
-  el.classList.add("ab-asking");
+  el.classList.add("abe-asking");
   const figure = el.tagName === "FIGURE";
   tell({
     type: "ab-pick",
@@ -139,14 +142,14 @@ function moveFrom(el, dir) {
 function begin(key, mode, point) {
   const el = document.querySelector(`[data-ab-key="${CSS.escape(key)}"]`);
   if (!el) return;
-  el.classList.remove("ab-asking");
+  el.classList.remove("abe-asking");
   const tab = tabbing?.key === key ? tabbing.dir : 0;
   tabbing = null;
   if (mode === "text") textOnly.add(key);
   if (mode === "text" && tab) return moveFrom(el, tab);
   if (mode === "text") {
-    document.querySelectorAll(".ab-aside").forEach((x) => x.classList.remove("ab-aside"));
-    el.classList.add("ab-aside");
+    document.querySelectorAll(".abe-aside").forEach((x) => x.classList.remove("abe-aside"));
+    el.classList.add("abe-aside");
     return;
   }
   let target = mode === "caption" ? el.querySelector("figcaption") : el;
@@ -155,7 +158,7 @@ function begin(key, mode, point) {
   if (number) {
     // Only the heading's words are editable: they go in a span of their own while it's edited.
     const words = document.createElement("span");
-    words.className = "ab-words";
+    words.className = "abe-words";
     words.append(...[...el.childNodes].filter((node) => node !== number));
     // The space between the number and the words is the number's.
     if (words.firstChild?.nodeType === Node.TEXT_NODE && /^\s/.test(words.firstChild.data)) {
@@ -173,7 +176,7 @@ function begin(key, mode, point) {
   for (const atom of target.querySelectorAll(ATOMS)) atom.contentEditable = "false";
   target.contentEditable = "true";
   target.spellcheck = true;
-  el.classList.add("ab-active");
+  el.classList.add("abe-active");
   active = { key, el, target, mode, timer: null };
   target.focus();
   if (point) {
@@ -200,8 +203,8 @@ function finish() {
   }
   target.contentEditable = "false";
   target.removeAttribute("contenteditable");
-  if (target.classList.contains("ab-words")) target.replaceWith(...target.childNodes);
-  el.classList.remove("ab-active");
+  if (target.classList.contains("abe-words")) target.replaceWith(...target.childNodes);
+  el.classList.remove("abe-active");
   hideToolbar();
   if (card) card.hidden = true;
   cardLink = null;
@@ -296,7 +299,7 @@ function renderLevels() {
 
 function makeToolbar() {
   toolbar = document.createElement("div");
-  toolbar.className = "ab-toolbar";
+  toolbar.className = "abe-toolbar";
   toolbar.setAttribute("role", "toolbar");
   toolbar.setAttribute("aria-label", "Text formatting");
   const button = (label, html, run) => {
@@ -327,7 +330,7 @@ function makeToolbar() {
   button("Remove formatting", "Plain", () => document.execCommand("removeFormat"));
   // A heading's level, one step at a time: up is a bigger heading (1.1.1 → 1.1), down a smaller one.
   levels = document.createElement("span");
-  levels.className = "ab-levels";
+  levels.className = "abe-levels";
   levels.setAttribute("role", "group");
   levels.setAttribute("aria-label", "Heading level");
   toolbar.append(levels);
@@ -340,7 +343,7 @@ function makeToolbar() {
   button("Insert a picture after this", "Picture", () => choosePicture());
   // A table's rows and columns, while a table is being edited.
   tableTools = document.createElement("span");
-  tableTools.className = "ab-levels ab-table-tools";
+  tableTools.className = "abe-levels abe-table-tools";
   tableTools.setAttribute("role", "group");
   tableTools.setAttribute("aria-label", "Table");
   toolbar.append(tableTools);
@@ -421,7 +424,7 @@ function openCard(anchor) {
 function ensureCard() {
   if (!card) {
     card = document.createElement("div");
-    card.className = "ab-linkcard";
+    card.className = "abe-linkcard";
     card.setAttribute("role", "dialog");
     card.setAttribute("aria-label", "Link");
     // The card holds the focus while it's open, so the words being edited don't count as left.
@@ -451,14 +454,14 @@ function showLinkCard(link, view = "view", range = null) {
 function renderLinkView() {
   const href = cardLink.getAttribute("href");
   const open = document.createElement("a");
-  open.className = "ab-linkcard-url";
+  open.className = "abe-linkcard-url";
   open.href = href;
   open.target = "_blank";
   open.rel = "noopener";
   open.textContent = `${href.replace(/^mailto:/, "")} ↗`;
   open.title = "Open the link in a new tab";
   const row = document.createElement("div");
-  row.className = "ab-linkcard-row";
+  row.className = "abe-linkcard-row";
   row.append(
     cardButton("Edit link", () => showLinkCard(cardLink, "edit")),
     cardButton("QR code", () => showLinkCard(cardLink, "qr")),
@@ -479,11 +482,11 @@ function renderLinkEdit() {
   input.placeholder = "https://example.org";
   label.append(input);
   const problem = document.createElement("p");
-  problem.className = "ab-linkcard-problem";
+  problem.className = "abe-linkcard-problem";
   problem.hidden = true;
   const row = document.createElement("div");
-  row.className = "ab-linkcard-row";
-  row.append(cardButton("Save", () => form.requestSubmit(), "ab-primary"), cardButton("Cancel", closeLinkCard));
+  row.className = "abe-linkcard-row";
+  row.append(cardButton("Save", () => form.requestSubmit(), "abe-primary"), cardButton("Cancel", closeLinkCard));
   form.append(label, problem, row);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -566,13 +569,13 @@ function loadQr() {
 async function renderLinkQr() {
   const href = cardLink.href;
   const box = document.createElement("div");
-  box.className = "ab-linkcard-qr";
+  box.className = "abe-linkcard-qr";
   box.textContent = "Making the QR code…";
   const caption = document.createElement("p");
-  caption.className = "ab-linkcard-caption";
+  caption.className = "abe-linkcard-caption";
   caption.textContent = href.replace(/^mailto:/, "");
   const row = document.createElement("div");
-  row.className = "ab-linkcard-row";
+  row.className = "abe-linkcard-row";
   card.append(box, caption, row);
   let svg;
   try {
@@ -608,7 +611,7 @@ async function renderLinkQr() {
     }
     copy.textContent = copied ? "Copied ✓" : "Couldn't copy: right-click it, or download it";
     setTimeout(() => (copy.textContent = "Copy image"), 3000);
-  }, "ab-primary");
+  }, "abe-primary");
   row.append(
     copy,
     cardButton("Download image", () =>
@@ -851,10 +854,10 @@ let flashTimer = null;
 /** A short note by the toolbar, for something that can't be done. */
 function flash(text) {
   if (!toolbar) return;
-  let note = toolbar.querySelector(".ab-flash");
+  let note = toolbar.querySelector(".abe-flash");
   if (!note) {
     note = document.createElement("span");
-    note.className = "ab-flash";
+    note.className = "abe-flash";
     note.setAttribute("role", "status");
     toolbar.append(note);
   }
@@ -933,7 +936,7 @@ function askCaption(file, afterKey, after) {
   const thumb = new Image();
   thumb.src = url;
   thumb.alt = "";
-  thumb.className = "ab-linkcard-thumb";
+  thumb.className = "abe-linkcard-thumb";
   const label = document.createElement("label");
   label.textContent = "Caption (readers see it under the picture)";
   const input = document.createElement("input");
@@ -941,8 +944,8 @@ function askCaption(file, afterKey, after) {
   input.placeholder = "What the picture shows";
   label.append(input);
   const row = document.createElement("div");
-  row.className = "ab-linkcard-row";
-  row.append(cardButton("Add picture", () => form.requestSubmit(), "ab-primary"), cardButton("Cancel", () => (URL.revokeObjectURL(url), closeLinkCard())));
+  row.className = "abe-linkcard-row";
+  row.append(cardButton("Add picture", () => form.requestSubmit(), "abe-primary"), cardButton("Cancel", () => (URL.revokeObjectURL(url), closeLinkCard())));
   form.append(thumb, label, row);
   input.addEventListener("keydown", (event) => {
     event.stopPropagation();
@@ -958,7 +961,7 @@ function askCaption(file, afterKey, after) {
     const figcaption = document.createElement("figcaption");
     figcaption.textContent = caption;
     figure.append(img, figcaption);
-    figure.classList.add("ab-saving");
+    figure.classList.add("abe-saving");
     const key = newKey(afterKey);
     figure.dataset.abKey = key;
     after.after(figure);
@@ -978,63 +981,70 @@ function addStyle() {
   styled = true;
   const style = document.createElement("style");
   style.textContent = `
-    html.ab-editing [data-ab-key] { cursor: text; border-radius: 3px; transition: outline-color .15s; outline: 2px solid transparent; outline-offset: 5px; }
-    html.ab-editing [data-ab-key]:hover { outline-color: #c9d6f5; }
-    html.ab-editing [data-ab-key].ab-asking { outline-color: #c9d6f5; }
-    html.ab-editing [data-ab-key].ab-active { outline-color: #2357c6; }
-    html.ab-editing [data-ab-key].ab-aside { outline: 2px dashed #7c4ddc; }
-    html.ab-editing [contenteditable="true"] { caret-color: #2357c6; }
-    html.ab-editing [contenteditable="true"]:not(.ab-active) { outline: none; }
-    html.ab-editing .ab-active .header-section-number { user-select: none; cursor: default; opacity: .55; }
-    html.ab-editing [contenteditable="false"] { user-select: all; }
-    .ab-toolbar { position: absolute; z-index: 2147483000; display: flex; gap: 2px; padding: 4px; border-radius: 10px;
+    /* The reader's tools, for readers older than their own check of data-reader-tools (runtime/system/css.css). */
+    html[data-reader-tools="off"] :is(.ab-toolbar, .ab-panel, .feedback-context-menu, .lp-marker) { display: none !important; }
+    html[data-reader-tools="off"] mark.ab-hl { background: none !important; box-shadow: none !important; }
+    html.abe-editing [data-ab-key] { cursor: text; border-radius: 3px; transition: outline-color .15s; outline: 2px solid transparent; outline-offset: 5px; }
+    html.abe-editing [data-ab-key]:hover { outline-color: #c9d6f5; }
+    html.abe-editing [data-ab-key].abe-asking { outline-color: #c9d6f5; }
+    html.abe-editing [data-ab-key].abe-active { outline-color: #2357c6; }
+    html.abe-editing [data-ab-key].abe-aside { outline: 2px dashed #7c4ddc; }
+    html.abe-editing [contenteditable="true"] { caret-color: #2357c6; }
+    html.abe-editing [contenteditable="true"]:not(.abe-active) { outline: none; }
+    html.abe-editing .abe-active .header-section-number { user-select: none; cursor: default; opacity: .55; }
+    html.abe-editing [contenteditable="false"] { user-select: all; }
+    .abe-toolbar { position: absolute; z-index: 2147483000; display: flex; gap: 2px; padding: 4px; border-radius: 10px;
       background: #1d2330; box-shadow: 0 8px 20px rgba(29,35,48,.25); font: 14px/1 system-ui, sans-serif; }
-    .ab-toolbar[hidden] { display: none; }
-    .ab-toolbar button { all: unset; box-sizing: border-box; min-width: 36px; height: 34px; padding: 0 10px; border-radius: 6px;
+    .abe-toolbar[hidden] { display: none; }
+    .abe-toolbar button { all: unset; box-sizing: border-box; min-width: 36px; height: 34px; padding: 0 10px; border-radius: 6px;
       color: #fff; text-align: center; cursor: pointer; }
-    .ab-toolbar button:hover, .ab-toolbar button:focus-visible { background: #3a4254; }
-    .ab-toolbar .ab-levels { display: flex; gap: 2px; margin: 0 4px; padding: 0 4px; border-left: 1px solid #3a4254; border-right: 1px solid #3a4254; }
-    .ab-toolbar .ab-levels[hidden] { display: none; }
-    .ab-toolbar .ab-levels button { display: inline-grid; place-items: center; }
-    .ab-toolbar button:disabled { opacity: .35; cursor: default; background: none; }
-    .ab-linkcard { position: absolute; z-index: 2147483001; width: min(320px, calc(100vw - 16px)); box-sizing: border-box;
+    .abe-toolbar button:hover, .abe-toolbar button:focus-visible { background: #3a4254; }
+    .abe-toolbar .abe-levels { display: flex; gap: 2px; margin: 0 4px; padding: 0 4px; border-left: 1px solid #3a4254; border-right: 1px solid #3a4254; }
+    .abe-toolbar .abe-levels[hidden] { display: none; }
+    .abe-toolbar .abe-levels button { display: inline-grid; place-items: center; }
+    .abe-toolbar button:disabled { opacity: .35; cursor: default; background: none; }
+    .abe-linkcard { position: absolute; z-index: 2147483001; width: min(320px, calc(100vw - 16px)); box-sizing: border-box;
       padding: 12px; border-radius: 12px; background: #fff; color: #1d2330; border: 1px solid #d5dbe6;
       box-shadow: 0 10px 28px rgba(29,35,48,.22); font: 14px/1.4 system-ui, sans-serif; }
-    .ab-linkcard[hidden] { display: none; }
-    .ab-linkcard:focus { outline: none; }
-    .ab-linkcard a.ab-linkcard-url { display: block; color: #2357c6; text-decoration: underline; overflow-wrap: anywhere; margin-bottom: 10px; }
-    .ab-linkcard label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
-    .ab-linkcard input { font: inherit; font-weight: 400; padding: 8px 10px; border: 1px solid #b9c2d3; border-radius: 8px; }
-    .ab-linkcard input:focus { outline: 2px solid #2357c6; outline-offset: 1px; }
-    .ab-linkcard-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-    .ab-linkcard-row button { all: unset; box-sizing: border-box; min-height: 34px; padding: 6px 12px; border-radius: 8px;
+    .abe-linkcard[hidden] { display: none; }
+    .abe-linkcard:focus { outline: none; }
+    .abe-linkcard a.abe-linkcard-url { display: block; color: #2357c6; text-decoration: underline; overflow-wrap: anywhere; margin-bottom: 10px; }
+    .abe-linkcard label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+    .abe-linkcard input { font: inherit; font-weight: 400; padding: 8px 10px; border: 1px solid #b9c2d3; border-radius: 8px; }
+    .abe-linkcard input:focus { outline: 2px solid #2357c6; outline-offset: 1px; }
+    .abe-linkcard-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .abe-linkcard-row button { all: unset; box-sizing: border-box; min-height: 34px; padding: 6px 12px; border-radius: 8px;
       border: 1px solid #c9cfdb; background: #fff; color: #1d2330; cursor: pointer; }
-    .ab-linkcard-row button:hover, .ab-linkcard-row button:focus-visible { background: #eef3ff; }
-    .ab-linkcard-row button.ab-primary { background: #2357c6; border-color: #2357c6; color: #fff; font-weight: 600; }
-    .ab-linkcard-problem { margin: 8px 0 0; color: #b3261e; }
-    .ab-linkcard-qr { display: grid; place-items: center; min-height: 120px; }
-    .ab-linkcard-qr img { width: 220px; height: 220px; filter: drop-shadow(0 1px 3px rgba(27,42,74,.18)); }
-    .ab-linkcard-caption { margin: 6px 0 0; color: #5b6475; font-size: 12px; text-align: center; overflow-wrap: anywhere; }
-    .ab-toolbar { flex-wrap: wrap; max-width: min(720px, calc(100vw - 16px)); }
-    .ab-toolbar .ab-table-tools[hidden] { display: none; }
-    .ab-toolbar .ab-flash { flex-basis: 100%; padding: 6px 8px 2px; color: #ffd8a8; }
-    .ab-toolbar .ab-flash[hidden] { display: none; }
-    html.ab-editing table.ab-active td, html.ab-editing table.ab-active th { outline: 1px dashed #c9d6f5; outline-offset: -1px; min-width: 3em; }
-    html.ab-editing figure.ab-saving { opacity: .6; }
-    .ab-linkcard-thumb { display: block; max-width: 100%; max-height: 160px; margin: 0 auto 10px; border-radius: 8px; }
+    .abe-linkcard-row button:hover, .abe-linkcard-row button:focus-visible { background: #eef3ff; }
+    .abe-linkcard-row button.abe-primary { background: #2357c6; border-color: #2357c6; color: #fff; font-weight: 600; }
+    .abe-linkcard-problem { margin: 8px 0 0; color: #b3261e; }
+    .abe-linkcard-qr { display: grid; place-items: center; min-height: 120px; }
+    .abe-linkcard-qr img { width: 220px; height: 220px; filter: drop-shadow(0 1px 3px rgba(27,42,74,.18)); }
+    .abe-linkcard-caption { margin: 6px 0 0; color: #5b6475; font-size: 12px; text-align: center; overflow-wrap: anywhere; }
+    .abe-toolbar { flex-wrap: wrap; max-width: min(720px, calc(100vw - 16px)); }
+    .abe-toolbar .abe-table-tools[hidden] { display: none; }
+    .abe-toolbar .abe-flash { flex-basis: 100%; padding: 6px 8px 2px; color: #ffd8a8; }
+    .abe-toolbar .abe-flash[hidden] { display: none; }
+    html.abe-editing table.abe-active td, html.abe-editing table.abe-active th { outline: 1px dashed #c9d6f5; outline-offset: -1px; min-width: 3em; }
+    html.abe-editing figure.abe-saving { opacity: .6; }
+    .abe-linkcard-thumb { display: block; max-width: 100%; max-height: 160px; margin: 0 auto 10px; border-radius: 8px; }
   `;
   document.head.append(style);
 }
 
 function setMode(next) {
   on = next;
-  document.documentElement.classList.toggle("ab-editing", on);
+  document.documentElement.classList.toggle("abe-editing", on);
+  // The reader's own tools (notes, feedback, the learner profile, narration's click-to-play) stand down while the
+  // page is edited. Readers from runtime/system check this themselves; for older ones the styles below hide them.
+  if (on) document.documentElement.dataset.readerTools = "off";
+  else delete document.documentElement.dataset.readerTools;
   if (on) {
     addStyle();
     markBlocks();
   } else {
     finish();
-    document.querySelectorAll(".ab-aside, .ab-asking").forEach((x) => x.classList.remove("ab-aside", "ab-asking"));
+    document.querySelectorAll(".abe-aside, .abe-asking").forEach((x) => x.classList.remove("abe-aside", "abe-asking"));
   }
 }
 
@@ -1044,10 +1054,13 @@ document.addEventListener(
   "click",
   (event) => {
     if (!on) return;
+    // The editor's own buttons get their clicks (stopping it here, before them, would stop the buttons too).
     if (toolbar?.contains(event.target) || card?.contains(event.target)) return;
     const el = blockOf(event.target);
     // Links in the chapter's text don't go anywhere while editing; the book's own navigation still works.
     if (el && event.target.closest("a")) event.preventDefault();
+    // Nor do the reader's tools see the click (narration's click-to-play, a highlight's note).
+    if (el) event.stopPropagation();
     if (!el) {
       if (active && !active.el.contains(event.target)) finish();
       return;
@@ -1065,6 +1078,19 @@ document.addEventListener(
   },
   true,
 );
+
+// What the reader's tools watch for (selecting words for a note, right-clicking for feedback) doesn't reach them
+// from the chapter's text while the page is edited. (Not from the editor's toolbar and cards: stopping an event
+// here, before it reaches them, would stop their own buttons and fields too.)
+for (const type of ["mouseup", "touchend", "keyup", "contextmenu"]) {
+  document.addEventListener(
+    type,
+    (event) => {
+      if (on && blockOf(event.target)) event.stopPropagation();
+    },
+    true,
+  );
+}
 
 // A press on the part of the block that isn't editable (a heading's number) keeps the author editing:
 // the caret goes to the start of the words.
@@ -1095,7 +1121,7 @@ document.addEventListener(
       // In a table, Home and End go to the start and end of the cell.
       event.preventDefault();
       putCaretIn(currentCell(), event.key === "End");
-    } else if ((event.key === "Home" || event.key === "End") && !event.shiftKey && active.target.classList.contains("ab-words")) {
+    } else if ((event.key === "Home" || event.key === "End") && !event.shiftKey && active.target.classList.contains("abe-words")) {
       // A heading's words are a span of their own, where browsers don't move Home and End reliably.
       event.preventDefault();
       const range = document.createRange();
@@ -1160,7 +1186,7 @@ addEventListener("message", (event) => {
   const data = event.data || {};
   if (data.type === "ab-mode") setMode(Boolean(data.on));
   else if (data.type === "ab-picture-saved") {
-    document.querySelector(`[data-ab-key="${CSS.escape(data.key)}"]`)?.classList.remove("ab-saving");
+    document.querySelector(`[data-ab-key="${CSS.escape(data.key)}"]`)?.classList.remove("abe-saving");
   } else if (data.type === "ab-copied") {
     copyAnswers.get(data.id)?.(Boolean(data.ok));
     copyAnswers.delete(data.id);
@@ -1177,7 +1203,7 @@ addEventListener("message", (event) => {
     next.dataset.abKey = data.key;
     el.replaceWith(next);
   } else if (data.type === "ab-unaside") {
-    document.querySelectorAll(".ab-aside").forEach((x) => x.classList.remove("ab-aside"));
+    document.querySelectorAll(".abe-aside").forEach((x) => x.classList.remove("abe-aside"));
   }
 });
 

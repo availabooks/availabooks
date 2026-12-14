@@ -23,6 +23,10 @@
     /** Page furniture inside the chapter body that is not book text. */
     const NOT_TEXT = "script, style, .ab-ui, .lp-marker"
     const WRITEBACK_MAX = 50
+    // A page being edited (Author Tools' Edit in the preview) sets data-reader-tools="off" on <html>: this tool
+    // stands down until it goes, so it doesn't compete with the editor. css.css hides what's already showing.
+    const readerToolsOff = () => document.documentElement.dataset.readerTools === "off"
+
 
     const state = {
         slug: null,
@@ -759,6 +763,7 @@
     }
 
     function showToolbar() {
+        if (readerToolsOff()) { hideToolbar(); return }
         const selection = window.getSelection()
         if (!selection || selection.isCollapsed || selection.rangeCount === 0) { hideToolbar(); return }
         const range = selection.getRangeAt(0)
@@ -866,7 +871,7 @@
         })
         chapterBody().addEventListener("click", (event) => {
             const mark = event.target.closest && event.target.closest("mark.ab-hl")
-            if (!mark || !window.getSelection().isCollapsed) { return }
+            if (!mark || !window.getSelection().isCollapsed || readerToolsOff()) { return }
             openPanel({ focus: mark.getAttribute("data-anns").split(" ").reverse() })
         })
     }

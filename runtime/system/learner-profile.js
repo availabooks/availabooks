@@ -12,6 +12,10 @@
 (function () {
     "use strict"
 
+    // A page being edited (Author Tools' Edit in the preview) sets data-reader-tools="off" on <html>: this tool
+    // stands down until it goes, so it doesn't compete with the editor. css.css hides what's already showing.
+    const readerToolsOff = () => document.documentElement.dataset.readerTools === "off"
+
     // ---- profile text (no DOM) ----
 
     /**
@@ -558,6 +562,7 @@
         // mouse: the marker follows the paragraph under the pointer
         document.addEventListener("mouseover", (event) => {
             if (lastPointer !== "mouse" || state.panel) return
+            if (readerToolsOff()) { hideMarker(); return }
             if (event.target.closest && event.target.closest(".lp-marker")) return
             const block = blockFor(event.target)
             if (block) {
@@ -568,6 +573,7 @@
         // touch (and pen): tapping a paragraph shows the marker at its end
         document.addEventListener("click", (event) => {
             if (lastPointer === "mouse" || state.panel) return
+            if (readerToolsOff()) { hideMarker(); return }
             if (event.target.closest(".lp-marker")) return
             const selection = window.getSelection()
             if (selection && !selection.isCollapsed) return
