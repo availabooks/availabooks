@@ -23,6 +23,7 @@ The hub lists them as `availabooks-author__<tool>` (the prefix is the app's name
 | `create_branch` | A working branch from `manuscript` or another branch |
 | `write_file`, `delete_file` | One file, one commit, on a working branch. The sha the assistant read must still be current, so nobody's edit is lost |
 | `preview` | Builds the branch in an open Author Tools tab over a useMyCloud channel and returns the check's results (`built`, `build_failed`, `failed`, or `pending` with a `jobId`). With no tab listening, or a hub before 0.27.0, returns `link`: `https://author.availabooks.org/?repo=…&branch=…&step=preview&build=1` (see `author/js/deep-link.js`) |
+| `focus` | Highlights a paragraph in the author's open Author Tools preview, with a short note, so they can see what the assistant is reading or about to change; `done: true` clears it. Announces over the channel and changes nothing in the book. With no tab open it says `no_tab` |
 | `preview_result` | The result of a `pending` preview, by `jobId` (the hub keeps results for an hour) |
 
 **Never written:** `manuscript`, `site`, `published`, `audio`, `gh-pages`, `.github/` and
@@ -72,6 +73,10 @@ Tools tab connected to the same cloud with the `channel` scope (useMyCloud hub 0
 3. Author Tools (`author/js/assistant-channel.js`) builds the branch one request at a time and replies with
    `preview.result` (the check's counts and up to 100 problems, errors first) or `preview.error`, kept an hour.
 4. A build that takes longer returns `pending`; `preview_result` finds the reply by `jobId`.
+
+`focus` posts `ai.focus` `{ repo, branch, path, text?, note?, done? }`, and `write_file` and `delete_file` post `ai.edited` `{ repo, branch, path, commit, action }`
+after they commit. Neither waits for a reply, they live two minutes, and a failure to send is logged but never fails the write.
+Author Tools shows them in the preview (`author/js/ai-presence.js`).
 
 What the page sends is data from a web page: `readReply` keeps only the expected fields, capped, and the tools
 return it as data. A request can only build a preview, which changes nothing on GitHub.

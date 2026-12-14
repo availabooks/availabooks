@@ -1,6 +1,6 @@
 ---
 name: availabooks-author
-description: How to work on the author's Availabooks books through the availabooks-author tools in their personal cloud (list_books, read_file, write_file, preview and the rest). Use whenever the author asks you to write, edit, review or plan a chapter or any other part of one of their Availabooks books and those tools are connected.
+description: How to work on the author's Availabooks books through the availabooks-author tools in their personal cloud (list_books, read_file, write_file, focus, preview and the rest). Use whenever the author asks you to write, edit, review or plan a chapter or any other part of one of their Availabooks books and those tools are connected.
 ---
 
 # Working on an Availabooks book through the author's cloud
@@ -35,6 +35,18 @@ You write, and the author publishes.
 - **Write in useful steps.** Make one commit per meaningful change, with a message saying what changed.
 - **Leave alone** `.github/workflows/` and `.claude/skills/availabooks/`. Author Tools keeps them
   current, so book-specific rules go in `AGENTS.md`.
+
+## Letting the author watch
+
+If the author has Author Tools open, they can see you work in the preview, and it's a collaboration: they may
+be talking to you in another window while they watch.
+
+- Before you read or change a passage, call `focus` with the chapter file and the paragraph's opening words,
+  and a few words on what you're doing ("adding an example with real tables"). Move it as you move on, and call
+  it with `done: true` when you finish. It changes nothing in the book.
+- `write_file` and `delete_file` show your edits there by themselves, so make one focused change per write
+  where you can. A whole chapter rewritten in one write is harder for the author to follow.
+- If `focus` says `no_tab`, carry on. The author just isn't watching.
 
 ## Checking and handing off
 

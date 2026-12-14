@@ -416,3 +416,39 @@ test("preview_result needs the jobId preview gave", async () => {
   delete env.CLOUD.channels;
   await assert.rejects(call("preview_result", { jobId: "abc" }), /0\.27\.0/);
 });
+
+test("focus shows the author which paragraph the AI is on, and done clears it", async () => {
+  const { call, open, hub } = setupWithAuthorTools(async (repo, branch) => builtReport(repo, branch));
+  await open();
+  const shown = await call("focus", { repo: "alice/book", branch: "draft/x", path: "chapters/03-joins.md", text: "  To keep every customer…  ", note: "adding an example" });
+  assert.equal(shown.status, "shown");
+  assert.deepEqual(hub.messages.at(-1).body, { repo: "alice/book", branch: "draft/x", path: "chapters/03-joins.md", text: "To keep every customer…", note: "adding an example" });
+  assert.equal(hub.messages.at(-1).type, "ai.focus");
+  const cleared = await call("focus", { repo: "alice/book", branch: "draft/x", path: "chapters/03-joins.md", done: true });
+  assert.equal(cleared.status, "cleared");
+  assert.equal(hub.messages.at(-1).body.done, true);
+});
+
+test("focus changes nothing and says so when no Author Tools tab is open", async () => {
+  const { call, hub } = setupWithAuthorTools(async () => ({}));
+  const result = await call("focus", { repo: "alice/book", branch: "draft/x", path: "chapters/03-joins.md", note: "reading" });
+  assert.equal(result.status, "no_tab");
+  assert.equal(hub.messages.length, 0);
+});
+
+test("focus checks what it is given", async () => {
+  const { call } = setupWithAuthorTools(async () => ({}));
+  await assert.rejects(call("focus", { repo: "not a repo", branch: "draft/x", path: "chapters/a.md" }));
+  await assert.rejects(call("focus", { repo: "alice/book", branch: "draft/x", path: "../secrets" }));
+});
+
+test("write_file and delete_file tell an open Author Tools tab what changed, and still succeed without one", async () => {
+  const { call, open, hub } = setupWithAuthorTools(async (repo, branch) => builtReport(repo, branch));
+  await call("write_file", { repo: "alice/book", branch: "draft/x", path: "chapters/02.md", text: "# Two" });
+  assert.equal(hub.messages.length, 0, "no tab, nothing sent");
+  await open();
+  const written = await call("write_file", { repo: "alice/book", branch: "draft/x", path: "chapters/01.md", text: "# One, revised", sha: "a1" });
+  const sent = hub.messages.at(-1);
+  assert.equal(sent.type, "ai.edited");
+  assert.deepEqual(sent.body, { repo: "alice/book", branch: "draft/x", path: "chapters/01.md", commit: written.commit, action: "write" });
+});
