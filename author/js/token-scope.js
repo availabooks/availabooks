@@ -55,5 +55,5 @@ export function scopeSentence(scope, login) {
     return "Couldn't tell which account this token is for: it can't see any of its repositories yet.";
   }
   if (scope.kind === "classic") return "This token works on your own account and the organizations you belong to.";
-  return "This token works on the accounts GitHub lets it.";
+  return "Your GitHub token, kept in your cloud, works on the accounts GitHub lets it.";
 }

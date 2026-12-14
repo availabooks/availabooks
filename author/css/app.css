@@ -229,18 +229,6 @@ main {
   margin-bottom: 1rem;
 }
 
-#sign-in-form {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  align-items: center;
-  margin: 0.75rem 0;
-}
-
-#token-input {
-  flex: 1 1 280px;
-}
-
 .check {
   display: inline-flex;
   align-items: center;
@@ -378,14 +366,6 @@ main {
 }
 
 /* UseMyCloud */
-#cloud-offer-form {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-  margin-top: 0.5rem;
-}
-
 .offer {
   border-color: var(--accent);
 }

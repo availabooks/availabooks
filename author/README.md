@@ -5,8 +5,8 @@ writes with their own AI assistant (such as Claude Code on the web), which edits
 app the author previews any branch, publishes, keeps the book's AI instructions current, and manages narration. It
 replaces the VS Code extension (`book-tools/author/vscode`) and the audio manager.
 
-The page is eight numbered steps that open and close: **1 Connect** (a GitHub token, pasted or from the author's
-UseMyCloud hub), **2 Choose the book**, then for that book **3 Configure** (`config.json`, `AGENTS.md` and the AI
+The page is eight numbered steps that open and close: **1 Connect** (the author connects their UseMyCloud cloud, which
+makes the GitHub calls for the page), **2 Choose the book**, then for that book **3 Configure** (`config.json`, `AGENTS.md` and the AI
 instructions), **4 Chapters** (edit the chapter markdown directly), **5 Preview**, **6 Publish** (merge, stage and
 publish), **7 Audio**, and **8 Activity log**. Once a book is open, Connect and Choose fold away, and a bar at the top
 holds the book's links and the branch that Configure, Chapters, Preview and Merge work on. Which steps are open is
@@ -16,7 +16,9 @@ A repository is a book when its `config.json` has a numeric top-level `"availabo
 book lists only those; New book adds it, and the build's check warns when it's missing.
 
 Everything runs in the browser and talks only to GitHub (and availabooks.org for page templates and the catalog).
-The GitHub token stays in the browser, or in the author's own UseMyCloud hub (`js/vault.js`).
+The GitHub token lives in the author's own UseMyCloud cloud, as the `GITHUB_TOKEN` setting of the authoring app
+(`../author-hub/`). It never reaches the page: `js/vault.js` `githubFetch` sends each GitHub call to that app, which adds
+the token and calls api.github.com. Nothing is stored in the browser. With no token, the Connect step says how to add one.
 When the author allows it, the page also builds previews that their AI assistant asks for through the
 Availabooks authoring package in the same hub (`js/assistant-channel.js`, `../author-hub/`).
 

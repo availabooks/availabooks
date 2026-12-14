@@ -17,7 +17,7 @@ what is still open. Status as of December 2026.
 - **author.availabooks.org**: static files on GitHub Pages, deployed by `.github/workflows/deploy.yml` on pushes to
   `main` that change anything outside `docs/` and `AGENTS.md`.
 - Everything runs in the author's browser. It talks only to GitHub (REST and Git Data APIs, with the author's own
-  token), to availabooks.org for page templates and the catalog, and optionally to the author's useMyCloud hub.
+  token), to availabooks.org for page templates and the catalog, and to the author's useMyCloud hub (the sign-in, and where the token comes from).
 
 ## The pieces
 
@@ -35,7 +35,7 @@ what is still open. Status as of December 2026.
 | `instructions/` | What AI assistants follow: the house writing guide (`skill/`, installed in each book as `.claude/skills/availabooks/`), the managed block of each book's `AGENTS.md`, and a new book's starter files |
 | `instructions/workflows/` | `pages.yml`, the workflow Stage installs in book repos: puts the `site` branch on the book's GitHub Pages with a search index |
 | `js/audio/`, `extension/`, `page-narration/` | Narration: the book's clips in reading order (from the staged build's `clip-order.json`), each with its words and an Upload button; the commit queue for the book's `audio` branch; and two Chrome extensions that make clips with VoiceWave and send them to the Audio step: VoiceWave Narration (a side panel that narrates the whole book) and Page Narration (on the staged book's own pages, marking which paragraphs have audio, in the voices `config.json` names) |
-| `js/vault.js` | Optionally keeps the author's GitHub token in their own useMyCloud hub (below) |
+| `js/vault.js` | Connects the author's useMyCloud hub and fetches their GitHub token from it (below) |
 | `js/deep-link.js` | Links that open one book on one branch, and can start its preview build: `?repo=owner/book&branch=…&step=preview&build=1`. The page reads the link once, at sign-in, and takes it out of the address bar |
 | `js/assistant-channel.js` | Builds previews the authoring package asks for over a useMyCloud channel, and replies with the check's results (see Live preview below) |
 | `author-hub/` | The authoring package for the author's personal cloud (below): tools for any AI assistant connected to the author's hub, and a skill |
@@ -106,8 +106,7 @@ what is still open. Status as of December 2026.
   shared VoiceWave and Author Tools modules from `extension/`, and a test fails when a copy drifts.
 - **GitHub is the backend.** Books, their built sites and their narration are branches of the book repo (`manuscript`,
   `site`, `published`, `audio`). The app has no server and no database of its own.
-- **The token stays with the author.** It is kept in the browser, or encrypted in the author's own useMyCloud hub, never
-  on an AvailaBooks server.
+- **The token stays with the author.** It lives in the author's own useMyCloud cloud; Author Tools never holds or stores it, and it never reaches an AvailaBooks server.
 - **Docs don't deploy the app.** The deploy workflow ignores `docs/**` and `AGENTS.md`, so design-doc edits never
   republish author.availabooks.org.
 
@@ -118,17 +117,21 @@ what is still open. Status as of December 2026.
   every 30 minutes is the backup.
 - **[useMyCloud](https://github.com/availabooks/useMyCloud/blob/main/docs/design.md).** `js/vault.js` uses the
   useMyCloud client SDK (vendored in `js/vendor/usemycloud.js`, version 0.8.0) with `encrypt: true`, so the author's
-  GitHub token follows them to any browser while their hub stores only ciphertext. The grant is tied to the origin
-  https://author.availabooks.org, which serves nothing else. Pasting a token stays the main way in.
+  GitHub token never reaches Author Tools: after the author connects their cloud, `githubFetch` in `js/vault.js`
+  sends each GitHub call to the authoring app (`POST /api/github`, owner only, `author-hub/server/proxy.js`), which
+  adds the `GITHUB_TOKEN` setting and calls api.github.com, so code running in the page has no token to leak. The proxy
+  only calls https://api.github.com. If the app is missing or has no token, Connect says how to add one. The grant
+  is tied to the origin https://author.availabooks.org, which serves nothing else. *Assumed, to confirm with
+  useMyCloud:* the hub passes the page's requests to the app's routes at `/api/v1/apps/<id>/github` and
+  `/github/status` (`APP_BASE` in `js/vault.js`).
 - **The authoring package** (`author-hub/`, CODE id `thegove/availabooks-author`) is a useMyCloud app the author
   installs in their own cloud. Its tools, listed in the hub's MCP server, let any assistant connected to the hub work
   on a book, including assistants that can't run git. The tools list books, read files and the book's writing guide,
   and write one file per commit to the assistant's own branches. Every write must give the sha it read, so nobody's
   edit is lost. They never touch `manuscript`, `site`, `published`, `audio`, `.github/` or the managed skill. The
   `preview` tool builds the branch in an open Author Tools tab (below), or returns a deep link (`js/deep-link.js`)
-  that opens the branch here and builds it. The package has its
-  own GitHub token, as a setting in the author's cloud: hub apps can't read this page's encrypted copy, which is by
-  design. It reuses `js/github.js`, copied in at build time. A skill (`author-hub/skill/`) tells assistants how to use
+  that opens the branch here and builds it. The package holds the
+  author's GitHub token as a setting in their cloud, and gives it to Author Tools too. It reuses `js/github.js`, copied in at build time. A skill (`author-hub/skill/`) tells assistants how to use
   the tools.
 - **Live preview.** The package names https://author.availabooks.org as a companion in its `code.json`, and Author
   Tools answers it over a useMyCloud channel (hub 0.27.0 or later). When the assistant calls `preview`, the package

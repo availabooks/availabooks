@@ -6,9 +6,10 @@ import assert from "node:assert/strict";
 import { createVault, vaultMessage } from "../js/vault.js";
 import { CloudError } from "../js/vendor/usemycloud.js";
 
-function fakeCloud({ connected = true, failGet = null } = {}) {
+function fakeCloud({ connected = true, answer = null, fail = null } = {}) {
   const data = new Map();
   const calls = [];
+  const requests = [];
   const cloud = new EventTarget();
   Object.assign(cloud, {
     connected,
@@ -21,70 +22,67 @@ function fakeCloud({ connected = true, failGet = null } = {}) {
       calls.push(["disconnect"]);
       cloud.connected = false;
     },
-    db: {
-      collection: (name) => ({
-        get: async (key) => {
-          if (failGet) throw failGet;
-          return data.has(`${name}/${key}`) ? structuredClone(data.get(`${name}/${key}`)) : null;
-        },
-        put: async (key, value) => {
-          data.set(`${name}/${key}`, structuredClone(value));
-          return { key };
-        },
-        delete: async (key) => {
-          if (!data.delete(`${name}/${key}`)) throw new CloudError("not_found", "nothing there", 404);
-        },
-      }),
+    request: async (path) => {
+      requests.push(path);
+      if (fail) throw fail;
+      return answer;
     },
   });
-  return { cloud, data, calls };
+  return { cloud, data, calls, requests };
 }
 
-test("nothing saved yet loads as null", async () => {
-  const { cloud } = fakeCloud();
-  assert.equal(await createVault(cloud).loadToken(), null);
+test("status says whether the authoring app in the cloud has a token", async () => {
+  const { cloud, requests } = fakeCloud({ answer: { tokenSet: true } });
+  assert.equal(await createVault(cloud).githubStatus(), "ok");
+  assert.match(requests[0], /thegove%2Favailabooks-author\/github\/status$/);
+  for (const answer of [{ tokenSet: false }, {}, null]) {
+    assert.equal(await createVault(fakeCloud({ answer }).cloud).githubStatus(), "not_set");
+  }
 });
 
-test("a saved token loads back with who it belongs to", async () => {
-  const { cloud, data } = fakeCloud();
-  const vault = createVault(cloud);
-  await vault.saveToken("github_pat_123", "gove");
-  assert.deepEqual([...data.keys()], ["author-tools/github-token"]);
-  const loaded = await vault.loadToken();
-  assert.equal(loaded.token, "github_pat_123");
-  assert.equal(loaded.login, "gove");
-  assert.match(loaded.savedAt, /^\d{4}-\d{2}-\d{2}T/);
-});
-
-test("saving again replaces the old token", async () => {
-  const { cloud } = fakeCloud();
-  const vault = createVault(cloud);
-  await vault.saveToken("old", "gove");
-  await vault.saveToken("new", "gove");
-  assert.equal((await vault.loadToken()).token, "new");
-});
-
-test("forgetting deletes the token, and forgetting twice isn't an error", async () => {
-  const { cloud } = fakeCloud();
-  const vault = createVault(cloud);
-  await vault.saveToken("github_pat_123", "gove");
-  await vault.forgetToken();
-  await vault.forgetToken();
-  assert.equal(await vault.loadToken(), null);
-});
-
-test("a value without a token loads as null", async () => {
-  const { cloud, data } = fakeCloud();
-  data.set("author-tools/github-token", { login: "gove" });
-  assert.equal(await createVault(cloud).loadToken(), null);
-});
-
-test("a token that can't be unlocked rejects with a message that says what to do", async () => {
-  const { cloud } = fakeCloud({ failGet: new CloudError("decrypt_failed", "x") });
-  await assert.rejects(createVault(cloud).loadToken(), (err) => {
-    assert.match(vaultMessage(err), /Paste your token again/);
+test("an app that isn't installed answers no_app; other failures reject plainly", async () => {
+  const missing = fakeCloud({ fail: new CloudError("not_found", "nope", 404) });
+  assert.equal(await createVault(missing.cloud).githubStatus(), "no_app");
+  const down = fakeCloud({ fail: new CloudError("network", "x") });
+  await assert.rejects(createVault(down.cloud).githubStatus(), (err) => {
+    assert.match(vaultMessage(err), /Couldn't reach your cloud/);
     return true;
   });
+});
+
+test("githubFetch sends the call to the app, with no token, and rebuilds GitHub's answer", async () => {
+  const sent = [];
+  const { cloud } = fakeCloud();
+  cloud.request = async (path, options) => {
+    sent.push([path, options]);
+    return { status: 201, contentType: "application/json", body: btoa('{"sha":"abc"}') };
+  };
+  const res = await createVault(cloud).githubFetch("https://api.github.com/repos/a/b/git/blobs", {
+    method: "POST",
+    headers: { Accept: "application/vnd.github+json", Authorization: "Bearer nope", "Content-Type": "application/json" },
+    body: '{"content":"x"}',
+    cache: "no-store",
+  });
+  assert.equal(res.status, 201);
+  assert.deepEqual(await res.json(), { sha: "abc" });
+  const [path, options] = sent[0];
+  assert.match(path, /\/github$/);
+  assert.equal(options.method, "POST");
+  assert.deepEqual(Object.keys(options.json.headers).sort(), ["Accept", "Content-Type"]);
+  assert.equal(options.json.body, '{"content":"x"}');
+});
+
+test("githubFetch gives an empty body for 204 and 404 answers", async () => {
+  const { cloud } = fakeCloud();
+  cloud.request = async () => ({ status: 204, contentType: "", body: "" });
+  const res = await createVault(cloud).githubFetch("https://api.github.com/x", { method: "DELETE" });
+  assert.equal(res.status, 204);
+  assert.equal(await res.text(), "");
+});
+
+test("the vault has no way to read, save or forget a token", () => {
+  const vault = createVault(fakeCloud().cloud);
+  for (const name of ["githubToken", "loadToken", "saveToken", "forgetToken"]) assert.equal(vault[name], undefined);
 });
 
 test("connect, disconnect and connected pass through to the SDK", async () => {

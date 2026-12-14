@@ -1,5 +1,6 @@
-// GitHub REST calls for the author tools. Everything runs in the browser with
-// the author's own token, sent only to api.github.com.
+// GitHub REST calls for the author tools. In Author Tools they go through the author's own
+// useMyCloud cloud, which adds the author's token (js/vault.js githubFetch), so the page never holds it.
+// With a token given (the authoring app, tests) it is sent only to api.github.com.
 //
 // Commits are made with the Git Data API (blobs, a tree, a commit, then the
 // branch ref moved), so many files land in one commit. A branch that moves
@@ -46,7 +47,7 @@ export function branchRuleMatches(rule, branch) {
 }
 
 /**
- * @param {string} token
+ * @param {string | null} token - null when the fetch adds the token itself
  * @param {{ fetch?: typeof fetch }} [options] - fetch: a stand-in, for tests.
  */
 /**
@@ -68,7 +69,7 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
         method,
         headers: {
           Accept: accept === "raw" ? "application/vnd.github.raw" : accept || "application/vnd.github+json",
-          Authorization: `Bearer ${token}`,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
           "X-GitHub-Api-Version": "2022-11-28",
           ...(body ? { "Content-Type": "application/json" } : {}),
         },

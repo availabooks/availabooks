@@ -28,7 +28,7 @@
             <img id="user-avatar" alt="" />
           </summary>
           <div class="menu">
-            <p>Signed in to GitHub as <b id="user-login"></b>, with the <span id="token-source"></span>.</p>
+            <p>Signed in to GitHub as <b id="user-login"></b>, with the token from your cloud.</p>
             <p id="token-scope" class="muted"></p>
             <!-- When the author's cloud can pass messages to this tab (useMyCloud channels), the AI assistant can ask it for previews (js/assistant-channel.js). -->
             <div id="assistant-offer" class="offer-box" hidden>
@@ -47,7 +47,6 @@
               Your AI assistant can build previews in this tab while it's open (the Availabooks author app in your cloud).
             </p>
             <button id="sign-out" type="button">Sign out on this device</button>
-            <button id="sign-out-forget" type="button" hidden>Sign out and delete the token from my cloud</button>
           </div>
         </details>
       </div>
@@ -77,7 +76,7 @@
             <p id="cloud-error" class="error" role="alert"></p>
             <p class="hint">
               New to Availabooks? <a href="https://usemycloud.org" target="_blank" rel="noopener">Make your free Use My Cloud account</a>,
-              then come back. You'll connect it to GitHub once, and never think about it again.
+              then come back. Add your GitHub token to it once, and never think about it again.
             </p>
             <details class="explain">
               <summary>What's Use My Cloud?</summary>
@@ -88,42 +87,35 @@
               </p>
             </details>
 
-            <!-- Opened by itself when a connected cloud has no GitHub token yet; otherwise a way in without a cloud. -->
-            <details id="token-box" class="token-box">
-              <summary id="token-box-title">Sign in with a GitHub token instead</summary>
-              <p id="cloud-replace-note" class="warn-note" hidden></p>
-              <p>
-                Your book lives in a GitHub repository, and this page works on it directly. It runs entirely in your browser: the
-                token is sent only to GitHub.
-              </p>
-              <ol>
-                <li>
-                  Make a
-                  <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained token</a>.
-                  Set <b>Resource owner</b> to the account that owns your books, choose <b>All repositories</b> (so new books work) or
-                  just your book repositories, and give it these <b>Repository permissions</b>:
-                  <ul class="perms">
-                    <li><b>Contents: Read and write</b>: to read and edit your chapters and save builds and narration.</li>
-                    <li><b>Workflows: Read and write</b>: to install the workflow that puts your book online.</li>
-                    <li><b>Actions: Read and write</b>: to start that workflow and show how it went.</li>
-                    <li><b>Pages: Read and write</b>: to turn on GitHub Pages for your book.</li>
-                    <li><b>Administration: Read and write</b>: only to make new book repositories.</li>
-                  </ul>
-                </li>
-                <li>Paste it here.</li>
-              </ol>
-              <form id="sign-in-form" class="token-form">
-                <label class="sr-only" for="token-input">GitHub token</label>
-                <input id="token-input" type="password" autocomplete="off" placeholder="github_pat_…" required />
-                <label class="check" id="remember-token-label"><input id="remember-token" type="checkbox" checked /> Remember on this device</label>
-                <button type="submit" class="primary">Sign in</button>
-              </form>
-              <p id="sign-in-error" class="error" role="alert"></p>
-              <p class="hint">
-                A classic token with the <code>repo</code> and <code>workflow</code> scopes works too. An organization may need to
-                approve a fine-grained token before it works.
-              </p>
-            </details>
+            <!-- Shown when a connected cloud can't give us a GitHub token: the token lives in the author's cloud, never in this page. -->
+            <div id="token-problem" class="token-box" role="alert" hidden>
+              <p><b>Couldn't get a GitHub token.</b> <span id="token-problem-text"></span></p>
+              <div id="token-howto">
+                <p>To fix it:</p>
+                <ol>
+                  <li>
+                    Make a
+                    <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained GitHub token</a>.
+                    Set <b>Resource owner</b> to the account that owns your books, choose <b>All repositories</b> (so new books work) or
+                    just your book repositories, and give it these <b>Repository permissions</b>:
+                    <ul class="perms">
+                      <li><b>Contents: Read and write</b>: to read and edit your chapters and save builds and narration.</li>
+                      <li><b>Workflows: Read and write</b>: to install the workflow that puts your book online.</li>
+                      <li><b>Actions: Read and write</b>: to start that workflow and show how it went.</li>
+                      <li><b>Pages: Read and write</b>: to turn on GitHub Pages for your book.</li>
+                      <li><b>Administration: Read and write</b>: only to make new book repositories.</li>
+                    </ul>
+                  </li>
+                  <li>
+                    In your Use My Cloud app, open <b>Apps</b>, then the <b>Availabooks author</b> app's settings, and paste the token
+                    into <b>GitHub token</b>. Your cloud makes the GitHub calls for Author Tools, so this page never sees the token.
+                  </li>
+                  <li>Come back and press <b>Check again</b>.</li>
+                </ol>
+                <p class="hint">An organization may need to approve a fine-grained token before it works.</p>
+              </div>
+              <button type="button" id="token-retry" class="primary">Check again</button>
+            </div>
           </div>
 
           <aside class="card how-it-works">
@@ -145,20 +137,6 @@
             <p class="muted">Pick a book to keep working on it. We'll open the last one you used next time.</p>
           </div>
           <input id="repo-filter" type="search" placeholder="Find a book" aria-label="Find a book" hidden />
-        </div>
-
-        <div id="cloud-offer" class="offer-box" hidden>
-          <p>
-            <b>Save your GitHub token to your own cloud</b> so you don't have to paste it again on another computer or browser. It's
-            encrypted before it leaves this page.
-          </p>
-          <form id="cloud-offer-form">
-            <input id="cloud-offer-hub" placeholder="Your cloud name" autocomplete="off" aria-label="Your cloud name" />
-            <button type="submit" class="primary">Connect &amp; save</button>
-            <button type="button" id="cloud-offer-dismiss">Not now</button>
-            <a href="https://usemycloud.org" target="_blank" rel="noopener" class="hint">What's Use My Cloud?</a>
-          </form>
-          <p id="cloud-offer-error" class="error"></p>
         </div>
 
         <ul id="repo-list" class="shelf"></ul>
@@ -726,7 +704,7 @@
                     <button id="adv-history" type="button" class="link-btn">Show the activity log</button></span>
                 </div>
                 <div class="adv-row">
-                  <span>Signed in to GitHub as <b id="adv-user"></b> <span id="adv-source" class="muted small"></span></span>
+                  <span>Signed in to GitHub as <b id="adv-user"></b> <span class="muted small">· with the token from your cloud</span></span>
                   <button id="adv-sign-out" type="button">Sign out</button>
                 </div>
               </div>

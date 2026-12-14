@@ -4,6 +4,7 @@
 
 import { createGitHub } from "./github.js";
 import { makeTools } from "./tools.js";
+import { proxyGitHub } from "./proxy.js";
 import { zip } from "./zip.js";
 import SKILL from "./skill/SKILL.md"; // skill/availabooks-author/SKILL.md, copied in by the build; the hub imports it as text
 
@@ -25,6 +26,16 @@ export default {
       const page = await env.CLOUD.data.list("activity", { limit: 100 });
       const items = page.items.map((item) => item.value); // newest first (see logActivity)
       return Response.json({ activity: items, tokenSet: Boolean(env.GITHUB_TOKEN) });
+    }
+    // Author Tools (author.availabooks.org) never holds the owner's token: it sends its GitHub calls here
+    // and this adds the token. Owner only.
+    if (url.pathname === "/api/github/status" && request.method === "GET") {
+      if (!(await env.CLOUD.isOwner(request))) return new Response("Forbidden", { status: 403 });
+      return Response.json({ tokenSet: Boolean(env.GITHUB_TOKEN) }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (url.pathname === "/api/github" && request.method === "POST") {
+      if (!(await env.CLOUD.isOwner(request))) return new Response("Forbidden", { status: 403 });
+      return proxyGitHub(request, env);
     }
     if (url.pathname === "/availabooks-author-skill.zip" && request.method === "GET") {
       return new Response(zip([["availabooks-author/SKILL.md", SKILL]]), {

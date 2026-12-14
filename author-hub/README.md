@@ -35,7 +35,8 @@ to the owner.
 | Path | What it is |
 | --- | --- |
 | `code.json` | The package manifest: scopes `data`, network `api.github.com`, the MCP path, the `GITHUB_TOKEN` setting, and Author Tools as a companion site (for the preview channel) |
-| `server/index.js` | `/mcp` through `env.CLOUD.mcp.serve`, and `/api/activity` for the page |
+| `server/index.js` | `/mcp` through `env.CLOUD.mcp.serve`, `/api/activity` for the page, and the owner-only GitHub proxy (`/api/github`, `/api/github/status`) Author Tools uses so it never holds the token |
+| `server/proxy.js` | The proxy itself: sends a call to https://api.github.com with `GITHUB_TOKEN` and returns the answer |
 | `server/tools.js` | The tools. They take `createGitHub` as an argument, so tests pass a stand-in |
 | `index.html`, `app.js`, `style.css` | The app's page: setup, the skill download, the activity log |
 | `skill/availabooks-author/SKILL.md` | The skill, zipped by the build |

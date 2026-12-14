@@ -22,7 +22,7 @@ import { hashBundle, makeBundle } from "./bundle.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-const COPY = ["code.json", "index.html", "app.js", "style.css", "server/index.js", "server/tools.js", "server/zip.js"];
+const COPY = ["code.json", "index.html", "app.js", "style.css", "server/index.js", "server/tools.js", "server/proxy.js", "server/zip.js"];
 const SHARED = { "server/github.js": "../author/js/github.js" };
 const SKILL = { "server/skill/SKILL.md": "skill/availabooks-author/SKILL.md" };
 
