@@ -564,7 +564,7 @@ export function createPreviewView(app) {
     /** Builds and checks another book or branch without showing it. */
     checkQuietly,
 
-    /** How the AI reaches this page: "ready", "allow", "install" or "unknown" (see js/views/preview-ai.js). */
+    /** How the AI reaches this page: "ready", "connect", "allow", "install" or "unknown" (see js/views/preview-ai.js). */
     setAiConnection: (state) => ai.setConnection(state),
 
     /** The author left the Preview tab: stop watching for new writing. */

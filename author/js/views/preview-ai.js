@@ -32,7 +32,8 @@ export function createPreviewAi(app) {
     pending: null, // blocks to type out when the page that has them has loaded: [{ key, kind }]
     typing: false, // the author is typing in the preview
     deferred: false, // new writing is waiting for the author to stop typing
-    connection: "unknown", // "ready" | "allow" | "install" | "unknown"
+    connection: "unknown", // "ready" | "connect" | "allow" | "install" | "unknown"
+    opened: false, // the connect steps have been opened for the author once
     lastActive: 0,
     focusTimer: 0,
     editTimer: 0,
@@ -145,9 +146,18 @@ export function createPreviewAi(app) {
     card.classList.toggle("active", active);
     $("watch-sub").textContent =
       s.connection === "ready" ? "Connected through your cloud" : s.connection === "unknown" ? "" : "Not connected to this page yet";
+    $("watch-connect").querySelector("summary").textContent =
+      s.connection === "connect" ? "Connect your cloud so your AI can show its work here" : "Connect your AI so you can watch it work here";
 
     // Connecting: when the AI can't reach this page yet, the steps to do it.
-    $("watch-connect").hidden = s.connection !== "allow" && s.connection !== "install";
+    const needsSteps = s.connection === "connect" || s.connection === "allow" || s.connection === "install";
+    $("watch-connect").hidden = !needsSteps;
+    // The first time there's something to do, the steps are open; after that it's the author's to open or close.
+    if (needsSteps && !s.opened) {
+      s.opened = true;
+      $("watch-connect").open = true;
+    }
+    $("watch-connect-form").hidden = s.connection !== "connect";
     $("watch-connect-allow").hidden = s.connection !== "allow";
     $("watch-connect-install").hidden = s.connection !== "install";
 
@@ -240,7 +250,10 @@ export function createPreviewAi(app) {
       }
       render();
     },
-    /** How the AI reaches this page: "ready", "allow" (needs the author's OK for channels), "install" or "unknown". */
+    /**
+     * How the AI reaches this page: "ready"; "connect" (the page isn't connected to a cloud); "allow" (connected, but the
+     * author hasn't allowed channels); "install" (allowed, but the package isn't in the cloud); or "unknown".
+     */
     setConnection(state) {
       s.connection = state;
       render();

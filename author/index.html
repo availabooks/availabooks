@@ -436,6 +436,15 @@
                 </p>
                 <details id="watch-connect" class="ai-connect" hidden>
                   <summary>Connect your AI so you can watch it work here</summary>
+                  <form id="watch-connect-form" hidden>
+                    <p>
+                      This page isn't connected to your cloud yet (you signed in with a GitHub token). Connect it, and allow your AI to show its
+                      work here, in one step.
+                    </p>
+                    <input id="watch-hub" placeholder="Your cloud name" autocomplete="off" aria-label="Your cloud name" />
+                    <button type="submit" class="primary">Connect my cloud and allow my AI</button>
+                    <p id="watch-connect-error" class="error"></p>
+                  </form>
                   <div id="watch-connect-allow" hidden>
                     <p>
                       Your cloud is connected, and the Availabooks author app can pass messages to this page once you allow it. Then your AI
@@ -445,8 +454,7 @@
                     <p id="watch-allow-error" class="error"></p>
                   </div>
                   <ol id="watch-connect-install" hidden>
-                    <li>Sign in here with Use My Cloud (your cloud needs to be version 0.27.0 or later).</li>
-                    <li>In your cloud, install the Availabooks author app (<code>code:@thegove/availabooks-author</code>) and paste your GitHub token into its settings.</li>
+                    <li>Your cloud needs to be version 0.27.0 or later. In it, install the Availabooks author app (<code>code:@thegove/availabooks-author</code>) and paste your GitHub token into its settings.</li>
                     <li>Add your cloud's address followed by <code>/mcp</code> to your AI as a connector, as your cloud's dashboard shows under AI assistants.</li>
                     <li>Come back to this page. It says "Connected through your cloud" when your AI can reach it.</li>
                   </ol>

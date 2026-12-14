@@ -1225,7 +1225,8 @@ let channelsChecked = null; // the hub whose channel support was checked, and th
 async function renderAssistant() {
   $("assistant-status").hidden = !stopAssistant;
   // The Preview tab's card says whether the AI can show its work there, and how to connect it if not.
-  preview.setAiConnection(stopAssistant ? "ready" : vault.connected && !vault.canUseChannels ? "allow" : "install");
+  preview.setAiConnection(stopAssistant ? "ready" : !vault.connected ? "connect" : !vault.canUseChannels ? "allow" : "install");
+  if (!vault.connected && !$("watch-hub").value) $("watch-hub").value = vault.lastHub || "";
   const offer = $("assistant-offer");
   if (stopAssistant || !vault.connected || vault.canUseChannels || localStorage.getItem(ASSISTANT_DISMISSED_KEY)) {
     offer.hidden = true;
@@ -1262,6 +1263,21 @@ function allowAssistant(errorEl) {
 }
 $("assistant-connect").addEventListener("click", () => allowAssistant($("assistant-error")));
 $("watch-allow").addEventListener("click", () => allowAssistant($("watch-allow-error")));
+// A page signed in with a pasted token isn't connected to a cloud: connecting asks for the channel scope at once.
+$("watch-connect-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  $("watch-connect-error").textContent = "";
+  vault
+    .connect($("watch-hub").value.trim(), { channels: true })
+    .then(() => {
+      localStorage.setItem(CHANNEL_HUB_KEY, vault.lastHub);
+      renderCloudOffer();
+      return startAssistant();
+    })
+    .catch((err) => {
+      $("watch-connect-error").textContent = vaultMessage(err);
+    });
+});
 $("assistant-dismiss").addEventListener("click", () => {
   localStorage.setItem(ASSISTANT_DISMISSED_KEY, "1");
   renderAssistant();
