@@ -23,6 +23,7 @@ import {
 } from "../edit-blocks.js";
 import { convertText } from "../preview/host.js";
 import { savedAgo } from "./settings.js";
+import { withChapterTitle } from "../book-config.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -92,6 +93,7 @@ export function createPreviewEdit(app) {
     else if (data.type === "ab-change") change(data).catch((err) => fail(err.message));
     else if (data.type === "ab-new") addParagraph(data);
     else if (data.type === "ab-insert-picture") insertPicture(data).catch((err) => fail(`Couldn't add the picture: ${err.message}`));
+    else if (data.type === "ab-title") saveTitle(data);
     else if (data.type === "ab-insert") insertBlock(data);
     else if (data.type === "ab-delete") deleteBlock(data);
     else if (data.type === "ab-move") moveTo(data);
@@ -402,6 +404,24 @@ export function createPreviewEdit(app) {
     return s.queue;
   }
 
+  /** The chapter's title, edited in the page: config.json's, in every version that lists the chapter. */
+  function saveTitle({ title, page }) {
+    // The page is /p/<id>/<version>/<file>.
+    const m = /\/([^/]+)\/([^/]+\.html)$/.exec(String(page));
+    if (!m || typeof title !== "string") return;
+    const [, version, filename] = m;
+    saveChange({
+      path: "config.json",
+      what: "change the chapter's title",
+      message: "Change a chapter's title in the preview (Author Tools)",
+      edit: (latest) => {
+        const text = withChapterTitle(latest, version, filename, title);
+        if (text === null) throw new Error(`config.json doesn't list ${version}/${filename}`);
+        return { text };
+      },
+    });
+  }
+
   function chapterOf(path) {
     return path.replace(/^chapters\//, "").replace(/\.md$/, "");
   }
@@ -697,7 +717,7 @@ export function createPreviewEdit(app) {
     } else if (s.savedAt) {
       status.classList.add("ok");
       status.textContent = `✓ All changes saved · ${savedAgo(s.savedAt)}`;
-    } else status.textContent = "Click a paragraph, heading, list or caption to change it. Drag the grip beside a block to move it.";
+    } else status.textContent = "Click a title, paragraph, heading, list or caption to change it. Click a block, then drag the grip beside it to move it.";
   }
   setInterval(() => s.on && s.savedAt && !s.saving && render(), 30_000);
 

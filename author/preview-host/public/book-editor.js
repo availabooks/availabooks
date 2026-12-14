@@ -1007,9 +1007,105 @@ function askCaption(file, after, item = null) {
   input.focus();
 }
 
+// ----- The chapter's title ---------------------------------------------------------------------------------
+// The title isn't in the chapter's markdown but in config.json; the page's heading is "Chapter 1: Title". Only the
+// title is editable (the label is the build's, like a heading's number), and Author Tools saves it to config.json.
+
+const TITLE_LABEL = /^[^:]+:\s+/;
+let titleEdit = null; // { el, span, timer, last }
+
+function chapterHeading() {
+  return document.querySelector('h1[data-pagefind-meta="title"]');
+}
+
+function startTitle(h1) {
+  if (titleEdit?.el === h1) return;
+  finish();
+  endTitle();
+  const first = h1.firstChild;
+  if (first?.nodeType !== Node.TEXT_NODE || !TITLE_LABEL.test(first.data)) return;
+  const label = TITLE_LABEL.exec(first.data)[0];
+  const span = document.createElement("span");
+  span.className = "abe-words";
+  span.append(document.createTextNode(first.data.slice(label.length)), ...[...h1.childNodes].slice(1));
+  first.data = label;
+  h1.append(span);
+  span.contentEditable = "true";
+  span.spellcheck = true;
+  h1.classList.add("abe-active");
+  titleEdit = { el: h1, span, timer: null, last: span.textContent };
+  span.focus();
+  const range = document.createRange();
+  range.selectNodeContents(span);
+  range.collapse(false);
+  getSelection().removeAllRanges();
+  getSelection().addRange(range);
+  select(null);
+  tell({ type: "ab-target", key: null });
+}
+
+function sendTitle() {
+  if (!titleEdit) return;
+  clearTimeout(titleEdit.timer);
+  titleEdit.timer = null;
+  const title = titleEdit.span.textContent.replace(/\s+/g, " ").trim();
+  if (!title || title === titleEdit.last) return;
+  titleEdit.last = title;
+  tell({ type: "ab-title", title, page: location.pathname });
+}
+
+function endTitle() {
+  if (!titleEdit) return;
+  const { el, span } = titleEdit;
+  sendTitle();
+  span.removeAttribute("contenteditable");
+  // Back into one piece of text: the label and the title.
+  const label = el.firstChild;
+  const words = span.textContent;
+  span.remove();
+  label.data += words;
+  el.classList.remove("abe-active");
+  titleEdit = null;
+}
+
+document.addEventListener("input", (event) => {
+  if (!titleEdit || !titleEdit.span.contains(event.target)) return;
+  clearTimeout(titleEdit.timer);
+  titleEdit.timer = setTimeout(sendTitle, TYPING_PAUSE);
+});
+
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (!titleEdit || !titleEdit.span.contains(event.target)) return;
+    if (event.key === "Enter" || event.key === "Escape") {
+      event.preventDefault();
+      endTitle();
+    } else if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      endTitle();
+      const next = editableBlocks()[event.shiftKey ? -1 : 0];
+      if (!event.shiftKey && next) pick(next, null, { tab: 1 });
+    }
+    event.stopPropagation();
+  },
+  true,
+);
+
+document.addEventListener("paste", (event) => {
+  if (!titleEdit || !titleEdit.span.contains(event.target)) return;
+  event.preventDefault();
+  document.execCommand("insertText", false, (event.clipboardData?.getData("text/plain") || "").replace(/\s+/g, " "));
+});
+
+document.addEventListener("focusout", (event) => {
+  if (!titleEdit || (event.relatedTarget && titleEdit.span.contains(event.relatedTarget))) return;
+  setTimeout(() => titleEdit && !titleEdit.span.contains(document.activeElement) && endTitle(), 0);
+});
+
 // ----- Adding, deleting and moving blocks ------------------------------------------------------------------
 // Author Tools' bar above the preview adds blocks after the selected one (or at the end of the chapter), and moves
-// or deletes it. A grip beside each block drags it somewhere else; a click on the grip selects the whole block, a
+// or deletes it. A grip beside the selected block drags it somewhere else; a click on the grip selects the whole block, a
 // callout box included. The page changes at once; Author Tools saves, and says if a change couldn't be saved,
 // when the page puts things back.
 
@@ -1182,7 +1278,6 @@ function moveTo(el, anchor, where) {
 
 // The grips: one beside the block under the pointer, and beside each box it's in.
 const grips = [];
-let hovered = null;
 let dragging = null; // { el, grip, startY, moved, anchor, where }
 let dropLine = null;
 
@@ -1201,17 +1296,17 @@ function gripFor(i) {
   return grip;
 }
 
-/** Grips beside the hovered block and the boxes it's in, and beside the selected block. */
+/** Grips beside the selected block and the boxes it is in (none until something has been clicked). */
 function renderGrips() {
   if (dragging) return;
   // [block, how far out]: a box's grip stands further out than the grip of the block inside it.
   const show = [];
-  if (on && hovered && !hovered.closest("[hidden]")) {
-    const left = hovered.getBoundingClientRect().left;
+  // Only once a block has been clicked: its grip, and those of the callouts around it (to move the whole box).
+  if (on && selected && !selected.closest("[hidden]")) {
+    const left = selected.getBoundingClientRect().left;
     let depth = 0;
-    for (let el = hovered; el; el = boxOf(el)) show.push([el, Math.min(left, el.getBoundingClientRect().left) - 24 - 20 * depth++]);
+    for (let el = selected; el; el = boxOf(el)) show.push([el, Math.min(left, el.getBoundingClientRect().left) - 24 - 20 * depth++]);
   }
-  if (on && selected && !selected.closest("[hidden]") && !show.some(([el]) => el === selected)) show.push([selected, selected.getBoundingClientRect().left - 24]);
   show.forEach(([el, left], i) => {
     const grip = gripFor(i);
     const box = el.getBoundingClientRect();
@@ -1225,19 +1320,6 @@ function renderGrips() {
   });
   grips.slice(show.length).forEach((grip) => (grip.hidden = true));
 }
-
-document.addEventListener(
-  "mouseover",
-  (event) => {
-    if (!on || dragging) return;
-    if (grips.some((grip) => grip.contains(event.target))) return;
-    const el = blockOf(event.target);
-    if (el === hovered) return;
-    hovered = el;
-    renderGrips();
-  },
-  true,
-);
 
 function startDrag(event) {
   const grip = event.currentTarget;
@@ -1357,6 +1439,9 @@ function addStyle() {
     html[data-reader-tools="off"] mark.ab-hl { background: none !important; box-shadow: none !important; }
     html.abe-editing [data-ab-key] { cursor: text; border-radius: 3px; transition: outline-color .15s; outline: 2px solid transparent; outline-offset: 5px; }
     html.abe-editing [data-ab-key]:hover { outline-color: #c9d6f5; }
+    html.abe-editing h1[data-pagefind-meta="title"] { cursor: text; outline: 2px solid transparent; outline-offset: 5px; border-radius: 3px; }
+    html.abe-editing h1[data-pagefind-meta="title"]:hover { outline-color: #c9d6f5; }
+    html.abe-editing h1[data-pagefind-meta="title"].abe-active { outline-color: #2357c6; }
     html.abe-editing [data-ab-key].abe-asking { outline-color: #c9d6f5; }
     html.abe-editing [data-ab-key].abe-active { outline-color: #2357c6; }
     html.abe-editing [data-ab-key].abe-aside { outline: 2px dashed #7c4ddc; }
@@ -1428,8 +1513,8 @@ function setMode(next) {
     markBlocks();
   } else {
     finish();
+    endTitle();
     select(null);
-    hovered = null;
     document.querySelectorAll(".abe-aside, .abe-asking").forEach((x) => x.classList.remove("abe-aside", "abe-asking"));
   }
   renderGrips();
@@ -1443,6 +1528,14 @@ document.addEventListener(
     if (!on) return;
     // The editor's own buttons get their clicks (stopping it here, before them, would stop the buttons too).
     if (toolbar?.contains(event.target) || card?.contains(event.target)) return;
+    const h1 = event.target.closest?.('h1[data-pagefind-meta="title"]');
+    if (h1) {
+      event.preventDefault();
+      event.stopPropagation();
+      startTitle(h1);
+      return;
+    }
+    if (titleEdit && !titleEdit.el.contains(event.target)) endTitle();
     const el = blockOf(event.target);
     if (el?.closest("[hidden]")) return;
     // Links in the chapter's text don't go anywhere while editing; the book's own navigation still works.
