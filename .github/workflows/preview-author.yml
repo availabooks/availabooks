@@ -81,6 +81,23 @@ jobs:
           fi
           echo "deploy=$([ "$FORK" != true ] && [ -n "$CLOUDFLARE_API_TOKEN" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
+      # The copy of the authoring package is only for PRs that change it: what goes into the package (author-hub/, bar
+      # its README and tests, and author/js/github.js, which the build copies in). The PR's whole diff counts, so a
+      # later push that touches only Author Tools still has the copy that an earlier one made.
+      - name: Does this PR change the cloud app?
+        id: changed
+        if: steps.setup.outputs.deploy == 'true' && github.event.action != 'closed'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename') \
+            || { echo "::warning::Couldn't list the PR's files, so the cloud app copy is made to be safe."; echo "hub=true" >> "$GITHUB_OUTPUT"; exit 0; }
+          if grep -qE '^(author-hub/(code\.json|index\.html|app\.js|style\.css|server/|skill/|scripts/)|author/js/github\.js$)' <<<"$files"; then
+            echo "hub=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "hub=false" >> "$GITHUB_OUTPUT"; echo "This PR doesn't change the cloud app, so no copy of it is made."
+          fi
+
       - uses: actions/setup-node@v4
         if: steps.setup.outputs.deploy == 'true'
         with:
@@ -131,7 +148,7 @@ jobs:
       # address, which is only known now, so the preview is deployed again with the bundle among its files.
       - name: Add this PR's copy of the authoring package
         id: hub
-        if: steps.deploy.outputs.url
+        if: steps.deploy.outputs.url && steps.changed.outputs.hub == 'true'
         env:
           URL: ${{ steps.deploy.outputs.url }}
         run: |
