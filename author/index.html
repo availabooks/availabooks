@@ -307,6 +307,11 @@
               </label>
             </div>
             <div class="preview-actions">
+              <!-- Read: the preview as readers see it. Edit: change its words in place (js/views/preview-edit.js). -->
+              <div class="mode-switch" role="group" aria-label="Mode">
+                <button id="preview-mode-read" type="button" aria-pressed="true">Read</button>
+                <button id="preview-mode-edit" type="button" aria-pressed="false">Edit</button>
+              </div>
               <button id="preview-phone" type="button" class="toggle" aria-pressed="false">
                 <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="4" y="1" width="8" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7 12.5h2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
                 Phone
@@ -357,6 +362,45 @@
             </div>
 
             <aside class="preview-side">
+              <section id="edit-card" class="card edit-card" aria-labelledby="edit-title" hidden>
+                <h3 id="edit-title">Editing</h3>
+                <p id="edit-where" class="hint"></p>
+                <p id="edit-status" class="save-state" role="status"></p>
+                <div id="edit-start" class="edit-start" hidden>
+                  <p id="edit-start-text"></p>
+                  <div class="button-row">
+                    <button id="edit-start-go" type="button" class="primary">Start editing</button>
+                    <button id="edit-start-cancel" type="button">Not now</button>
+                  </div>
+                </div>
+                <div id="edit-new-writing" class="edit-note" hidden>
+                  <p>Your AI saved new writing while you were editing.</p>
+                  <button id="edit-show-new" type="button">Show it</button>
+                </div>
+                <div id="edit-conflict" class="edit-note warn" role="alert" hidden>
+                  <p><b>Your AI changed this part too, while you were editing it.</b> Which do you want to keep?</p>
+                  <div class="button-row">
+                    <button id="edit-keep-mine" type="button">Keep mine</button>
+                    <button id="edit-keep-theirs" type="button">Keep your AI's</button>
+                  </div>
+                </div>
+                <div id="edit-text-box" class="edit-text-box" hidden>
+                  <label for="edit-text" class="field">Edit as text</label>
+                  <p id="edit-text-label" class="hint"></p>
+                  <textarea id="edit-text" class="text-field" rows="8" spellcheck="true"></textarea>
+                  <div class="button-row">
+                    <button id="edit-text-save" type="button" class="primary">Save</button>
+                    <button id="edit-text-cancel" type="button">Cancel</button>
+                  </div>
+                </div>
+                <details class="edit-help">
+                  <summary>What you can edit here</summary>
+                  <p>Paragraphs, headings, lists and captions, in place: click one and type. Bold, italic and links are on the
+                    toolbar. Anything with more to it, such as a callout, a quiz or a paragraph with a footnote, opens here as text.
+                    Each change saves to the draft a moment after you stop typing.</p>
+                  <p>Bigger changes, such as a new section or chapter, are quicker with your AI: <a id="edit-ai" target="_blank" rel="noopener"></a>.</p>
+                </details>
+              </section>
               <section id="problems-card" class="card problems-card" aria-labelledby="problems-title" aria-busy="true">
                 <h3 id="problems-title"></h3>
                 <p id="problems-text"></p>
@@ -673,7 +717,7 @@
                   <summary>Advanced <span class="muted small">web address, reader version, editions, the raw file</span></summary>
                   <div class="stack-gap">
                     <label class="field">Web address (appSlug)
-                      <input id="bd-slug" class="text-field mono" autocomplete="off" spellcheck="false" /></label>
+                      <input id="bd-slug" class="text-field" autocomplete="off" spellcheck="false" /></label>
                     <p id="bd-slug-problem" class="field-problem" hidden></p>
                     <label class="field">Reader version (system)
                       <select id="bd-system">

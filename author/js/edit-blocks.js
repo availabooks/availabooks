@@ -1,0 +1,252 @@
+// Editing in the preview: which part of a chapter's markdown each part of the
+// page came from. Pure functions, so tests run them in Node.
+//
+// A chapter is split into its top-level blocks: a paragraph, a heading, a
+// whole list, a code block, a fenced div (a callout, a quiz, a tutor lesson)
+// with everything inside it, a figure, a table. For a preview, each block gets
+// a hidden comment before it, <!--ab-src:<path>:<n>-->, which pandoc and the
+// build pass through untouched, so on the page every block's element comes
+// right after its comment. The editor in the page (preview-host/public/
+// book-editor.js) finds them, and an edit comes back as block n of a file.
+//
+// Putting an edit back finds the block's text in the chapter as it is on
+// GitHub now, so an AI assistant's changes to other parts of the chapter
+// meanwhile are kept. When the block itself changed, that's a conflict.
+
+export const MARK = "ab-src";
+const FENCE = /^(\s{0,3})(`{3,}|~{3,})/;
+const DIV = /^:{3,}/;
+const DIV_OPEN = /^:{3,}\s*(\{[^}]*\}|[A-Za-z][\w-]*)/;
+const DIV_CLOSE = /^:{3,}\s*$/;
+const BULLET = /^\s{0,3}[-*+]\s+\S/;
+const ORDERED = /^\s{0,3}(\d+|#|[a-zA-Z])[.)]\s+\S/;
+
+/**
+ * A chapter's top-level blocks.
+ * @param {string} text - The chapter's markdown.
+ * @returns {{ index: number, start: number, end: number, text: string }[]} start and end are line numbers
+ *   (end is past the block's last line); text is the block's lines joined with \n.
+ */
+export function splitBlocks(text) {
+  const lines = String(text).split(/\r\n|\n|\r/);
+  const blocks = [];
+  let i = frontMatterEnd(lines);
+
+  while (i < lines.length) {
+    if (!lines[i].trim()) {
+      i++;
+      continue;
+    }
+    const start = i;
+    i = blockEnd(lines, i);
+    // What follows a blank line can still belong to this block: a list's next item, an indented continuation
+    // (a list item's next paragraph, a footnote's), a definition, or a table's caption.
+    for (;;) {
+      let j = i;
+      while (j < lines.length && !lines[j].trim()) j++;
+      if (j >= lines.length || j === i || !continues(lines[start], lines[j])) break;
+      i = blockEnd(lines, j);
+    }
+    blocks.push({ index: blocks.length, start, end: i, text: lines.slice(start, i).join("\n") });
+  }
+  return blocks;
+}
+
+/** Where YAML front matter ends: the line after its closing ---, or 0 when there's none. */
+function frontMatterEnd(lines) {
+  if (lines[0]?.trim() !== "---") return 0;
+  for (let i = 1; i < lines.length; i++) {
+    if (/^(---|\.\.\.)\s*$/.test(lines[i])) return i + 1;
+  }
+  return 0;
+}
+
+/** The end of the run of lines starting at i: to the next blank line, or the end of a fence, div or comment. */
+function blockEnd(lines, i) {
+  const fence = FENCE.exec(lines[i]);
+  if (fence) return fenceEnd(lines, i, fence[2]);
+  if (DIV_OPEN.test(lines[i])) {
+    let depth = 0;
+    for (let j = i; j < lines.length; j++) {
+      const inner = FENCE.exec(lines[j]);
+      if (inner) {
+        j = fenceEnd(lines, j, inner[2]) - 1;
+        continue;
+      }
+      if (DIV_CLOSE.test(lines[j])) depth--;
+      else if (DIV_OPEN.test(lines[j])) depth++;
+      if (depth === 0) return j + 1;
+    }
+    return lines.length;
+  }
+  if (/^\s*<!--/.test(lines[i]) && !lines[i].includes("-->")) {
+    for (let j = i + 1; j < lines.length; j++) if (lines[j].includes("-->")) return j + 1;
+    return lines.length;
+  }
+  let j = i;
+  while (j < lines.length && lines[j].trim()) {
+    // A fence or a div starting straight after a line of text runs to its own end.
+    if (j > i && (FENCE.test(lines[j]) || DIV.test(lines[j]))) return blockEnd(lines, j);
+    j++;
+  }
+  return j;
+}
+
+function fenceEnd(lines, i, mark) {
+  const close = new RegExp(`^\\s{0,3}${mark[0] === "`" ? "`" : "~"}{${mark.length},}\\s*$`);
+  for (let j = i + 1; j < lines.length; j++) if (close.test(lines[j])) return j + 1;
+  return lines.length;
+}
+
+/** Whether a line after a blank line still belongs to the block whose first line is first. */
+function continues(first, line) {
+  if (/^[ \t]/.test(line) && !FENCE.test(line)) return true;
+  if (/^:\s/.test(line) || /^~\s/.test(line) || /^Table:\s/.test(line)) return true;
+  if (BULLET.test(first) && BULLET.test(line)) return true;
+  if (ORDERED.test(first) && ORDERED.test(line)) return true;
+  return false;
+}
+
+/** The comment that marks block n of a file. */
+export function markFor(path, n) {
+  return `<!--${MARK}:${path}:${n}-->`;
+}
+
+/** Reads a mark's text (a comment's data): { path, n }, or null. */
+export function readMark(data) {
+  const m = new RegExp(`^${MARK}:(.+):(\\d+)$`).exec(String(data).trim());
+  return m ? { path: m[1], n: Number(m[2]) } : null;
+}
+
+/**
+ * A chapter's markdown with a mark before each block, for a preview.
+ * @param {string} path - The chapter's path, such as chapters/03-joins.md.
+ * @param {string} text
+ */
+export function markBlocks(path, text) {
+  const newline = /\r\n/.test(text) ? "\r\n" : "\n";
+  const lines = String(text).split(/\r\n|\n|\r/);
+  const blocks = splitBlocks(text);
+  const out = [];
+  let at = 0;
+  for (const block of blocks) {
+    out.push(...lines.slice(at, block.start), markFor(path, block.index), "");
+    out.push(...lines.slice(block.start, block.end));
+    at = block.end;
+  }
+  out.push(...lines.slice(at));
+  return out.join(newline);
+}
+
+/**
+ * The chapter with one block's text replaced. The block is found by its text, as it was when the preview
+ * was built: where it is now in latest (the nearest to where it was, if it's there more than once).
+ * @param {string} latest - The chapter as it is on GitHub now.
+ * @param {{ start: number, text: string }} block - The block as it was.
+ * @param {string} replacement - Its new markdown; empty removes it.
+ * @returns {{ text: string } | { conflict: true }}
+ */
+export function replaceBlock(latest, block, replacement) {
+  const newline = /\r\n/.test(latest) ? "\r\n" : "\n";
+  const lines = String(latest).split(/\r\n|\n|\r/);
+  const want = block.text.split("\n");
+  let found = -1;
+  for (let i = 0; i + want.length <= lines.length; i++) {
+    if (!want.every((line, k) => lines[i + k] === line)) continue;
+    // It must be a whole block: a blank line (or the file's edge) on both sides.
+    if (i > 0 && lines[i - 1].trim() && !isMark(lines[i - 1])) continue;
+    if (i + want.length < lines.length && lines[i + want.length].trim()) continue;
+    if (found < 0 || Math.abs(i - block.start) < Math.abs(found - block.start)) found = i;
+  }
+  if (found < 0) return { conflict: true };
+  const next = replacement.replace(/\r\n/g, "\n").replace(/^\n+|\s+$/g, "");
+  const before = lines.slice(0, found);
+  let after = lines.slice(found + want.length);
+  if (!next) {
+    // Removing it takes one of the blank lines around it with it.
+    if (after.length && !after[0].trim()) after = after.slice(1);
+    else if (before.length && !before.at(-1).trim()) before.pop();
+    return { text: [...before, ...after].join(newline) };
+  }
+  return { text: [...before, ...next.split("\n"), ...after].join(newline) };
+}
+
+/** Adds a new block after a block (found as replaceBlock finds it). */
+export function insertAfter(latest, block, addition) {
+  const extra = addition.replace(/\r\n/g, "\n").replace(/^\n+|\s+$/g, "");
+  if (!extra) return { text: latest };
+  return replaceBlock(latest, block, `${block.text}\n\n${extra}`);
+}
+
+function isMark(line) {
+  return line.trim().startsWith(`<!--${MARK}:`);
+}
+
+// ----- Figures ---------------------------------------------------------------------------------------
+
+/**
+ * A block that's one figure, ![caption](src "title"){attrs}: its parts, or null when it's anything else.
+ * @returns {{ caption: string, src: string, title: string, attrs: string } | null}
+ */
+export function parseFigure(text) {
+  const line = String(text).trim();
+  if (!line.startsWith("![") || line.includes("\n")) return null;
+  let depth = 0;
+  let close = -1;
+  for (let i = 1; i < line.length; i++) {
+    if (line[i] === "\\") {
+      i++;
+      continue;
+    }
+    if (line[i] === "[") depth++;
+    else if (line[i] === "]" && --depth === 0) {
+      close = i;
+      break;
+    }
+  }
+  if (close < 0) return null;
+  const rest = /^\(\s*(<[^>]*>|[^\s)]+)(\s+"[^"]*")?\s*\)(\{[^}]*\})?$/.exec(line.slice(close + 1));
+  if (!rest) return null;
+  return { caption: line.slice(2, close), src: rest[1], title: rest[2] || "", attrs: rest[3] || "" };
+}
+
+/** A figure's markdown with a new caption or picture. */
+export function withFigure(text, { caption, src }) {
+  const figure = parseFigure(text);
+  if (!figure) throw new Error("That isn't a figure.");
+  const c = (caption ?? figure.caption).replace(/\s*\n\s*/g, " ").trim();
+  return `![${c}](${src ?? figure.src}${figure.title})${figure.attrs}`;
+}
+
+// ----- Checking an edit can go back as markdown --------------------------------------------------------
+
+/** HTML as compared for "does this round-trip": tags and text, without whitespace differences. */
+export function comparableHtml(html) {
+  return String(html)
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/>\s+</g, "><")
+    .replace(/\s+(?=<\/)/g, "")
+    .trim();
+}
+
+// ----- Pieces of a paragraph that can't be typed into ---------------------------------------------------
+// A footnote's number and a link the build wrote (to a chapter, or to a figure by its number) show
+// differently from how they're written. In an edit they're kept whole: the editor sends each as
+// ⟦ab:n⟧, and n is put back as the source had it.
+
+const ATOM = /\[\^[^\]\s]+\](?!:)|\[(?:[^\]\\]|\\.)*\]\([^)\s]*\)\{[^}]*\.(?:book-link|figure-link)\b[^}]*\}|\[-?@(?:fig|tbl|sec|eq):[\w:.-]+\]|(?<![\w@])-?@(?:fig|tbl|sec|eq):[\w:.-]*\w/g;
+export const ATOM_SELECTOR = "a.footnote-ref, a.book-link, a.figure-link";
+const ATOM_TOKEN = /⟦ab:(\d+)⟧/g;
+
+/** The source of each such piece in a block, in order. */
+export function atomSources(text) {
+  return String(text).match(ATOM) || [];
+}
+
+/** Markdown with the editor's ⟦ab:n⟧ put back as the source had them; null when they don't line up. */
+export function restoreAtoms(markdown, atoms) {
+  const found = [...String(markdown).matchAll(ATOM_TOKEN)].map((m) => Number(m[1]));
+  if (found.some((n) => n >= atoms.length) || new Set(found).size !== found.length) return null;
+  return String(markdown).replace(ATOM_TOKEN, (_, n) => atoms[Number(n)]);
+}

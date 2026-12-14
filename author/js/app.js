@@ -239,6 +239,7 @@ const preview = createPreviewView({
   },
   // Publish what's previewed.
   publish: () => goTab("publish"),
+  login: () => state.user?.login || null,
 });
 
 const publishView = createPublishView({
@@ -339,7 +340,7 @@ function confirmDiscard() {
 }
 
 window.addEventListener("beforeunload", (event) => {
-  if (configEditor.isDirty() || agentsEditor.isDirty() || chapters.isDirty() || detailsView.isDirty() || settingsView.isDirty()) {
+  if (configEditor.isDirty() || agentsEditor.isDirty() || chapters.isDirty() || detailsView.isDirty() || settingsView.isDirty() || preview.isDirty()) {
     // Still saving, or not saved yet: the browser asks before leaving.
     detailsView.flush();
     event.preventDefault();

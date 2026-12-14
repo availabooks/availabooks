@@ -1,10 +1,13 @@
 // The build, off the page's main thread. Bundled with the build library into
 // gen/worker.js by scripts/bundle.mjs.
 //
-// Messages in:  { type: "build", id, texts, images, template, slug, target, clips, source }
+// Messages in:  { type: "build", id, texts, images, template, slug, target, clips, source, buildTexts }
 //   texts: path -> text; images: image paths (the build only asks whether they exist).
+//   buildTexts: path -> text to build from in place of texts' (a preview's chapters, each block marked
+//   for editing, js/edit-blocks.js); the check reads texts, so its line numbers are the files' own.
+//                { type: "convert", id, from, to, text }: one pandoc conversion (editing in the preview).
 // Messages out: { type: "progress", id, text }
-//               { type: "done", id, site, report }
+//               { type: "done", id, site, report } or, for convert, { type: "done", id, text }
 //               { type: "error", id, message }
 
 import { BookFiles, buildBook, checkBook, loadPandoc, readConfig } from "availabooks-build";
@@ -49,8 +52,14 @@ async function build(message) {
   let site = null;
   let buildError = null;
   try {
+    let source = book;
+    if (message.buildTexts) {
+      const marked = new Map(files);
+      for (const [path, text] of Object.entries(message.buildTexts)) marked.set(path, text);
+      source = new BookFiles(marked);
+    }
     const built = await buildBook({
-      book,
+      book: source,
       config,
       pandoc: engine,
       template: message.template,
@@ -74,8 +83,31 @@ async function build(message) {
   return { site, report, buildError };
 }
 
+/**
+ * One pandoc conversion, for an edit in the preview: the edited HTML to markdown, or markdown to HTML.
+ * Raw HTML is left out of markdown, so an edit can only ever be text and its formatting.
+ */
+async function convert({ from, to, text }) {
+  const engine = await pandoc(() => {});
+  const options =
+    to === "markdown"
+      ? { from: "html", to: "markdown-smart-raw_html-native_divs-native_spans-header_attributes-link_attributes", wrap: "none" }
+      : { from: "markdown-smart", to: "html", wrap: "none" };
+  const result = engine.convert(options, text, {});
+  if (!result.stdout && result.stderr) throw new Error(`pandoc: ${result.stderr.trim()}`);
+  return { text: result.stdout.replace(/\r\n/g, "\n") };
+}
+
 self.addEventListener("message", async (event) => {
   const message = event.data;
+  if (message?.type === "convert") {
+    try {
+      self.postMessage({ type: "done", id: message.id, ...(await convert(message)) });
+    } catch (err) {
+      self.postMessage({ type: "error", id: message.id, message: err.message });
+    }
+    return;
+  }
   if (message?.type !== "build") return;
   try {
     const result = await build(message);

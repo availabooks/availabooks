@@ -17,6 +17,9 @@ import { stepList } from "../steps.js";
 import { ghost, ghostLines } from "../skeleton.js";
 import { aiLink, chosenAi } from "../ai.js";
 import { loadDrafts } from "./book-home.js";
+import { createPreviewEdit } from "./preview-edit.js";
+import { markBlocks } from "../edit-blocks.js";
+import { previewOriginFor } from "../../preview-host/public/origins.js";
 
 const PHONE_KEY = "author-tools.previewPhone";
 // How often to look for new writing on the branch shown, while the Preview tab is in view.
@@ -34,10 +37,11 @@ const WATCH_MS = 30_000;
  * @param {(on: boolean) => void} app.busy
  * @param {(path: string, branch: string) => void} app.editChapter
  * @param {() => void} app.publish
+ * @param {() => string | null} app.login - The signed-in GitHub account, to name a new draft for editing.
  */
 export function createPreviewView(app) {
   const $ = (id) => document.getElementById(id);
-  let built = null; // { repo, branch, sha, savedAt } of the preview showing
+  let built = null; // { repo, branch, sha, savedAt, texts } of the preview showing
   let newest = null; // { repo, name } of the newest draft, for the title
   let items = []; // the check's problems in plain words, for the preview showing
   let visible = false;
@@ -95,6 +99,8 @@ export function createPreviewView(app) {
       $("preview-pick-select").value = app.branch();
       return;
     }
+    edit.set(false);
+    renderMode();
     $("preview-pick").hidden = true;
     $("preview-other").setAttribute("aria-expanded", "false");
     refresh().catch((err) => app.log(`Couldn't preview ${branch}: ${err.message}`, "err"));
@@ -129,12 +135,105 @@ export function createPreviewView(app) {
     refresh({ force: true }).catch((err) => app.log(`Couldn't build the preview: ${err.message}`, "err"));
   });
 
+  // ----- Read and Edit ------------------------------------------------------
+
+  const edit = createPreviewEdit({
+    gh: app.gh,
+    log: app.log,
+    frame: () => $("preview-frame"),
+    previewOrigin: previewOriginFor(location),
+    built: () => (showingNow() ? built : null),
+    // A save of ours is what the preview shows (near enough): watching for new writing skips it.
+    onCommit(sha) {
+      if (built) built.sha = sha;
+    },
+    showNewWriting: () => refresh({ force: true }).catch((err) => app.log(`Couldn't show the new writing: ${err.message}`, "err")),
+  });
+
+  function renderMode() {
+    const on = edit.on;
+    $("preview-mode-read").setAttribute("aria-pressed", String(!on));
+    $("preview-mode-edit").setAttribute("aria-pressed", String(on));
+    $("preview-card").classList.toggle("editing", on);
+    $("edit-card").hidden = !on && $("edit-start").hidden;
+    const branch = app.branch();
+    $("edit-where").textContent = on && branch ? `Changes save to ${branch} as you type, and readers see them when you publish.` : "";
+  }
+
+  /** The name of a new draft for the signed-in author: draft-<login>. */
+  function draftName() {
+    return `draft-${(app.login() || "edits").toLowerCase().replace(/[^a-z0-9-]+/g, "-")}`;
+  }
+
+  async function setEditing(on) {
+    if (on === edit.on) return;
+    if (on && app.branch() === MANUSCRIPT_BRANCH) {
+      // The book itself is what readers get: edits go to a draft, and publishing brings them in.
+      $("edit-start").hidden = false;
+      $("edit-start-text").textContent =
+        `This is the book as readers have it. Your edits go to a draft, ${draftName()}, and readers see them when you publish.`;
+      $("edit-card").hidden = false;
+      $("edit-start-go").focus();
+      return;
+    }
+    edit.set(on);
+    renderMode();
+    if (!on && edit.edits) {
+      // Back to Read: build what was saved, to show it exactly as readers will see it.
+      await edit.settle();
+      await refresh({ force: true });
+    }
+  }
+
+  $("preview-mode-read").addEventListener("click", () => {
+    $("edit-start").hidden = true;
+    setEditing(false).catch((err) => app.log(`Couldn't go back to reading: ${err.message}`, "err"));
+  });
+  $("preview-mode-edit").addEventListener("click", () => {
+    setEditing(true).catch((err) => app.log(`Couldn't start editing: ${err.message}`, "err"));
+  });
+  $("edit-start-cancel").addEventListener("click", () => {
+    $("edit-start").hidden = true;
+    renderMode();
+  });
+
+  $("edit-start-go").addEventListener("click", async () => {
+    const repo = app.repo();
+    const name = draftName();
+    const button = $("edit-start-go");
+    button.disabled = true;
+    button.textContent = "Starting…";
+    try {
+      const gh = app.gh();
+      if (!(await gh.headSha(repo, name))) {
+        await gh.setBranch(repo, name, await gh.headSha(repo, MANUSCRIPT_BRANCH));
+        app.log(`Started the draft ${name} for editing in the preview.`, "ok");
+      }
+      if (app.repo() !== repo || !app.useBranch(name)) return;
+      $("edit-start").hidden = true;
+      // The draft has what the preview shows: it stays, with its sha.
+      if (built) built.branch = name;
+      edit.set(true);
+      renderMode();
+      renderHead();
+      renderPicker(repo, { fresh: true });
+    } catch (err) {
+      app.log(`Couldn't start a draft to edit: ${err.message}`, "err");
+      $("edit-start-text").textContent = `Couldn't start a draft: ${err.message}`;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Start editing";
+    }
+  });
+
   // ----- Your AI ------------------------------------------------------------
 
   function renderAi() {
     const where = aiLink(chosenAi(), app.repo() || "");
     $("preview-ai").href = where.href;
     $("preview-ai").textContent = where.text;
+    $("edit-ai").href = where.href;
+    $("edit-ai").textContent = where.text;
   }
 
   // ----- The check's problems ----------------------------------------------
@@ -268,9 +367,15 @@ export function createPreviewView(app) {
       progress("Loading the page template and narration…");
       const [template, narration] = await Promise.all([fetchTemplate(config), loadAudio(app.gh(), repo)]);
       progress("Building and checking the book…");
+      // Chapters are built with each block marked, for editing in the preview (js/edit-blocks.js).
+      const buildTexts = {};
+      for (const [path, text] of Object.entries(source.texts)) {
+        if (/^chapters\/[^/]+\.md$/i.test(path)) buildTexts[path] = markBlocks(path, text);
+      }
       // Previews always serve narration themselves, from the audio branch.
-      const result = await runBuild({ source, template, slug: where.slug, target: "pages", clips: narration.clips }, (text) =>
-        progress(text, { detail: true }),
+      const result = await runBuild(
+        { source, template, slug: where.slug, target: "pages", clips: narration.clips, buildTexts },
+        (text) => progress(text, { detail: true }),
       );
       if (app.repo() !== repo) return;
       renderProblems(source, result.report, config);
@@ -283,7 +388,8 @@ export function createPreviewView(app) {
       progress("Showing the preview…");
       const url = await showPreview({ iframe: $("preview-frame"), gh: app.gh(), source, site: result.site, audio: narration });
       if (app.repo() !== repo) return;
-      built = { repo, branch, sha: source.commitSha, savedAt: source.savedAt };
+      built = { repo, branch, sha: source.commitSha, savedAt: source.savedAt, texts: source.texts };
+      edit.reset();
       $("preview-open").href = url;
       renderPhoneTime();
       renderHead();
@@ -317,6 +423,11 @@ export function createPreviewView(app) {
       const sha = await app.gh().headSha(repo, branch);
       if (app.repo() !== repo || app.branch() !== branch) return;
       if (sha === built.sha) return;
+      // While editing, the page isn't swapped from under the author: they choose when to see it.
+      if (edit.on || edit.busy()) {
+        edit.noteNewWriting();
+        return;
+      }
       $("preview-status").textContent = "There's new writing: updating the preview…";
       await build();
       // When each draft was saved has changed too.
@@ -373,6 +484,9 @@ export function createPreviewView(app) {
       if (app.repo() === repo && !app.isBusy()) setBuilding(false);
     },
 
+    /** Edits still saving. */
+    isDirty: () => edit.busy(),
+
     /** The author left the Preview tab: stop watching for new writing. */
     hide() {
       visible = false;
@@ -384,6 +498,10 @@ export function createPreviewView(app) {
       built = null;
       newest = null;
       items = [];
+      edit.set(false);
+      edit.reset();
+      $("edit-start").hidden = true;
+      renderMode();
       $("preview-steps").replaceChildren();
       $("preview-steps").hidden = true;
       $("preview-status").textContent = "";
