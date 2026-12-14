@@ -61,9 +61,11 @@ async function store({ id, files, keep }) {
   );
 }
 
-function showBook(id) {
+/** The page a preview opens on: its first, or (after an undo, say) the one the author was on. */
+function showBook(id, open = null) {
   book.hidden = false;
-  book.src = pageAddress(id);
+  const page = typeof open === "string" && /^[\w-]+(\/[\w.-]+)*\.html$/.test(open) ? open : "index.html";
+  book.src = new URL(`/p/${id}/${page}`, location.origin).href;
 }
 
 async function show(data) {
@@ -71,7 +73,7 @@ async function show(data) {
   try {
     await store(data);
     if (!parentApp) history.replaceState(null, "", `#p=${encodeURIComponent(id)}`);
-    showBook(id);
+    showBook(id, data.open);
     tell({ type: "preview-shown", id });
   } catch (err) {
     console.error(`Couldn't store preview ${id}:`, err);

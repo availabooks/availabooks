@@ -49,7 +49,7 @@ function buildWorker() {
  * @returns {Promise<{ site: object | null, report: object, buildError: string | null }>}
  *   site.files etc. are [key, value] lists, as the worker sends them.
  */
-export function runBuild({ source, template, slug, target, clips }, progress = () => {}) {
+export function runBuild({ source, template, slug, target, clips, buildTexts }, progress = () => {}) {
   const id = nextId++;
   return new Promise((resolve, reject) => {
     calls.set(id, { resolve, reject, progress });
@@ -63,7 +63,21 @@ export function runBuild({ source, template, slug, target, clips }, progress = (
       target,
       clips: clips || {},
       source: { repository: source.repo, commit: source.commitSha },
+      ...(buildTexts ? { buildTexts } : {}),
     });
+  });
+}
+
+/**
+ * One pandoc conversion in the worker, for editing in the preview: edited HTML to markdown (to: "markdown"),
+ * or markdown to HTML (to: "html").
+ * @returns {Promise<string>}
+ */
+export function convertText(to, text) {
+  const id = nextId++;
+  return new Promise((resolve, reject) => {
+    calls.set(id, { resolve: (data) => resolve(data.text), reject, progress: () => {} });
+    buildWorker().postMessage({ type: "convert", id, from: to === "markdown" ? "html" : "markdown", to, text });
   });
 }
 
@@ -183,9 +197,10 @@ function previewFrame(iframe) {
  * @param {import("../book-source.js").BookSource} options.source
  * @param {object} options.site - The worker's site (lists of [key, value]).
  * @param {{ files: Record<string, { sha: string }> }} [options.audio]
+ * @param {string | null} [options.open] - The page to open on, such as "full/1.html" (else the first page).
  * @returns {Promise<string>} The preview's address, to open in a new tab.
  */
-export async function showPreview({ iframe, gh, source, site, audio }) {
+export async function showPreview({ iframe, gh, source, site, audio, open = null }) {
   const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const keep = [...lazyFiles.keys()].slice(-(KEEP_PREVIEWS - 1));
   for (const old of [...lazyFiles.keys()]) if (!keep.includes(old)) lazyFiles.delete(old);
@@ -204,7 +219,17 @@ export async function showPreview({ iframe, gh, source, site, audio }) {
     }
     return null;
   });
-  return previewFrame(iframe).show({ id, files: site.files, keep });
+  return previewFrame(iframe).show({ id, files: site.files.map(withEditor), keep, open });
+}
+
+// Chapter pages whose blocks are marked for editing (js/edit-blocks.js) get the preview site's editor,
+// which does nothing until Edit is turned on (preview-host/public/book-editor.js).
+const EDITOR_TAG = '<script type="module" src="/book-editor.js"></script>';
+
+function withEditor([path, data]) {
+  if (typeof data !== "string" || !path.endsWith(".html") || !data.includes("<!--ab-src:")) return [path, data];
+  const at = data.lastIndexOf("</body>");
+  return [path, at < 0 ? data + EDITOR_TAG : `${data.slice(0, at)}${EDITOR_TAG}\n${data.slice(at)}`];
 }
 
 /** Opens the last preview in a tab of its own; call it straight from a click. */

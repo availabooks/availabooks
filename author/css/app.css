@@ -2786,3 +2786,170 @@ label.button.small-button {
   border-radius: 8px;
   background: #fff;
 }
+
+/* ----- Editing in the preview (js/views/preview-edit.js) ----- */
+
+/* Read | Edit: one control, two halves. */
+.mode-switch {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid #c9cfdb;
+  border-radius: 999px;
+  background: #fff;
+}
+
+.mode-switch button {
+  min-height: 32px;
+  padding: 0.25rem 0.95rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.mode-switch button[aria-pressed="true"] {
+  background: var(--ink);
+  color: #fff;
+}
+
+.preview-card.editing .device {
+  box-shadow: 0 0 0 3px #2357c6;
+}
+
+.edit-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.edit-card h3,
+.edit-card p {
+  margin: 0;
+}
+
+.edit-note {
+  padding: 0.75rem;
+  border-radius: 10px;
+  background: #eef3ff;
+}
+
+.edit-note.warn {
+  background: #fff6e0;
+}
+
+.edit-note p + *,
+.edit-start p + * {
+  margin-top: 0.6rem;
+}
+
+.edit-text-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.edit-text-box textarea {
+  width: 100%;
+  min-height: 9rem;
+  resize: vertical;
+  font-size: 0.85rem;
+}
+
+.edit-help summary {
+  cursor: pointer;
+  color: var(--muted, #5b6476);
+}
+
+.edit-help p {
+  margin-top: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.edit-text-box textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Add and arrange, above the preview in Edit. */
+.edit-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0.6rem;
+  padding: 0.45rem;
+  border: 1px solid #c9cfdb;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(29, 35, 48, 0.06);
+  position: sticky;
+  top: 0.5rem;
+  z-index: 5;
+}
+
+.edit-bar[hidden] {
+  display: none;
+}
+
+.edit-bar-label {
+  padding: 0 0.35rem 0 0.25rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.edit-bar button,
+.edit-bar select {
+  min-height: 34px;
+  padding: 0.25rem 0.65rem;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.edit-bar button:hover,
+.edit-bar button:focus-visible,
+.edit-bar select:hover,
+.edit-bar select:focus-visible {
+  background: #eef3ff;
+  border-color: #c9d6f5;
+}
+
+.edit-bar button:disabled {
+  opacity: 0.4;
+  cursor: default;
+  background: transparent;
+  border-color: transparent;
+}
+
+.edit-bar button.danger {
+  color: #b3261e;
+}
+
+.edit-bar-gap {
+  flex: 1;
+}
+
+.edit-bar select {
+  width: auto;
+  min-width: 0;
+}
+
+.edit-bar-sep {
+  align-self: stretch;
+  width: 1px;
+  margin: 4px 0.25rem;
+  background: #d9dee8;
+}

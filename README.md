@@ -6,7 +6,7 @@ app at **https://author.availabooks.org** and the deployer for **https://availab
 
 | Folder | What it is |
 | --- | --- |
-| `runtime/` | What every book page loads. `system/` is served to readers as it is: `template.html`, `css.css`, `system.js`, the reader store, notes, narration, and the practice components (Monaco, SQL, quizzes, Atlas, Andy, RECAP, …). `modules/` holds the sources Vite bundles into `system/` (the Muse simulator, Simmy). `components.json` lists every file and how authors use it. `stable/` is a frozen copy of book-tools' last stable files, served at `/stable/` for pages built for it; don't edit it |
+| `runtime/` | What every book page loads. `system/` is served to readers as it is: `template.html`, `css.css`, `system.js`, the reader store, notes, narration, and the practice components (Monaco, SQL, quizzes, Atlas, Andy, RECAP, …). `modules/` holds the sources Vite bundles into `system/` (the Muse simulator, Simmy). `components.json` lists every file and how authors use it. `stable/` is a frozen copy of book-tools' last stable files, served at `/stable/` for pages built for it; don't edit it. A reader tool that floats over the text checks `data-reader-tools="off"` on `<html>` (set while Author Tools edits a preview) before it appears |
 | `build/` | The book build library (package `availabooks-build`): book files in, site files out, in browsers and Node |
 | `author/` | The author app, author.availabooks.org. See `author/README.md` |
 | `site/` | Deploys availabooks.org. See `site/README.md` |

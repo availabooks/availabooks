@@ -658,7 +658,9 @@
     }
 
     // Same as the skip buttons (skipTo keeps playing only if already playing).
+    // A page being edited (data-reader-tools="off", Author Tools' Edit in the preview): clicks are for editing.
     document.addEventListener("click", (event) => {
+        if (document.documentElement.dataset.readerTools === "off") { return }
         const el = narrationTarget(event)
         if (!el) { return }
         const i = clips.findIndex((clip) => clip.id === el.dataset.audioId)

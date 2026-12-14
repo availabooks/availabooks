@@ -275,7 +275,8 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
    * else's push.
    * @param {string} fullName
    * @param {string} branch
-   * @param {(current: { files: Record<string, { sha: string, size: number }>, readText: (path: string) => Promise<string | null> }) =>
+   * @param {(current: { files: Record<string, { sha: string, size: number }>, readText: (path: string) => Promise<string | null>,
+ *   commitSha: string | null }) =>
    *   Promise<{ message: string, put?: Record<string, string>, putText?: Record<string, string>, remove?: string[] } | null>} plan
    *   put: path -> blob sha already created; putText: path -> text; remove: paths.
    * @returns {Promise<{ commitSha: string, files: Record<string, string> } | null>} The new commit and
@@ -285,7 +286,7 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
     for (let attempt = 1; ; attempt++) {
       const current = await branchFiles(fullName, branch);
       const readText = async (path) => (current.files[path] ? blobText(fullName, current.files[path].sha) : null);
-      const changes = await plan({ files: current.files, readText });
+      const changes = await plan({ files: current.files, readText, commitSha: current.commitSha });
       if (!changes) return null;
 
       const entries = [];
