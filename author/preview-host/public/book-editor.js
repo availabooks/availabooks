@@ -317,7 +317,7 @@ function addStyle() {
     html.ab-editing [data-ab-key] { cursor: text; border-radius: 3px; transition: outline-color .15s; outline: 2px solid transparent; outline-offset: 5px; }
     html.ab-editing [data-ab-key]:hover { outline-color: #c9d6f5; }
     html.ab-editing [data-ab-key].ab-asking { outline-color: #c9d6f5; }
-    html.ab-editing [data-ab-key].ab-active { outline-color: #2357c6; background: #f7f9ff; }
+    html.ab-editing [data-ab-key].ab-active { outline-color: #2357c6; }
     html.ab-editing [data-ab-key].ab-aside { outline: 2px dashed #7c4ddc; }
     html.ab-editing [contenteditable="true"] { caret-color: #2357c6; }
     html.ab-editing [contenteditable="true"]:not(.ab-active) { outline: none; }
