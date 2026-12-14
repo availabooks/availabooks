@@ -15,10 +15,12 @@ import { appOriginFor } from "/origins.js";
 
 const app = appOriginFor(location);
 const top = window.top !== window ? window.top : null;
-const MARK = /^\s*ab-src:(.+):(\d+)\s*$/;
+const MARK = /^\s*ab-src:(.+):(\d+(?:\.\d+)*)\s*$/;
 const ATOMS = "a.footnote-ref, a.book-link, a.figure-link";
 const FIGURE_NUMBER = /^\s*(Figure|Fig\.|Table)\s+[\w.]+:\s*/;
 const TYPING_PAUSE = 900;
+// A heading's number (1.1) is the build's, not the author's: it stays outside what's editable.
+const NUMBER = ".header-section-number";
 
 let on = false;
 let active = null; // { key, el, target, mode, timer }
@@ -57,7 +59,8 @@ function blockOf(node) {
 /** A copy of an element as its markdown made it: without what the build and the page's scripts added. */
 function cleaned(el) {
   const copy = el.cloneNode(true);
-  copy.querySelectorAll(".header-section-number, .ab-toolbar").forEach((x) => x.remove());
+  copy.querySelectorAll(`${NUMBER}, .ab-toolbar`).forEach((x) => x.remove());
+  copy.querySelectorAll(".ab-words").forEach((x) => x.replaceWith(...x.childNodes));
   [...copy.querySelectorAll(ATOMS)].forEach((atom, i) => atom.replaceWith(document.createTextNode(`⟦ab:${i}⟧`)));
   for (const node of [copy, ...copy.querySelectorAll("*")]) {
     for (const name of [...node.getAttributeNames()]) {
@@ -110,8 +113,22 @@ function begin(key, mode, point) {
     el.classList.add("ab-aside");
     return;
   }
-  const target = mode === "caption" ? el.querySelector("figcaption") : el;
+  let target = mode === "caption" ? el.querySelector("figcaption") : el;
   if (!target) return;
+  const number = /^H[1-6]$/.test(el.tagName) ? el.querySelector(`:scope > ${NUMBER}`) : null;
+  if (number) {
+    // Only the heading's words are editable: they go in a span of their own while it's edited.
+    const words = document.createElement("span");
+    words.className = "ab-words";
+    words.append(...[...el.childNodes].filter((node) => node !== number));
+    // The space between the number and the words is the number's.
+    if (words.firstChild?.nodeType === Node.TEXT_NODE && /^\s/.test(words.firstChild.data)) {
+      words.firstChild.data = words.firstChild.data.replace(/^\s+/, "");
+      number.after(document.createTextNode(" "));
+    }
+    el.append(words);
+    target = words;
+  }
   if (mode === "caption") {
     const first = target.firstChild;
     if (first?.nodeType === Node.TEXT_NODE) first.data = first.data.replace(FIGURE_NUMBER, "");
@@ -144,6 +161,7 @@ function finish() {
   }
   target.contentEditable = "false";
   target.removeAttribute("contenteditable");
+  if (target.classList.contains("ab-words")) target.replaceWith(...target.childNodes);
   el.classList.remove("ab-active");
   hideToolbar();
   tell({ type: "ab-done", key: active.key });
@@ -165,6 +183,66 @@ function changed() {
 // ----- The toolbar -----------------------------------------------------------------------------------
 
 let toolbar = null;
+let levels = null;
+
+function headingLevel(el) {
+  const m = /^H([1-6])$/.exec(el?.tagName || "");
+  return m ? Number(m[1]) : 0;
+}
+
+/** The chapter's number, as its headings show it (the 3 of 3.2), or "1". */
+function chapterNumber() {
+  const shown = document.querySelector(`h2 > ${NUMBER}, h3 > ${NUMBER}, h4 > ${NUMBER}`)?.textContent || "";
+  return /^(\w+)\./.exec(shown.trim())?.[1] || "1";
+}
+
+/** Makes the heading being edited a heading of level n: its element changes, and the page's numbers follow. */
+function setLevel(n) {
+  if (!active || !headingLevel(active.el) || headingLevel(active.el) === n) return;
+  const old = active.el;
+  const next = document.createElement(`h${n}`);
+  for (const name of old.getAttributeNames()) next.setAttribute(name, old.getAttribute(name));
+  next.append(...old.childNodes);
+  old.replaceWith(next);
+  active.el = next;
+  if (active.target === old) active.target = next;
+  renumber();
+  renderLevels();
+  // Moving the words lost the caret: it goes back to their end.
+  active.target.focus();
+  const range = document.createRange();
+  range.selectNodeContents(active.target);
+  range.collapse(false);
+  getSelection().removeAllRanges();
+  getSelection().addRange(range);
+  placeToolbar();
+}
+
+/** Numbers the page's numbered headings again, as pandoc does: 3.1, 3.1.1, 3.2... */
+function renumber() {
+  const chapter = chapterNumber();
+  const counts = [0, 0, 0, 0, 0, 0, 0];
+  for (const heading of document.querySelectorAll("h2, h3, h4, h5, h6")) {
+    const number = heading.querySelector(`:scope > ${NUMBER}`);
+    if (!number) continue;
+    const level = headingLevel(heading);
+    counts[level]++;
+    counts.fill(0, level + 1);
+    number.textContent = [chapter, ...counts.slice(2, level + 1)].join(".");
+  }
+}
+
+function renderLevels() {
+  if (!levels) return;
+  const level = headingLevel(active?.el);
+  levels.hidden = !level || level < 2;
+  const chapter = chapterNumber();
+  for (const b of levels.children) {
+    const n = Number(b.dataset.level);
+    b.textContent = [chapter, ...Array(n - 1).fill("1")].join(".");
+    b.setAttribute("aria-pressed", String(n === level));
+  }
+}
 
 function makeToolbar() {
   toolbar = document.createElement("div");
@@ -193,6 +271,17 @@ function makeToolbar() {
     if (href && /^(https?:|mailto:)/i.test(href.trim())) document.execCommand("createLink", false, href.trim());
   });
   button("Remove formatting", "Plain", () => document.execCommand("removeFormat"));
+  // A heading's level: a section (1.1), a subsection (1.1.1) or below it (1.1.1.1), as ##, ### and ####.
+  levels = document.createElement("span");
+  levels.className = "ab-levels";
+  levels.setAttribute("role", "group");
+  levels.setAttribute("aria-label", "Heading level");
+  toolbar.append(levels);
+  for (const [n, name] of [[2, "Section"], [3, "Subsection"], [4, "Sub-subsection"]]) {
+    const b = button(name, "", () => setLevel(n));
+    b.dataset.level = String(n);
+    levels.append(b);
+  }
   const done = button("Done", "Done", () => finish());
   done.className = "ab-done";
   document.body.append(toolbar);
@@ -201,6 +290,7 @@ function makeToolbar() {
 function showToolbar() {
   if (!toolbar) makeToolbar();
   toolbar.hidden = false;
+  renderLevels();
   placeToolbar();
 }
 
@@ -231,6 +321,7 @@ function addStyle() {
     html.ab-editing [data-ab-key].ab-aside { outline: 2px dashed #7c4ddc; }
     html.ab-editing [contenteditable="true"] { caret-color: #2357c6; }
     html.ab-editing [contenteditable="true"]:not(.ab-active) { outline: none; }
+    html.ab-editing .ab-active .header-section-number { user-select: none; cursor: default; opacity: .55; }
     html.ab-editing [contenteditable="false"] { user-select: all; }
     .ab-toolbar { position: absolute; z-index: 2147483000; display: flex; gap: 2px; padding: 4px; border-radius: 10px;
       background: #1d2330; box-shadow: 0 8px 20px rgba(29,35,48,.25); font: 14px/1 system-ui, sans-serif; }
@@ -238,6 +329,10 @@ function addStyle() {
     .ab-toolbar button { all: unset; box-sizing: border-box; min-width: 36px; height: 34px; padding: 0 10px; border-radius: 6px;
       color: #fff; text-align: center; cursor: pointer; }
     .ab-toolbar button:hover, .ab-toolbar button:focus-visible { background: #3a4254; }
+    .ab-toolbar .ab-levels { display: flex; gap: 2px; margin: 0 4px; padding: 0 4px; border-left: 1px solid #3a4254; border-right: 1px solid #3a4254; }
+    .ab-toolbar .ab-levels[hidden] { display: none; }
+    .ab-toolbar .ab-levels button { font-variant-numeric: tabular-nums; }
+    .ab-toolbar .ab-levels button[aria-pressed="true"] { background: #fff; color: #1d2330; }
     .ab-toolbar .ab-done { background: #2357c6; font-weight: 600; margin-left: 4px; }
   `;
   document.head.append(style);
@@ -277,6 +372,23 @@ document.addEventListener(
   true,
 );
 
+// A press on the part of the block that isn't editable (a heading's number) keeps the author editing:
+// the caret goes to the start of the words.
+document.addEventListener(
+  "mousedown",
+  (event) => {
+    if (!active || !active.el.contains(event.target) || active.target.contains(event.target)) return;
+    event.preventDefault();
+    active.target.focus();
+    const range = document.createRange();
+    range.selectNodeContents(active.target);
+    range.collapse(true);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+  },
+  true,
+);
+
 document.addEventListener("input", (event) => {
   if (active && active.target.contains(event.target)) changed();
 });
@@ -285,7 +397,15 @@ document.addEventListener(
   "keydown",
   (event) => {
     if (!active || !active.target.contains(event.target)) return;
-    if (event.key === "Escape") {
+    if ((event.key === "Home" || event.key === "End") && !event.shiftKey && active.target.classList.contains("ab-words")) {
+      // A heading's words are a span of their own, where browsers don't move Home and End reliably.
+      event.preventDefault();
+      const range = document.createRange();
+      range.selectNodeContents(active.target);
+      range.collapse(event.key === "Home");
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+    } else if (event.key === "Escape") {
       event.preventDefault();
       finish();
     } else if (event.key === "Enter" && active.el.tagName !== "UL" && active.el.tagName !== "OL") {

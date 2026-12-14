@@ -7,7 +7,7 @@
 // (js/edit-blocks.js): an AI's changes elsewhere in the chapter meanwhile are kept, and if the AI changed
 // the same block, the author chooses which to keep.
 
-import { comparableHtml, parseFigure, replaceBlock, restoreAtoms, splitBlocks, withFigure, atomSources } from "../edit-blocks.js";
+import { comparableHtml, parseFigure, replaceBlock, restoreAtoms, allBlocks, withFigure, atomSources } from "../edit-blocks.js";
 import { convertText } from "../preview/host.js";
 import { savedAgo } from "./settings.js";
 
@@ -68,15 +68,15 @@ export function createPreviewEdit(app) {
   function blocksOf(path) {
     if (!s.blocks.has(path)) {
       const text = app.built()?.texts[path];
-      s.blocks.set(path, typeof text === "string" ? splitBlocks(text) : []);
+      s.blocks.set(path, typeof text === "string" ? allBlocks(text) : []);
     }
     return s.blocks.get(path);
   }
 
   function blockFor(key) {
-    const m = /^(.+):(\d+)$/.exec(String(key));
+    const m = /^(.+):(\d+(?:\.\d+)*)$/.exec(String(key));
     if (!m) return null;
-    const block = blocksOf(m[1])[Number(m[2])];
+    const block = blocksOf(m[1]).find((b) => b.id === m[2]);
     return block ? { path: m[1], block } : null;
   }
 
@@ -231,8 +231,8 @@ export function createPreviewEdit(app) {
     try {
       // Where the block is now: the same place in the chapter, if the chapter still has as many blocks.
       const latest = await app.gh().fileAt(built.repo, c.path, built.branch);
-      const now = latest ? splitBlocks(latest.text) : [];
-      const same = now.length === blocksOf(c.path).length ? now[c.block.index] : null;
+      const now = latest ? allBlocks(latest.text) : [];
+      const same = now.length === blocksOf(c.path).length ? now.find((b) => b.id === c.block.id) : null;
       if (!same) throw new Error("Your AI changed the chapter around it too, so it isn't clear where yours goes");
       await commit(built, c.key, c.path, c.block, c.mine, { at: same });
     } catch (err) {

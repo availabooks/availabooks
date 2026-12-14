@@ -97,13 +97,11 @@ test("marks go before each block and read back", () => {
   const marked = markBlocks("chapters/01-a.md", chapter);
   assert.match(marked, /^---\n_\$_import: monaco\n---\n\n<!--ab-src:chapters\/01-a\.md:0-->\n\n::: \{\.objectives\}/);
   assert.match(marked, /<!--ab-src:chapters\/01-a\.md:2-->\n\nThis paragraph/);
-  assert.equal((marked.match(/<!--ab-src:/g) || []).length, 11);
-  // Marking doesn't change the blocks themselves.
-  assert.deepEqual(
-    splitBlocks(marked).filter((b) => !b.text.startsWith("<!--")).map((b) => b.text),
-    splitBlocks(chapter).map((b) => b.text),
-  );
-  assert.deepEqual(readMark(" ab-src:chapters/01-a.md:12 "), { path: "chapters/01-a.md", n: 12 });
+  assert.equal((marked.match(/<!--ab-src:/g) || []).length, 15, "11 blocks, and 4 inside boxes");
+  // Marking adds the marks and nothing else.
+  assert.equal(marked.replace(/<!--ab-src:[^>]*-->\n\n/g, ""), chapter);
+  assert.deepEqual(readMark(" ab-src:chapters/01-a.md:12 "), { path: "chapters/01-a.md", id: "12" });
+  assert.deepEqual(readMark("ab-src:chapters/01-a.md:0.1"), { path: "chapters/01-a.md", id: "0.1" });
   assert.equal(readMark("something else"), null);
 });
 
@@ -154,4 +152,38 @@ test("footnotes and the build's links are kept whole through an edit", async () 
   assert.equal(restoreAtoms("Look at ⟦ab:0⟧ and *more*.⟦ab:2⟧", atoms), "Look at [the coat](figures#fig:coat){.figure-link} and *more*.[^1]");
   assert.equal(restoreAtoms("⟦ab:9⟧", atoms), null);
   assert.equal(restoreAtoms("⟦ab:0⟧⟦ab:0⟧", atoms), null);
+});
+
+test("boxes of writing: the blocks inside are blocks too, and go back in place", async () => {
+  const { allBlocks } = await import("../js/edit-blocks.js");
+  const text = `::: {.objectives}
+- Read a chapter
+- Follow a link
+:::
+
+::: {.note}
+First.
+
+::: {.inner}
+Inner.
+:::
+:::
+
+::: {.tutor}
+- say: "Hi"
+:::
+`;
+  const blocks = allBlocks(text);
+  assert.deepEqual(
+    blocks.map((b) => `${b.id}:${b.text.split("\n")[0]}`),
+    ["0:::: {.objectives}", "0.0:- Read a chapter", "1:::: {.note}", "1.0:First.", "1.1:::: {.inner}", "1.1.0:Inner.", "2:::: {.tutor}"],
+  );
+  const marked = markBlocks("c.md", text);
+  assert.match(marked, /<!--ab-src:c\.md:0-->\n\n::: \{\.objectives\}\n<!--ab-src:c\.md:0\.0-->\n\n- Read a chapter/);
+  assert.match(marked, /::: \{\.tutor\}\n- say/, "a tutor lesson's YAML is left alone");
+  const list = blocks.find((b) => b.id === "0.0");
+  assert.equal(
+    replaceBlock(text, list, "- Read a chapter\n- Follow a link\n- Ask a question").text.split(":::\n\n")[0],
+    "::: {.objectives}\n- Read a chapter\n- Follow a link\n- Ask a question\n",
+  );
 });

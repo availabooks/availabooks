@@ -9,6 +9,12 @@
 // right after its comment. The editor in the page (preview-host/public/
 // book-editor.js) finds them, and an edit comes back as block n of a file.
 //
+// A box of writing (learning objectives, a note, a callout) is a block, and so
+// is each block inside it: block 0.1 is the second block in the box that's
+// block 0. So the list in the objectives is edited like any list. Boxes whose
+// insides are settings rather than writing (a tutor lesson, a circuit lab) or
+// that the build rewrites stay whole.
+//
 // Putting an edit back finds the block's text in the chapter as it is on
 // GitHub now, so an AI assistant's changes to other parts of the chapter
 // meanwhile are kept. When the block itself changed, that's a conflict.
@@ -20,6 +26,8 @@ const DIV_OPEN = /^:{3,}\s*(\{[^}]*\}|[A-Za-z][\w-]*)/;
 const DIV_CLOSE = /^:{3,}\s*$/;
 const BULLET = /^\s{0,3}[-*+]\s+\S/;
 const ORDERED = /^\s{0,3}(\d+|#|[a-zA-Z])[.)]\s+\S/;
+// Boxes that stay whole: YAML inside (build/markdown.js YAML_DIV_CLASSES), or rewritten by the build (build/html.js).
+const WHOLE_BOXES = new Set(["tutor", "act", "circuit-lab", "ai-conversation", "abby-assignment", "source", "quiz", "knowledge-check"]);
 
 /**
  * A chapter's top-level blocks.
@@ -29,8 +37,41 @@ const ORDERED = /^\s{0,3}(\d+|#|[a-zA-Z])[.)]\s+\S/;
  */
 export function splitBlocks(text) {
   const lines = String(text).split(/\r\n|\n|\r/);
+  return splitLines(lines, frontMatterEnd(lines), lines.length);
+}
+
+/**
+ * A chapter's blocks, and the blocks inside its boxes of writing, in order. Each has an id: "3" for the fourth
+ * block, "3.0" for the first block inside it.
+ * @returns {{ id: string, start: number, end: number, text: string }[]}
+ */
+export function allBlocks(text) {
+  const lines = String(text).split(/\r\n|\n|\r/);
+  const out = [];
+  const add = (blocks, prefix) => {
+    for (const block of blocks) {
+      const id = prefix + String(block.index);
+      out.push({ ...block, id });
+      if (isBoxOfWriting(lines, block)) add(splitLines(lines, block.start + 1, block.end - 1), `${id}.`);
+    }
+  };
+  add(splitLines(lines, frontMatterEnd(lines), lines.length), "");
+  return out;
+}
+
+/** Whether a block is a fenced div with writing inside: blocks inside it can be edited on their own. */
+function isBoxOfWriting(lines, block) {
+  const open = DIV_OPEN.exec(lines[block.start]);
+  if (!open || block.end - block.start < 3 || !DIV_CLOSE.test(lines[block.end - 1])) return false;
+  const classes = open[1].startsWith("{") ? [...open[1].matchAll(/\.([\w-]+)/g)].map((m) => m[1]) : [open[1]];
+  return !classes.some((c) => WHOLE_BOXES.has(c));
+}
+
+/** The blocks in lines from (inclusive) to to (exclusive). */
+function splitLines(all, from, to) {
+  const lines = all.slice(0, to);
   const blocks = [];
-  let i = frontMatterEnd(lines);
+  let i = from;
 
   while (i < lines.length) {
     if (!lines[i].trim()) {
@@ -47,7 +88,7 @@ export function splitBlocks(text) {
       if (j >= lines.length || j === i || !continues(lines[start], lines[j])) break;
       i = blockEnd(lines, j);
     }
-    blocks.push({ index: blocks.length, start, end: i, text: lines.slice(start, i).join("\n") });
+    blocks.push({ index: blocks.length, id: String(blocks.length), start, end: i, text: lines.slice(start, i).join("\n") });
   }
   return blocks;
 }
@@ -112,10 +153,10 @@ export function markFor(path, n) {
   return `<!--${MARK}:${path}:${n}-->`;
 }
 
-/** Reads a mark's text (a comment's data): { path, n }, or null. */
+/** Reads a mark's text (a comment's data): { path, id }, or null. */
 export function readMark(data) {
-  const m = new RegExp(`^${MARK}:(.+):(\\d+)$`).exec(String(data).trim());
-  return m ? { path: m[1], n: Number(m[2]) } : null;
+  const m = new RegExp(`^${MARK}:(.+):(\\d+(?:\\.\\d+)*)$`).exec(String(data).trim());
+  return m ? { path: m[1], id: m[2] } : null;
 }
 
 /**
@@ -126,13 +167,12 @@ export function readMark(data) {
 export function markBlocks(path, text) {
   const newline = /\r\n/.test(text) ? "\r\n" : "\n";
   const lines = String(text).split(/\r\n|\n|\r/);
-  const blocks = splitBlocks(text);
   const out = [];
   let at = 0;
-  for (const block of blocks) {
-    out.push(...lines.slice(at, block.start), markFor(path, block.index), "");
-    out.push(...lines.slice(block.start, block.end));
-    at = block.end;
+  // Blocks inside a box start after the box does, so in order of their starts every mark goes in once.
+  for (const block of allBlocks(text)) {
+    out.push(...lines.slice(at, block.start), markFor(path, block.id), "");
+    at = block.start;
   }
   out.push(...lines.slice(at));
   return out.join(newline);
@@ -153,9 +193,9 @@ export function replaceBlock(latest, block, replacement) {
   let found = -1;
   for (let i = 0; i + want.length <= lines.length; i++) {
     if (!want.every((line, k) => lines[i + k] === line)) continue;
-    // It must be a whole block: a blank line (or the file's edge) on both sides.
-    if (i > 0 && lines[i - 1].trim() && !isMark(lines[i - 1])) continue;
-    if (i + want.length < lines.length && lines[i + want.length].trim()) continue;
+    // It must be a whole block: a blank line, a box's ::: line (or the file's edge) on both sides.
+    if (i > 0 && lines[i - 1].trim() && !isMark(lines[i - 1]) && !DIV.test(lines[i - 1])) continue;
+    if (i + want.length < lines.length && lines[i + want.length].trim() && !DIV.test(lines[i + want.length])) continue;
     if (found < 0 || Math.abs(i - block.start) < Math.abs(found - block.start)) found = i;
   }
   if (found < 0) return { conflict: true };
