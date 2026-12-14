@@ -29,6 +29,8 @@ import { fetchCatalog, forgetOldPreviews, loadAudio, pagesUrl, publishTarget } f
 import { buildInfo, mergeIntoManuscript, publishStaged, PublishError, stage, withNarrationOn } from "./publish.js";
 import { stepList } from "./steps.js";
 import { requestDeploy, watchLive } from "./live-watch.js";
+import { readDeepLink, withoutDeepLink } from "./deep-link.js";
+import { answerPreviewRequests, PACKAGE_ID } from "./assistant-channel.js";
 import { PAGES_WORKFLOW, installedVersion, managedBlock, newBookFiles, slugify } from "./instructions.js";
 
 const TOKEN_KEY = "author-tools.token";
@@ -37,6 +39,10 @@ const BOOK_CACHE_KEY = "author-tools.books.v2";
 const LAST_REPO_KEY = "author-tools.lastRepo";
 const LAST_BRANCH_KEY = "author-tools.lastBranch"; // JSON: repo -> branch
 const OFFER_DISMISSED_KEY = "author-tools.cloudOfferDismissed";
+const ASSISTANT_DISMISSED_KEY = "author-tools.assistantOfferDismissed";
+// The hub this browser connected with the "channel" scope. Connecting to it again asks for that scope
+// again, because a connection without it closes the page's channels.
+const CHANNEL_HUB_KEY = "author-tools.channelHub";
 const OPEN_STEPS_KEY = "author-tools.openSteps";
 // The steps that need a chosen book.
 const BOOK_STEPS = ["configure", "chapters", "publish", "audio"];
@@ -45,6 +51,10 @@ const REPO_NAME = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 const FILTER_FROM = 8;
 
 const $ = (id) => document.getElementById(id);
+
+// A link that names a book and branch (js/deep-link.js), used at the first sign-in and then dropped.
+let deepLink = readDeepLink(location.search);
+if (deepLink) history.replaceState(null, "", withoutDeepLink(location.href));
 
 const state = {
   gh: null,
@@ -455,8 +465,16 @@ async function signIn(token, { store }) {
   renderCloudOffer();
   log(`Signed in to GitHub as ${user.login} (${SOURCE_LABELS[store]}).`, "ok");
   const reposLoaded = loadRepos();
+  // A link that names a book (js/deep-link.js) opens it; otherwise the screen the address or the last visit names.
+  const link = deepLink;
+  deepLink = null;
   const first = firstScreen();
-  if (first.view === "book") {
+  if (link) {
+    openLinked(link).catch((err) => {
+      console.info(`Didn't open ${link.repo} from a link: ${err.message}`);
+      views.go({ view: "books" }, { replace: true });
+    });
+  } else if (first.view === "book") {
     openRepo(first.repo, { tab: first.tab }).catch((err) => {
       console.info(`Didn't reopen ${first.repo}: ${err.message}`);
       views.go({ view: "books" }, { replace: true });
@@ -464,6 +482,7 @@ async function signIn(token, { store }) {
   } else {
     views.go(first, { replace: true });
   }
+  startAssistant();
   await reposLoaded;
   audio.scheduleCommit(true);
 }
@@ -603,8 +622,9 @@ $("cloud-form").addEventListener("submit", (event) => {
   event.preventDefault();
   $("cloud-error").textContent = "";
   // connect() opens a pop-up, so it runs first, straight from the click.
+  const hub = $("cloud-hub").value.trim();
   vault
-    .connect($("cloud-hub").value.trim())
+    .connect(hub, { channels: wantChannels(hub) })
     .then(async () => {
       renderSignOutMenu();
       if (!(await signInFromCloud())) {
@@ -622,8 +642,9 @@ $("cloud-form").addEventListener("submit", (event) => {
 $("cloud-offer-form").addEventListener("submit", (event) => {
   event.preventDefault();
   $("cloud-offer-error").textContent = "";
+  const hub = $("cloud-offer-hub").value.trim();
   vault
-    .connect($("cloud-offer-hub").value.trim())
+    .connect(hub, { channels: wantChannels(hub) })
     .then(saveTokenToCloud)
     .catch((err) => {
       $("cloud-offer-error").textContent = vaultMessage(err);
@@ -653,6 +674,8 @@ vault.onChange(() => {
   if (!vault.connected && state.tokenSource === "cloud") {
     log("Your cloud disconnected this page. You stay signed in until you reload.", "err");
   }
+  if (vault.connected) startAssistant();
+  else stopAssistantNow();
 });
 
 // ---------------------------------------------------------------------------
@@ -951,6 +974,19 @@ async function openRepo(repo, { tab, branch } = {}) {
   reloadSteps();
 }
 
+/** Opens the book and branch a link names (js/deep-link.js), and builds its preview if asked. */
+async function openLinked({ repo, branch, step, build }) {
+  log(`Opening ${repo}${branch ? ` on ${branch}` : ""} from a link.`);
+  await openRepo(repo, { branch, tab: step || (build ? "preview" : null) });
+  if (state.repo !== repo) return;
+  if (branch && state.branch !== branch) {
+    log(`${repo} has no branch ${branch}, so ${state.branch} is open instead.`, "err");
+    return;
+  }
+  // The Preview tab builds the branch when it opens; naming the branch keeps it from picking the newest draft instead.
+  if (branch) useBranch(branch);
+}
+
 function rememberedBranch(repo) {
   return JSON.parse(localStorage.getItem(LAST_BRANCH_KEY) || "{}")[repo];
 }
@@ -1130,6 +1166,93 @@ function busy(on) {
   settingsView.busy(on);
   $("narration-on").disabled = on;
 }
+
+// ---------------------------------------------------------------------------
+// Previews the AI assistant asks for
+//
+// The Availabooks authoring package (author-hub/) in the author's cloud asks this tab, over a
+// useMyCloud channel, to build a branch and send back the check's results (js/assistant-channel.js).
+// Only builds: merging, staging and publishing stay buttons the author presses.
+// ---------------------------------------------------------------------------
+
+let stopAssistant = null;
+let assistantStarting = false;
+
+/** A build the assistant asked for: shown in Preview when it's the open book and branch. */
+async function buildForAssistant(repo, branch) {
+  if (!state.gh) throw new Error("Author Tools is open but not signed in to GitHub. The author needs to sign in there.");
+  if (state.busy) throw new Error("Author Tools is busy with another build or a publish. Ask again in a minute.");
+  if (state.repo !== repo || state.branch !== branch) return preview.checkQuietly(repo, branch);
+  // The open book and branch: built in the Preview tab, which the author is taken to once it's showing. (Naming the
+  // branch keeps Preview from picking the newest draft instead.)
+  useBranch(branch);
+  const outcome = await preview.buildNow();
+  if (outcome && state.repo === repo) goTab("preview");
+  return outcome;
+}
+
+/** Starts answering the assistant when this connection allows it; otherwise offers to allow it. */
+async function startAssistant() {
+  if (stopAssistant || assistantStarting || !vault.connected) return renderAssistant();
+  if (!vault.canUseChannels) return renderAssistant();
+  assistantStarting = true;
+  try {
+    stopAssistant = await answerPreviewRequests({ channel: vault.channel(PACKAGE_ID), build: buildForAssistant, log });
+    if (stopAssistant) log("Your AI assistant can build previews in this tab (the Availabooks author app in your cloud).", "ok");
+  } catch (err) {
+    log(`Couldn't listen for your AI assistant: ${vaultMessage(err)}`, "err");
+  } finally {
+    assistantStarting = false;
+  }
+  renderAssistant();
+}
+
+function stopAssistantNow() {
+  if (stopAssistant) stopAssistant();
+  stopAssistant = null;
+  renderAssistant();
+}
+
+let channelsChecked = null; // the hub whose channel support was checked, and the answer
+async function renderAssistant() {
+  $("assistant-status").hidden = !stopAssistant;
+  const offer = $("assistant-offer");
+  if (stopAssistant || !vault.connected || vault.canUseChannels || localStorage.getItem(ASSISTANT_DISMISSED_KEY)) {
+    offer.hidden = true;
+    return;
+  }
+  const hub = vault.lastHub;
+  if (channelsChecked?.hub !== hub) {
+    channelsChecked = { hub, supported: await vault.supportsChannels().catch(() => false) };
+  }
+  offer.hidden = !(channelsChecked.supported && vault.connected && !vault.canUseChannels);
+}
+
+/** Whether connecting to this hub should ask for the "channel" scope (see CHANNEL_HUB_KEY). */
+function wantChannels(hubInput) {
+  const hub = localStorage.getItem(CHANNEL_HUB_KEY);
+  if (!hub) return false;
+  const name = String(hubInput || "").trim().replace(/\/+$/, "");
+  if (!name) return hub === vault.lastHub;
+  return hub === name || hub === `https://${name}` || hub.includes(`.${name}.`);
+}
+
+$("assistant-connect").addEventListener("click", () => {
+  $("assistant-error").textContent = "";
+  vault
+    .connect(vault.lastHub, { channels: true })
+    .then(() => {
+      localStorage.setItem(CHANNEL_HUB_KEY, vault.lastHub);
+      return startAssistant();
+    })
+    .catch((err) => {
+      $("assistant-error").textContent = vaultMessage(err);
+    });
+});
+$("assistant-dismiss").addEventListener("click", () => {
+  localStorage.setItem(ASSISTANT_DISMISSED_KEY, "1");
+  renderAssistant();
+});
 
 // ---------------------------------------------------------------------------
 // Publish

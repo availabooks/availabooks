@@ -6,6 +6,11 @@
 //
 // Note: UseMyCloud ties access to this page's origin, https://author.availabooks.org,
 // which nothing else is served from.
+//
+// With { channels: true }, connect() also asks for the "channel" scope, so the authoring package in
+// the same cloud can ask this page to build previews (js/assistant-channel.js). Hubs before 0.27.0
+// refuse a scope they don't know, so the first connection asks only for "data"; once connected, the
+// page asks the hub whether it has channels (supportsChannels) and offers to connect again with them.
 
 import { UseMyCloud } from "./vendor/usemycloud.js";
 
@@ -45,10 +50,30 @@ export function createVault(cloud = new UseMyCloud({ scopes: ["data"], encrypt: 
     get lastHub() {
       return cloud.lastHub || "";
     },
+    /** Whether this connection lets the page answer apps in the cloud (connected after channels came in). */
+    get canUseChannels() {
+      return cloud.connected && (cloud.grantedScopes || []).includes("channel");
+    },
 
-    /** Opens the hub's sign-in pop-up. Call it straight from a click handler. */
-    connect(hub) {
+    /** A channel to an app in the author's cloud, by its package id. */
+    channel(app) {
+      return cloud.channel(app);
+    },
+
+    /**
+     * Opens the hub's sign-in pop-up. Call it straight from a click handler.
+     * @param {string} [hub]
+     * @param {{ channels?: boolean }} [options] - also ask for the "channel" scope (hub 0.27.0 or later)
+     */
+    connect(hub, { channels = false } = {}) {
+      cloud.scopes = channels ? ["data", "channel"] : ["data"];
       return cloud.connect(hub || undefined);
+    },
+
+    /** Whether the connected hub has channels (0.27.0 or later). */
+    async supportsChannels() {
+      const me = await cloud.me();
+      return Boolean(me?.features?.channel);
     },
 
     /** @returns {Promise<{ token: string, login: string | null, savedAt: string | null } | null>} */

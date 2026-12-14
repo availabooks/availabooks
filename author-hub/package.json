@@ -1,0 +1,10 @@
+{
+  "name": "availabooks-author-hub",
+  "private": true,
+  "type": "module",
+  "description": "The Availabooks authoring package for personal clouds (useMyCloud, published to CODE): tools for an author's AI assistant over MCP, and a skill.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test \"tests/*.test.mjs\""
+  }
+}

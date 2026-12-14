@@ -105,3 +105,32 @@ test("error messages are plain for the codes the SDK uses", () => {
   assert.equal(vaultMessage(new CloudError("hub_old_address", "Your cloud uses its full address: x")), "Your cloud uses its full address: x");
   assert.equal(vaultMessage(new Error("plain")), "plain");
 });
+
+test("connect asks only for data unless channels are wanted", async () => {
+  const { cloud } = fakeCloud({ connected: false });
+  const asked = [];
+  const connect = cloud.connect;
+  cloud.connect = async (hub) => {
+    asked.push([...cloud.scopes]);
+    return connect(hub);
+  };
+  const vault = createVault(cloud);
+  await vault.connect("alice");
+  await vault.connect("alice", { channels: true });
+  assert.deepEqual(asked, [["data"], ["data", "channel"]]);
+});
+
+test("channels: granted scope, hub support and the channel itself come from the SDK", async () => {
+  const { cloud } = fakeCloud();
+  cloud.grantedScopes = ["data"];
+  cloud.me = async () => ({ features: { channel: true } });
+  cloud.channel = (app) => ({ app });
+  const vault = createVault(cloud);
+  assert.equal(vault.canUseChannels, false);
+  cloud.grantedScopes = ["data", "channel"];
+  assert.equal(vault.canUseChannels, true);
+  assert.equal(await vault.supportsChannels(), true);
+  cloud.me = async () => ({ features: { data: true } }); // a hub before 0.27.0
+  assert.equal(await vault.supportsChannels(), false);
+  assert.deepEqual(vault.channel("thegove/availabooks-author"), { app: "thegove/availabooks-author" });
+});

@@ -12,6 +12,9 @@ site/.work/
 site/.cache/
 .wrangler/
 
+# The authoring package build (npm run build -w author-hub)
+author-hub/dist/
+
 # Author Tools laid out for a PR preview (author/scripts/layout.mjs) and for GitHub Pages
 author/dist/
 _site/
