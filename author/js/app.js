@@ -30,7 +30,7 @@ import { buildInfo, mergeIntoManuscript, publishStaged, PublishError, stage, wit
 import { stepList } from "./steps.js";
 import { requestDeploy, watchLive } from "./live-watch.js";
 import { readDeepLink, withoutDeepLink } from "./deep-link.js";
-import { answerPreviewRequests, PACKAGE_ID } from "./assistant-channel.js";
+import { answerPreviewRequests, packageIdFor } from "./assistant-channel.js";
 import { AI_EDITED, AI_FOCUS, announce as announceAi } from "./ai-presence.js";
 import { PAGES_WORKFLOW, installedVersion, managedBlock, newBookFiles, slugify } from "./instructions.js";
 
@@ -1199,7 +1199,7 @@ async function startAssistant() {
   assistantStarting = true;
   try {
     stopAssistant = await answerPreviewRequests({
-      channel: vault.channel(PACKAGE_ID),
+      channel: vault.channel(packageIdFor(location)),
       build: buildForAssistant,
       log,
       // What the assistant is looking at and has saved (its focus tool, write_file): shown in the preview.

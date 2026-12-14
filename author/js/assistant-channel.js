@@ -9,6 +9,18 @@
 
 /** The package's id in CODE; the hub names the channel after it. */
 export const PACKAGE_ID = "thegove/availabooks-author";
+
+/**
+ * The package this page talks to. A pull request's preview of Author Tools (pr-<number>-availabooks-author.<account>.workers.dev)
+ * talks to that pull request's copy of the package, which the owner installs beside the real one from a link the PR's
+ * comment gives (.github/workflows/preview-author.yml, author-hub/scripts/build.mjs): its id and its companion address
+ * differ, so the real package never sees the preview and the preview never sees the real one.
+ * @param {{ hostname: string }} where - location
+ */
+export function packageIdFor(where) {
+  const preview = /^pr-(\d+)-availabooks-author\.[a-z0-9-]+\.workers\.dev$/.exec(where?.hostname || "");
+  return preview ? `${PACKAGE_ID}-pr-${preview[1]}` : PACKAGE_ID;
+}
 export const REQUEST = "preview.request";
 export const RESULT = "preview.result";
 export const ERROR = "preview.error";

@@ -56,6 +56,25 @@ Then call the tools with `list_app_tools` and `call_app_tool`, or reconnect your
 one deployed with `deploy_app`, the owner can set or replace it in the dashboard, in the app's settings under Apps.
 Until it's set, the GitHub tools answer that the token is missing. Older hubs (0.26.0) only asked at install.
 
+## Trying a pull request's changes
+
+Every pull request that changes `author-hub/` or `author/` gets a preview of Author Tools
+(`.github/workflows/preview-author.yml`), and the preview also serves that PR's **copy of this package** as a
+bundle, so the changes can be tried with a real AI without deploying over the real app:
+
+```bash
+node author-hub/scripts/build.mjs --id thegove/availabooks-author-pr-29 --version 0.3.41 \
+  --author-tools https://pr-29-availabooks-author.<account>.workers.dev --dist /tmp/hub
+```
+
+The copy is a different package (its own id, so it installs beside the real one), and its companion is the PR's
+preview instead of author.availabooks.org, which is also the address its previews and links use. The PR's Author
+Tools talks to it, not to the real package (`packageIdFor` in `author/js/assistant-channel.js`). The build writes
+`<name>.bundle.json` and prints its fingerprint (`scripts/bundle.mjs`, the hub's algorithm); the PR comment gives
+the link, `https://pr-<number>-availabooks-author.<account>.workers.dev/hub/<name>.bundle.json#sha256=<fingerprint>`,
+to install from the dashboard's Apps & AI. Installing needs the owner's Cloud Key, as for any app, so nothing
+installs by itself. The link stops working when the PR closes (the preview is deleted); delete the app then.
+
 ## Publishing a version
 
 1. Raise `version` in `code.json` and `VERSION` in `server/index.js`. Published versions never change.

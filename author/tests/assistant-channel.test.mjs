@@ -3,7 +3,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { answerPreviewRequests, readRequest, resultBody, ERROR, REQUEST, RESULT } from "../js/assistant-channel.js";
+import { answerPreviewRequests, packageIdFor, PACKAGE_ID, readRequest, resultBody, ERROR, REQUEST, RESULT } from "../js/assistant-channel.js";
 
 function fakeChannel({ installed = true } = {}) {
   const posts = [];
@@ -205,4 +205,14 @@ test("an announcement that can't be handled is logged and doesn't stop the liste
   await channel.deliver({ id: 5, type: "ai.focus", body: {} });
   assert.match(logged[0][0], /boom/);
   assert.equal(logged[0][1], "err");
+});
+
+test("the real site and a PR's preview talk to different packages", () => {
+  assert.equal(packageIdFor({ hostname: "author.availabooks.org" }), PACKAGE_ID);
+  assert.equal(packageIdFor({ hostname: "localhost" }), PACKAGE_ID);
+  assert.equal(packageIdFor({ hostname: "pr-29-availabooks-author.availabooks.workers.dev" }), `${PACKAGE_ID}-pr-29`);
+  // Not a preview of this app: the real package.
+  assert.equal(packageIdFor({ hostname: "pr-29-availabooks-previews.availabooks.workers.dev" }), PACKAGE_ID);
+  assert.equal(packageIdFor({ hostname: "evil.example.com" }), PACKAGE_ID);
+  assert.equal(packageIdFor({ hostname: "pr-29-availabooks-author.evil.com" }), PACKAGE_ID);
 });
