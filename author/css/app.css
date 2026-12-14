@@ -2946,3 +2946,10 @@ label.button.small-button {
   width: auto;
   min-width: 0;
 }
+
+.edit-bar-sep {
+  align-self: stretch;
+  width: 1px;
+  margin: 4px 0.25rem;
+  background: #d9dee8;
+}

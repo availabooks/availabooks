@@ -945,15 +945,16 @@ function choosePicture() {
   picker.value = "";
   picker.onchange = () => {
     const file = picker.files?.[0];
-    if (file) askCaption(file, after, item);
+    if (file) askCaption(file, pointAfter(after), item);
   };
   picker.click();
 }
 
-function askCaption(file, after, item = null) {
+function askCaption(file, point, item = null) {
   if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return note("Choose a PNG, JPEG, GIF or WebP picture.");
   if (file.size > 5 * 1024 * 1024) return note("That picture is over 5 MB: make it smaller and try again.");
-  const afterKey = after.dataset.abKey;
+  const afterKey = point.key;
+  const after = point.el;
   const li = item === null ? null : [...after.children].filter((x) => x.tagName === "LI")[item];
   // Choosing the file took the focus, which ended the editing: the card stands on its own, under the block.
   openCard(li || after);
@@ -997,7 +998,7 @@ function askCaption(file, after, item = null) {
       li.append(figure);
     } else {
       figure.dataset.abKey = key;
-      after.after(figure);
+      point.place(figure);
       select(figure);
     }
     tell({ type: "ab-insert-picture", afterKey, key, blob: file, name: file.name, caption, item: li ? item : null });
@@ -1040,8 +1041,10 @@ function startTitle(h1) {
   range.collapse(false);
   getSelection().removeAllRanges();
   getSelection().addRange(range);
-  select(null);
-  tell({ type: "ab-target", key: null });
+  // New things go under the title now.
+  setPicked([]);
+  titleChosen = true;
+  announce();
 }
 
 function sendTitle() {
@@ -1104,34 +1107,53 @@ document.addEventListener("focusout", (event) => {
 });
 
 // ----- Adding, deleting and moving blocks ------------------------------------------------------------------
-// Author Tools' bar above the preview adds blocks after the selected one (or at the end of the chapter), and moves
-// or deletes it. A grip beside the selected block drags it somewhere else; a click on the grip selects the whole block, a
-// callout box included. The page changes at once; Author Tools saves, and says if a change couldn't be saved,
-// when the page puts things back.
+// Author Tools' bar above the preview adds blocks after the selected one (or under the chapter's title, or at the
+// end of the chapter), and moves or deletes what's selected. A click selects a block; ⌘/Ctrl-click adds blocks to
+// the selection, to move or delete them together. A grip beside each selected block drags them all somewhere
+// else (a click on a grip selects the whole block, a callout box included). The page changes at once; Author
+// Tools saves, and says if a change couldn't be saved, when the page puts things back.
 
-let selected = null; // the block the bar works on
+let picked = []; // the blocks the bar works on, in page order
+let titleChosen = false; // the chapter's title is what new things go under
 let caretItem = null; // { el, index }: the list item the caret was last in, for a picture in a step
 let fresh = null; // the key of a block just added, whose placeholder words are selected when it opens
 const undoing = new Map(); // key -> { parent, next } of a block moved, to put it back if the move can't be saved
 
-/** Makes el the block the bar works on (null: none), and tells Author Tools. */
-function select(el) {
-  if (selected === el) return;
-  selected?.classList.remove("abe-selected");
-  selected = el;
-  if (caretItem && caretItem.el !== el) caretItem = null;
-  selected?.classList.add("abe-selected");
-  renderGrips();
-  if (!el) return tell({ type: "ab-target", key: null });
-  const words = (el.querySelector(".abe-words") || el).textContent.replace(NUMBER_TEXT, "").replace(/\s+/g, " ").trim();
-  tell({
-    type: "ab-target",
-    key: el.dataset.abKey,
-    label: words.length > 40 ? `${words.slice(0, 38)}…` : words || kindOf(el),
-    up: Boolean(neighbour(el, -1)),
-    down: Boolean(neighbour(el, 1)),
-  });
+const pathOf = (el) => el.dataset.abKey.replace(/:[^:]*$/, "");
+
+function inPageOrder(els) {
+  return els.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
 }
+
+/** The selected blocks still on the page, in page order. */
+function chosen() {
+  return inPageOrder(picked.filter((el) => el.isConnected && !el.closest("[hidden]")));
+}
+
+/** Makes these the blocks the bar works on, and tells Author Tools. */
+function setPicked(list) {
+  picked.forEach((el) => el.classList.remove("abe-selected"));
+  picked = list;
+  titleChosen = false;
+  picked.forEach((el) => el.classList.add("abe-selected"));
+  if (caretItem && !(picked.length === 1 && caretItem.el === picked[0])) caretItem = null;
+  renderGrips();
+  announce();
+}
+
+/** One block (null: none) is the selection. */
+function select(el) {
+  if (!el && !picked.length && !titleChosen) return;
+  if (el && picked.length === 1 && picked[0] === el) return;
+  setPicked(el ? [el] : []);
+}
+
+/** ⌘/Ctrl-click: a block joins the selection, or leaves it. A box and a block inside it aren't both selected. */
+function togglePick(el) {
+  const has = picked.includes(el);
+  setPicked(inPageOrder(has ? picked.filter((x) => x !== el) : [...picked.filter((x) => !x.contains(el) && !el.contains(x)), el]));
+}
+
 const NUMBER_TEXT = /^\s*[\d.]+\s+/;
 
 function kindOf(el) {
@@ -1139,6 +1161,50 @@ function kindOf(el) {
   if (el.tagName === "TABLE") return "the table";
   if (el.tagName === "DIV") return "the box";
   return "the block";
+}
+
+const CALLOUT_CLASS = /\b(note|tip|caution|term|review)\b/;
+
+/** The callout box a block is, or is in. */
+function calloutOf(el) {
+  for (let x = el; x; x = boxOf(x)) if (x.tagName === "DIV" && CALLOUT_CLASS.test(x.className)) return x;
+  return null;
+}
+
+/** Shows a callout box as another kind (Author Tools saves it). */
+function paintCallout(box, kind) {
+  box.className = box.className.replace(CALLOUT_CLASS, kind);
+}
+
+/** The bar's callout kind: the selected callout becomes a note, tip, caution, term or review. */
+function setCalloutKind(kind) {
+  const els = chosen();
+  const box = els.length === 1 ? calloutOf(els[0]) : null;
+  if (!box || !CALLOUT_CLASS.test(kind)) return note("Select a callout first: click inside it.");
+  const old = box.className.match(CALLOUT_CLASS)[1];
+  if (old === kind) return;
+  paintCallout(box, kind);
+  announce();
+  tell({ type: "ab-callout", key: box.dataset.abKey, kind, was: old });
+}
+
+function announce() {
+  if (titleChosen) return tell({ type: "ab-target", key: "title", label: "the chapter title", up: false, down: false, title: true, count: 0 });
+  const els = chosen();
+  if (!els.length) return tell({ type: "ab-target", key: null });
+  const first = els[0];
+  const last = els.at(-1);
+  const together = els.every((el) => boxOf(el) === boxOf(first));
+  const words = (first.querySelector(".abe-words") || first).textContent.replace(NUMBER_TEXT, "").replace(/\s+/g, " ").trim();
+  tell({
+    type: "ab-target",
+    key: first.dataset.abKey,
+    label: els.length > 1 ? `${els.length} blocks` : words.length > 40 ? `${words.slice(0, 38)}…` : words || kindOf(first),
+    count: els.length,
+    callout: els.length === 1 ? calloutOf(first)?.className.match(CALLOUT_CLASS)?.[1] || null : null,
+    up: together && Boolean(neighbour(first, -1)),
+    down: together && Boolean(neighbour(last, 1)),
+  });
 }
 
 /** The box (a marked block) el is in, or null at the chapter's top level. */
@@ -1159,37 +1225,50 @@ function note(text) {
 }
 
 /**
- * Where a new block goes: after the selected one, or at the end of the chapter. A callout or heading goes after the
- * box the selected block is in, not inside it.
+ * Where a new block goes, as { key, el, place(node) }: after the last block selected, under the chapter's title (before
+ * the chapter's first block), or at the end of the chapter. A callout or heading goes after the box the selection is
+ * in, not inside it.
  */
 function insertionPoint(kind = "") {
   if (active) selectActive();
-  let el = selected && !selected.closest("[hidden]") ? selected : null;
+  const els = chosen();
+  if (!els.length && titleChosen) {
+    const first = shownBlocks().find((x) => !boxOf(x));
+    const heading = chapterHeading();
+    return first && heading ? { key: `${pathOf(first)}:top`, el: heading, place: (node) => first.before(node) } : null;
+  }
+  let el = els.at(-1) || null;
   if (!el) {
     const top = shownBlocks().filter((x) => !boxOf(x));
-    return top[top.length - 1] || null;
+    el = top[top.length - 1] || null;
   }
+  if (!el) return null;
   if (TOP_LEVEL_KINDS.has(kind)) while (boxOf(el)) el = boxOf(el);
-  return el;
+  return pointAfter(el);
 }
 const TOP_LEVEL_KINDS = new Set(["h2", "note", "tip", "caution", "term", "review", "objectives"]);
 
+function pointAfter(el) {
+  return { key: el.dataset.abKey, el, place: (node) => el.after(node) };
+}
+
 function selectActive() {
-  if (active && selected !== active.el) select(active.el);
+  if (active && !(picked.length === 1 && picked[0] === active.el)) select(active.el);
 }
 
 /** A block of a kind, from the bar: added here at once, saved by Author Tools. */
 function insertBlock(kind) {
-  const after = insertionPoint(kind);
-  if (!after) return note("This page has nothing to add after.");
+  const point = insertionPoint(kind);
+  if (!point) return note("This page has nothing to add after.");
   finish();
-  const key = newKey(after.dataset.abKey);
+  endTitle();
+  const key = newKey(point.key);
   if (kind === "p") {
     const p = document.createElement("p");
     p.append(document.createElement("br"));
     p.dataset.abKey = key;
-    after.after(p);
-    tell({ type: "ab-new", afterKey: after.dataset.abKey, key });
+    point.place(p);
+    tell({ type: "ab-new", afterKey: point.key, key });
     select(p);
     begin(key, "inline");
     putCaretIn(p);
@@ -1199,8 +1278,8 @@ function insertBlock(kind) {
   placeholder.className = "abe-placeholder";
   placeholder.dataset.abePlaceholder = key;
   placeholder.textContent = "Adding…";
-  after.after(placeholder);
-  tell({ type: "ab-insert", afterKey: after.dataset.abKey, key, kind });
+  point.place(placeholder);
+  tell({ type: "ab-insert", afterKey: point.key, key, kind });
 }
 
 /** Author Tools saved a block added from the bar: it replaces the placeholder, ready to type in. */
@@ -1222,8 +1301,8 @@ function inserted(key, html) {
     renumber();
   }
   select(block);
-  // The first thing in it to type in.
-  // (In a box, a list in it before its title: learning objectives start at the first objective.)
+  // The first thing in it to type in. (In a box, a list in it before its title: learning objectives start at the
+  // first objective.)
   const leaves = [...block.querySelectorAll("[data-ab-key]")].filter((x) => !x.querySelector("[data-ab-key]"));
   const first = block.matches("p, h2, h3, h4, h5, h6, ul, ol, table, blockquote") ? block : leaves.find((x) => /^(UL|OL)$/.test(x.tagName)) || leaves[0];
   if (first) {
@@ -1233,52 +1312,53 @@ function inserted(key, html) {
   }
 }
 
-/** Delete: the block goes from the page at once (kept, hidden, for Undo) and Author Tools saves. */
-function deleteBlock(el = insertionPointOrNull()) {
-  if (!el) return note("Select something to delete first: click it, or the grip beside it.");
+/** Delete: the blocks go from the page at once (kept, hidden, until they're known to be saved) and Author Tools saves. */
+function deleteBlocks(els = chosen()) {
+  if (!els.length) return note("Select something to delete first: click it, or the grip beside it.");
   finish();
-  const prev = neighbour(el, -1);
-  const next = neighbour(el, 1);
-  const box = boxOf(el);
-  el.hidden = true;
-  if (/^H[2-6]$/.test(el.tagName)) renumber();
-  select(next || prev || box);
-  tell({ type: "ab-delete", key: el.dataset.abKey, prevKey: prev?.dataset.abKey || null, nextKey: next?.dataset.abKey || null });
-}
-
-function insertionPointOrNull() {
-  if (active) selectActive();
-  return selected && !selected.closest("[hidden]") ? selected : null;
-}
-
-/** Up and Down: past the block before or after it, in the same box. */
-function moveBy(dir) {
-  const el = insertionPointOrNull();
-  if (!el) return note("Select something to move first: click it, or the grip beside it.");
-  const other = neighbour(el, dir);
-  if (!other) return note(dir < 0 ? "That's already first." : "That's already last.");
-  moveTo(el, other, dir < 0 ? "before" : "after");
-}
-
-/** Moves el before or after another block, and asks Author Tools to save it. */
-function moveTo(el, anchor, where) {
-  if (el === anchor || el.contains(anchor)) return;
-  if ((where === "after" ? neighbour(anchor, 1) : neighbour(anchor, -1)) === el && boxOf(anchor) === boxOf(el)) return;
-  finish();
-  const key = el.dataset.abKey;
-  if (!undoing.has(key)) undoing.set(key, { parent: el.parentNode, next: el.nextSibling });
-  if (where === "after") anchor.after(el);
-  else anchor.before(el);
+  const prev = neighbour(els[0], -1);
+  const next = neighbour(els.at(-1), 1);
+  const box = boxOf(els[0]);
+  els.forEach((el) => (el.hidden = true));
   renumber();
-  el.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  selected = null;
-  select(el);
-  tell({ type: "ab-move", key, anchorKey: anchor.dataset.abKey, where });
+  select(next || prev || box);
+  tell({ type: "ab-delete", keys: els.map((el) => el.dataset.abKey), prevKey: prev?.dataset.abKey || null, nextKey: next?.dataset.abKey || null });
 }
 
-// The grips: one beside the block under the pointer, and beside each box it's in.
+/** Up and Down: the selected blocks past the block before or after them, in the same box. */
+function moveBy(dir) {
+  const els = chosen();
+  if (!els.length) return note("Select something to move first: click it, or the grip beside it.");
+  if (!els.every((el) => boxOf(el) === boxOf(els[0]))) return note("Those are in different boxes: drag them instead.");
+  const other = neighbour(dir < 0 ? els[0] : els.at(-1), dir);
+  if (!other) return note(dir < 0 ? "That's already first." : "That's already last.");
+  moveGroup(els, other, dir < 0 ? "before" : "after");
+}
+
+/** Moves blocks before or after another, keeping their order, and asks Author Tools to save it. */
+function moveGroup(els, anchor, where) {
+  if (!els.length || els.some((el) => el === anchor || el.contains(anchor))) return;
+  finish();
+  for (const el of els) {
+    const key = el.dataset.abKey;
+    if (!undoing.has(key)) undoing.set(key, { parent: el.parentNode, next: el.nextSibling });
+  }
+  if (where === "after") {
+    let ref = anchor;
+    for (const el of els) {
+      ref.after(el);
+      ref = el;
+    }
+  } else els.forEach((el) => anchor.before(el));
+  renumber();
+  els[0].scrollIntoView({ block: "nearest", behavior: "smooth" });
+  setPicked(els);
+  tell({ type: "ab-move", keys: els.map((el) => el.dataset.abKey), anchorKey: anchor.dataset.abKey, where });
+}
+
+// The grips: one beside each selected block, and beside the callouts around a single one.
 const grips = [];
-let dragging = null; // { el, grip, startY, moved, anchor, where }
+let dragging = null; // { els, grip, startY, moved, anchor, where }
 let dropLine = null;
 
 function gripFor(i) {
@@ -1296,17 +1376,17 @@ function gripFor(i) {
   return grip;
 }
 
-/** Grips beside the selected block and the boxes it is in (none until something has been clicked). */
+/** Grips beside the selected blocks (none until something has been clicked), and the callouts around a single one. */
 function renderGrips() {
   if (dragging) return;
   // [block, how far out]: a box's grip stands further out than the grip of the block inside it.
   const show = [];
-  // Only once a block has been clicked: its grip, and those of the callouts around it (to move the whole box).
-  if (on && selected && !selected.closest("[hidden]")) {
-    const left = selected.getBoundingClientRect().left;
+  const els = on ? chosen() : [];
+  if (els.length === 1) {
+    const left = els[0].getBoundingClientRect().left;
     let depth = 0;
-    for (let el = selected; el; el = boxOf(el)) show.push([el, Math.min(left, el.getBoundingClientRect().left) - 24 - 20 * depth++]);
-  }
+    for (let el = els[0]; el; el = boxOf(el)) show.push([el, Math.min(left, el.getBoundingClientRect().left) - 24 - 20 * depth++]);
+  } else els.forEach((el) => show.push([el, el.getBoundingClientRect().left - 24]));
   show.forEach(([el, left], i) => {
     const grip = gripFor(i);
     const box = el.getBoundingClientRect();
@@ -1316,7 +1396,7 @@ function renderGrips() {
     grip.style.left = `${Math.round(x + scrollX)}px`;
     grip.hidden = false;
     grip.abeBlock = el;
-    grip.classList.toggle("abe-grip-on", el === selected);
+    grip.classList.toggle("abe-grip-on", picked.includes(el));
   });
   grips.slice(show.length).forEach((grip) => (grip.hidden = true));
 }
@@ -1327,7 +1407,10 @@ function startDrag(event) {
   if (!el || event.button > 0) return;
   event.preventDefault();
   grip.setPointerCapture(event.pointerId);
-  dragging = { el, grip, startY: event.clientY, startX: event.clientX, moved: false, anchor: null, where: null };
+  // A grip of a selected block drags every selected block; any other grip, its own block.
+  const group = chosen();
+  const els = group.length > 1 && group.includes(el) ? group : [el];
+  dragging = { els, el, grip, startY: event.clientY, startX: event.clientX, moved: false, anchor: null, where: null };
   grip.addEventListener("pointermove", dragMove);
   grip.addEventListener("pointerup", endDrag, { once: true });
   grip.addEventListener("pointercancel", endDrag, { once: true });
@@ -1340,7 +1423,7 @@ function dragMove(event) {
   if (!d.moved) {
     d.moved = true;
     finish();
-    d.el.classList.add("abe-dragging");
+    d.els.forEach((el) => el.classList.add("abe-dragging"));
     grips.forEach((grip) => grip !== d.grip && (grip.hidden = true));
     document.documentElement.classList.add("abe-moving");
   }
@@ -1354,7 +1437,7 @@ function dragMove(event) {
   const at = document.elementFromPoint(event.clientX, event.clientY);
   let target = blockOf(at) || blockOf(document.elementFromPoint(column, event.clientY));
   d.grip.style.pointerEvents = "";
-  if (target && (d.el === target || d.el.contains(target))) target = null;
+  if (target && d.els.some((el) => el === target || el.contains(target))) target = null;
   d.anchor = target;
   if (!target) return dropLine && (dropLine.hidden = true);
   const box = target.getBoundingClientRect();
@@ -1375,15 +1458,16 @@ function endDrag(event) {
   if (!d) return;
   d.grip.removeEventListener("pointermove", dragMove);
   dragging = null;
-  d.el.classList.remove("abe-dragging");
+  d.els.forEach((el) => el.classList.remove("abe-dragging"));
   document.documentElement.classList.remove("abe-moving");
   if (dropLine) dropLine.hidden = true;
   if (!d.moved) {
-    // A click: the whole block is selected, for the bar's Up, Down and Delete.
+    // A click: that whole block is selected (with ⌘/Ctrl, added to the selection), for the bar's Up, Down and Delete.
     finish();
-    select(d.el);
+    if (event.metaKey || event.ctrlKey) togglePick(d.el);
+    else select(d.el);
   } else if (event.type === "pointerup" && d.anchor) {
-    moveTo(d.el, d.anchor, d.where);
+    moveGroup(d.els, d.anchor, d.where);
   }
   renderGrips();
 }
@@ -1407,25 +1491,76 @@ function putBack(key, what) {
   undoing.delete(key);
   renumber();
   renderGrips();
+  announce();
 }
 
-/** A block keyboard: with a block selected (not being typed in), Delete deletes it and Alt+arrows move it. */
+/** Undo and redo: typing in a block undoes with the browser's own history; anything else is Author Tools'. */
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (!on || event.altKey || !(event.metaKey || event.ctrlKey)) return;
+    const key = event.key.toLowerCase();
+    const redo = key === "y" || (key === "z" && event.shiftKey);
+    if (key !== "z" && key !== "y") return;
+    if ((active || titleEdit) && document.queryCommandEnabled?.(redo ? "redo" : "undo")) return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    finish();
+    endTitle();
+    tell({ type: redo ? "ab-redo" : "ab-undo" });
+  },
+  true,
+);
+
+/** With blocks selected (and none being typed in): Delete deletes them, Alt+arrows move them. */
 document.addEventListener("keydown", (event) => {
-  if (!on || active || !selected || event.defaultPrevented) return;
+  if (!on || active || titleEdit || !picked.length || event.defaultPrevented) return;
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "") || card?.contains(document.activeElement)) return;
+  if (event.metaKey || event.ctrlKey) return;
   if (event.key === "Delete" || event.key === "Backspace") {
     event.preventDefault();
-    deleteBlock(selected);
+    deleteBlocks();
   } else if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
     event.preventDefault();
     moveBy(event.key === "ArrowUp" ? -1 : 1);
   } else if (event.key === "Escape") {
     select(null);
-  } else if (event.key === "Enter") {
+  } else if (event.key === "Enter" && chosen().length === 1) {
     event.preventDefault();
-    pick(selected, null);
+    pick(chosen()[0], null);
   }
 });
+
+// Where the author was, to open there again when the preview is built again (after an undo).
+const relativePage = () => location.pathname.replace(/^\/p\/[^/]+\//, "");
+let scrollSaved = 0;
+addEventListener(
+  "scroll",
+  () => {
+    clearTimeout(scrollSaved);
+    scrollSaved = setTimeout(() => {
+      try {
+        sessionStorage.setItem("abe-scroll", JSON.stringify({ page: relativePage(), y: Math.round(scrollY) }));
+      } catch (err) {
+        console.warn("Couldn't remember where the page was scrolled to:", err);
+      }
+    }, 150);
+  },
+  { passive: true },
+);
+
+function restoreScroll() {
+  let saved = null;
+  try {
+    saved = JSON.parse(sessionStorage.getItem("abe-scroll") || "null");
+  } catch (err) {
+    console.warn("Couldn't read where the page was scrolled to:", err);
+  }
+  if (!saved || saved.page !== relativePage() || !Number.isFinite(saved.y)) return;
+  // The page's own scripts lay it out after it loads: go there again a moment later too.
+  for (const wait of [0, 400, 1200]) setTimeout(() => scrollTo(0, saved.y), wait);
+}
 
 // ----- Turning Edit on and off -----------------------------------------------------------------------
 
@@ -1538,6 +1673,16 @@ document.addEventListener(
     if (titleEdit && !titleEdit.el.contains(event.target)) endTitle();
     const el = blockOf(event.target);
     if (el?.closest("[hidden]")) return;
+    if ((event.metaKey || event.ctrlKey) && el) {
+      // ⌘/Ctrl-click: the block joins (or leaves) the selection, without opening it for typing.
+      event.preventDefault();
+      event.stopPropagation();
+      const was = active?.el;
+      finish();
+      if (was && !picked.includes(was)) setPicked([...picked, was]);
+      togglePick(el);
+      return;
+    }
     // Links in the chapter's text don't go anywhere while editing; the book's own navigation still works.
     if (el && event.target.closest("a")) event.preventDefault();
     // Nor do the reader's tools see the click (narration's click-to-play, a highlight's note).
@@ -1667,19 +1812,32 @@ addEventListener("resize", () => (placeToolbar(), placeCard()));
 addEventListener("message", (event) => {
   if (!app || event.origin !== app || event.source !== top) return;
   const data = event.data || {};
-  if (data.type === "ab-mode") setMode(Boolean(data.on));
+  if (data.type === "ab-mode") {
+    setMode(Boolean(data.on));
+    if (data.restore) restoreScroll();
+  } else if (data.type === "ab-flush") {
+    // Author Tools is about to undo or redo: what's being typed goes first.
+    finish();
+    endTitle();
+    tell({ type: "ab-flushed", id: data.id });
+  } else if (data.type === "ab-callout-reset") {
+    const box = document.querySelector(`[data-ab-key="${CSS.escape(data.key)}"]`);
+    if (box) paintCallout(box, String(data.kind));
+    announce();
+  }
   else if (data.type === "ab-picture-saved") {
     document.querySelector(`[data-ab-key="${CSS.escape(data.key)}"], [data-abe-picture="${CSS.escape(data.key)}"]`)?.classList.remove("abe-saving");
   } else if (data.type === "ab-command" && on) {
     // From the bar above the preview.
     if (data.command === "insert") insertBlock(String(data.kind));
-    else if (data.command === "delete") deleteBlock();
+    else if (data.command === "delete") deleteBlocks();
+    else if (data.command === "callout-type") setCalloutKind(String(data.kind));
     else if (data.command === "up") moveBy(-1);
     else if (data.command === "down") moveBy(1);
     else if (data.command === "picture" && data.file instanceof Blob) {
-      const after = insertionPoint();
-      if (!after) note("This page has nothing to add the picture after.");
-      else askCaption(data.file, after, caretItem?.el === after ? caretItem.index : null);
+      const point = insertionPoint();
+      if (!point) note("This page has nothing to add the picture after.");
+      else askCaption(data.file, point, caretItem?.el === point.el ? caretItem.index : null);
     }
   } else if (data.type === "ab-inserted") inserted(data.key, String(data.html || ""));
   else if (data.type === "ab-put-back") putBack(data.key, data.what);
@@ -1692,7 +1850,7 @@ addEventListener("message", (event) => {
       el.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
   } else if (data.type === "ab-moved") {
-    undoing.delete(data.key);
+    for (const key of data.keys || []) undoing.delete(key);
   } else if (data.type === "ab-copied") {
     copyAnswers.get(data.id)?.(Boolean(data.ok));
     copyAnswers.delete(data.id);

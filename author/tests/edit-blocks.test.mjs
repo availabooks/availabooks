@@ -226,3 +226,34 @@ test("a picture inside a list's item", async () => {
   assert.equal(withBlockInItem("- a", 3, "x"), null);
   assert.equal(withBlockInItem("Not a list.", 0, "x"), null);
 });
+
+test("several blocks move together, a block goes under the title, and a past change can be made again", async () => {
+  const { moveBlocks, removeBlocks, insertAfter, retarget, allBlocks } = await import("../js/edit-blocks.js");
+  const text = "---\nx: 1\n---\n\nA.\n\nB.\n\nC.\n\nD.\n\nE.\n";
+  const [a, b, c, d, e] = allBlocks(text);
+  assert.equal(moveBlocks(text, [a, c], e).text, "---\nx: 1\n---\n\nB.\n\nD.\n\nE.\n\nA.\n\nC.\n");
+  assert.equal(moveBlocks(text, [d, e], a, "before").text, "---\nx: 1\n---\n\nD.\n\nE.\n\nA.\n\nB.\n\nC.\n");
+  assert.equal(moveBlocks(text, [b, c], d).text, "---\nx: 1\n---\n\nA.\n\nD.\n\nB.\n\nC.\n\nE.\n");
+  assert.equal(removeBlocks(text, [b, d]).text, "---\nx: 1\n---\n\nA.\n\nC.\n\nE.\n");
+  assert.deepEqual(moveBlocks(text.replace("C.", "C!"), [a, c], e), { conflict: true });
+  // Under the chapter's title: before the first block, after any front matter.
+  const top = { id: "top", text: "", start: -1, top: true };
+  assert.equal(insertAfter(text, top, "New.").text, "---\nx: 1\n---\n\nNew.\n\nA.\n\nB.\n\nC.\n\nD.\n\nE.\n");
+  assert.equal(insertAfter("---\nx: 1\n---\n", top, "New.").text, "---\nx: 1\n---\n\nNew.\n");
+  // Undo: the change from `from` to `to`, made again on a file an AI has changed elsewhere.
+  const from = "One.\n\nTwo.\n\nThree.\n";
+  const to = "One.\n\nThree.\n";
+  assert.equal(retarget(from, from, to).text, to);
+  assert.equal(retarget("Intro.\n\nOne.\n\nTwo.\n\nThree.\n\nMore.\n", from, to).text, "Intro.\n\nOne.\n\nThree.\n\nMore.\n");
+  assert.equal(retarget("One.\n\nTwo!\n\nThree.\n", from, to).conflict, true);
+  assert.equal(retarget("Intro.\n\nOne.\n\nThree.\n", to, from).text, "Intro.\n\nOne.\n\nTwo.\n\nThree.\n");
+});
+
+test("a callout's kind changes on its first line only", async () => {
+  const { withCalloutKind } = await import("../js/edit-blocks.js");
+  assert.equal(withCalloutKind("::: {.caution}\n> Careful.\n:::", "tip"), "::: {.tip}\n> Careful.\n:::");
+  assert.equal(withCalloutKind("::: {#x .note}\n> Words.\n:::", "term"), "::: {#x .term}\n> Words.\n:::");
+  assert.equal(withCalloutKind("::: review\n> Words.\n:::", "note"), "::: note\n> Words.\n:::");
+  assert.equal(withCalloutKind("::: {.tutor}\n- say: x\n:::", "tip"), null);
+  assert.equal(withCalloutKind("::: {.note}\n> a\n:::", "banner"), null);
+});

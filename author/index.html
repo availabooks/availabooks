@@ -327,6 +327,9 @@
               <p id="preview-status" class="hint" role="status"></p>
               <!-- In Edit: add any kind of block after the one selected, and move or delete it (js/views/preview-edit.js). -->
               <div id="edit-bar" class="edit-bar" role="toolbar" aria-label="Add and arrange" hidden>
+                <button type="button" data-command="undo" title="Undo (⌘Z)" disabled>↶ Undo</button>
+                <button type="button" data-command="redo" title="Redo (⇧⌘Z)" disabled>↷ Redo</button>
+                <span class="edit-bar-sep" aria-hidden="true"></span>
                 <span class="edit-bar-label">Add</span>
                 <button type="button" data-insert="p" title="A new paragraph">¶ Paragraph</button>
                 <button type="button" data-insert="h2" title="A new section heading">H Heading</button>
@@ -348,6 +351,17 @@
                 </label>
                 <button type="button" data-insert="quote" title="A quotation">“ Quote</button>
                 <span class="edit-bar-gap" aria-hidden="true"></span>
+                <label class="edit-bar-select" title="Change the selected callout to another kind">
+                  <span class="sr-only">Kind of callout</span>
+                  <select id="edit-callout-type" disabled>
+                    <option value="">Kind…</option>
+                    <option value="note">Note</option>
+                    <option value="tip">Tip</option>
+                    <option value="caution">Caution</option>
+                    <option value="term">Term</option>
+                    <option value="review">Review</option>
+                  </select>
+                </label>
                 <button type="button" data-command="up" title="Move the selected block up">↑ Up</button>
                 <button type="button" data-command="down" title="Move the selected block down">↓ Down</button>
                 <button type="button" data-command="delete" class="danger" title="Delete the selected block">Delete</button>
@@ -432,7 +446,9 @@
                   <p>The bar above the preview adds a paragraph, heading, list, steps, table, picture, callout or quote after the
                     part you selected (or at the end of the chapter). In a list, Picture puts it in the step you're in. Click a part, then drag the
                     grip ⠿ that appears beside it to move it; click a grip to select the whole thing (a callout has its own, further out), then use Up, Down or Delete
-                    (or the Delete key, and Alt+↑/↓). A delete can be undone here.</p>
+                    (or the Delete key, and Alt+↑/↓). ⌘-click (Ctrl-click) adds more to the selection, to move or delete together.
+                    ⌘Z undoes and ⇧⌘Z redoes, or use Undo and Redo in the bar; with a callout selected, Kind changes it from a note
+                    to a tip, and so on.</p>
                   <p>Bigger changes, such as a new section or chapter, are quicker with your AI: <a id="edit-ai" target="_blank" rel="noopener"></a>.</p>
                 </details>
               </section>

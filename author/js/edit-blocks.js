@@ -211,10 +211,19 @@ export function replaceBlock(latest, block, replacement) {
   return { text: [...before, ...next.split("\n"), ...after].join(newline) };
 }
 
-/** Adds a new block after a block (found as replaceBlock finds it). */
+/**
+ * Adds a new block after a block (found as replaceBlock finds it). A block with top set stands for the chapter's
+ * title: the new block goes before the chapter's first block.
+ */
 export function insertAfter(latest, block, addition) {
   const extra = addition.replace(/\r\n/g, "\n").replace(/^\n+|\s+$/g, "");
   if (!extra) return { text: latest };
+  if (block.top) {
+    const first = splitBlocks(latest)[0];
+    if (first) return insertBefore(latest, first, extra);
+    const newline = /\r\n/.test(latest) ? "\r\n" : "\n";
+    return { text: `${String(latest).replace(/\s*$/, "")}${newline}${newline}${extra.replace(/\n/g, newline)}${newline}` };
+  }
   return replaceBlock(latest, block, `${block.text}\n\n${extra}`);
 }
 
@@ -314,22 +323,65 @@ export function insertBefore(latest, block, addition) {
 }
 
 /**
- * Moves a block to just after (or before) another, in one change: both are found in the chapter as it is now.
- * @param {{ start: number, text: string }} block - The block to move.
- * @param {{ start: number, text: string }} anchor - The block it goes next to.
+ * Moves blocks to just after (or before) another, in one change: all are found in the chapter as it is now, and
+ * keep their order.
+ * @param {string} latest
+ * @param {{ start: number, text: string }[]} blocks - The blocks to move, in the order they go.
+ * @param {{ start: number, text: string }} anchor - The block they go next to.
  * @param {"after" | "before"} where
  * @returns {{ text: string } | { conflict: true }}
  */
-export function moveBlock(latest, block, anchor, where = "after") {
+export function moveBlocks(latest, blocks, anchor, where = "after") {
   const lines = String(latest).split(/\r\n|\n|\r/);
-  if (findBlock(lines, block) < 0 || findBlock(lines, anchor) < 0) return { conflict: true };
-  const removed = replaceBlock(latest, block, "");
-  if (removed.conflict) return removed;
-  // Where the anchor is, once the block is out: its start moves up if the block was above it.
-  const blockAt = findBlock(lines, block);
-  const shift = blockAt < anchor.start ? block.text.split("\n").length + 1 : 0;
+  if (!blocks.length || findBlock(lines, anchor) < 0 || blocks.some((b) => findBlock(lines, b) < 0)) return { conflict: true };
+  const out = removeBlocks(latest, blocks);
+  if (out.conflict) return out;
+  // Where the anchor is, once they're out: its start moves up by what was above it.
+  const shift = blocks.reduce((n, b) => n + (findBlock(lines, b) < findBlock(lines, anchor) ? b.text.split("\n").length + 1 : 0), 0);
   const moved = { ...anchor, start: Math.max(0, anchor.start - shift) };
-  return where === "before" ? insertBefore(removed.text, moved, block.text) : insertAfter(removed.text, moved, block.text);
+  const text = blocks.map((b) => b.text).join("\n\n");
+  return where === "before" ? insertBefore(out.text, moved, text) : insertAfter(out.text, moved, text);
+}
+
+/** moveBlocks for one block. */
+export function moveBlock(latest, block, anchor, where = "after") {
+  return moveBlocks(latest, [block], anchor, where);
+}
+
+/** The chapter without these blocks (all found as it is now): bottom-up, so each one's place holds. */
+export function removeBlocks(latest, blocks) {
+  let text = latest;
+  for (const block of [...blocks].sort((a, b) => b.start - a.start)) {
+    const out = replaceBlock(text, block, "");
+    if (out.conflict) return out;
+    text = out.text;
+  }
+  return { text };
+}
+
+/**
+ * A change that took a file's text from `from` to `to`, made again on the file as it is now: the part that
+ * differs, found by the text around it. The file may have changed elsewhere (an AI's edits); if it changed
+ * there, or the part isn't found just once, it's a conflict.
+ * @returns {{ text: string } | { conflict: true }}
+ */
+export function retarget(latest, from, to) {
+  if (latest === from) return { text: to };
+  let p = 0;
+  while (p < from.length && p < to.length && from[p] === to[p]) p++;
+  let q = 0;
+  while (q < from.length - p && q < to.length - p && from[from.length - 1 - q] === to[to.length - 1 - q]) q++;
+  const was = from.slice(p, from.length - q);
+  const now = to.slice(p, to.length - q);
+  const around = 160;
+  const before = from.slice(Math.max(0, p - around), p);
+  const after = from.slice(from.length - q, from.length - q + around);
+  const needle = before + was + after;
+  if (!needle) return { conflict: true };
+  const at = latest.indexOf(needle);
+  if (at < 0 || latest.indexOf(needle, at + 1) >= 0) return { conflict: true };
+  const start = at + before.length;
+  return { text: latest.slice(0, start) + now + latest.slice(start + was.length) };
 }
 
 const ITEM = /^(\s*)([-*+]|\d+[.)])(\s+)/;
@@ -369,4 +421,24 @@ export function itemCount(list) {
   const first = ITEM.exec(lines[0]);
   if (!first) return 0;
   return lines.filter((line) => ITEM.exec(line)?.[1].length === first[1].length).length;
+}
+
+/** The kinds of callout box the page's styles know (`::: {.note}` around a blockquote). */
+export const CALLOUT_KINDS = ["note", "tip", "caution", "term", "review"];
+
+/**
+ * A callout box's markdown with another kind, changing only its first line.
+ * @param {string} text - The box, from its ::: line to its closing one.
+ * @returns {string | null} null when it isn't a callout box.
+ */
+export function withCalloutKind(text, kind) {
+  if (!CALLOUT_KINDS.includes(kind)) return null;
+  const lines = String(text).split("\n");
+  const kinds = CALLOUT_KINDS.join("|");
+  const braces = new RegExp(`^(\\s*:{3,}\\s*\\{[^}]*?\\.)(${kinds})(?=[\\s}])`);
+  const bare = new RegExp(`^(\\s*:{3,}\\s+)(${kinds})(\\s*)$`);
+  if (braces.test(lines[0])) lines[0] = lines[0].replace(braces, `$1${kind}`);
+  else if (bare.test(lines[0])) lines[0] = lines[0].replace(bare, `$1${kind}$3`);
+  else return null;
+  return lines.join("\n");
 }

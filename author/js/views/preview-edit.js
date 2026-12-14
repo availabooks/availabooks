@@ -11,7 +11,10 @@ import {
   comparableHtml,
   insertAfter,
   insertBefore,
-  moveBlock,
+  moveBlocks,
+  removeBlocks,
+  retarget,
+  withCalloutKind,
   parseFigure,
   replaceBlock,
   restoreAtoms,
@@ -53,7 +56,13 @@ export function createPreviewEdit(app) {
     conflict: null, // { key, path, block, mine }
     newWriting: false,
     target: null, // { key, label, up, down }: the block the bar works on, as the page says
-    undo: null, // { key, path, block, prev, next }: the last block deleted
+    undo: null, // { label }: the last delete, for the panel's Undo
+    page: "", // the book page the author is on (/p/<id>/full/1.html), to open on it again after an undo
+    restore: false, // the next page that loads goes back to where it was scrolled
+    changing: Promise.resolve(), // the typed change being worked out
+    history: { where: "", done: [], undone: [] }, // changes saved, for undo and redo: { path, before, after, group, at }
+    undoing: false,
+    flushes: new Map(), // id -> resolve, for pages asked to finish what's being typed
   };
 
   // ----- The book page -------------------------------------------------------------------------------
@@ -76,7 +85,12 @@ export function createPreviewEdit(app) {
     const book = bookWindow();
     if (!book || event.source !== book) return;
     const data = event.data || {};
-    if (data.type === "ab-hello") tell({ type: "ab-mode", on: s.on });
+    if (data.type === "ab-hello") {
+      s.page = String(data.page || "");
+      tell({ type: "ab-mode", on: s.on, restore: s.restore });
+      s.restore = false;
+    }
+    if (data.type === "ab-flushed") s.flushes.get(data.id)?.();
     if (data.type === "ab-copy-image" && data.blob instanceof Blob && data.blob.type === "image/png") {
       // Safari lets only the top page copy: the book's page asks this one to put its QR code on the clipboard.
       navigator.clipboard
@@ -90,13 +104,15 @@ export function createPreviewEdit(app) {
     }
     if (!s.on) return;
     if (data.type === "ab-pick") pick(data).catch((err) => fail(`Couldn't open that for editing: ${err.message}`));
-    else if (data.type === "ab-change") change(data).catch((err) => fail(err.message));
+    else if (data.type === "ab-change") s.changing = change(data).catch((err) => fail(err.message));
     else if (data.type === "ab-new") addParagraph(data);
     else if (data.type === "ab-insert-picture") insertPicture(data).catch((err) => fail(`Couldn't add the picture: ${err.message}`));
     else if (data.type === "ab-title") saveTitle(data);
     else if (data.type === "ab-insert") insertBlock(data);
-    else if (data.type === "ab-delete") deleteBlock(data);
+    else if (data.type === "ab-delete") deleteBlocks(data);
     else if (data.type === "ab-move") moveTo(data);
+    else if (data.type === "ab-callout") setCallout(data);
+    else if (data.type === "ab-undo" || data.type === "ab-redo") stepHistory(data.type === "ab-redo", { flush: false });
     else if (data.type === "ab-target") {
       s.target = typeof data.key === "string" ? data : null;
       renderBar();
@@ -113,6 +129,9 @@ export function createPreviewEdit(app) {
 
   function blockFor(key) {
     if (s.added.has(key)) return s.added.get(key);
+    // The chapter's title: what a block added under it goes after.
+    const top = /^(.+):top$/.exec(String(key));
+    if (top) return { path: top[1], block: { id: "top", text: "", start: -1, top: true } };
     const m = /^(.+):(\d+(?:\.\d+)*)$/.exec(String(key));
     if (!m) return null;
     const block = blocksOf(m[1]).find((b) => b.id === m[2]);
@@ -188,6 +207,7 @@ export function createPreviewEdit(app) {
 
   async function commit(built, key, path, block, next, { at = null } = {}) {
     let parent = null;
+    let change = null;
     const chapter = path.replace(/^chapters\//, "").replace(/\.md$/, "");
     const result = await app.gh().commitToBranch(built.repo, built.branch, async ({ readText, commitSha }) => {
       parent = commitSha;
@@ -198,8 +218,11 @@ export function createPreviewEdit(app) {
       const out = adding ? insertAfter(latest, anchorOf(block), next) : replaceBlock(latest, at ?? block, next);
       if (out.conflict) throw Object.assign(new Error("changed meanwhile"), { conflict: true });
       const message = adding ? `Add a paragraph to ${chapter} in the preview (Author Tools)` : `Edit ${chapter} in the preview (Author Tools)`;
+      change = out.text === latest ? null : { before: latest, after: out.text };
       return out.text === latest ? null : { message, putText: { [path]: out.text } };
     });
+    // Typing in one block, a pause after a pause, is one step to undo.
+    if (change) record(built, path, change.before, change.after, `type:${key}`);
     if (block.pending) {
       const anchor = anchorOf(block);
       reflect(path, anchor, anchor.text, `${anchor.text}\n\n${next}`);
@@ -301,6 +324,7 @@ export function createPreviewEdit(app) {
       let file = null;
       let listText = null;
       const anchor = after.block.pending ? anchorOf(after.block) : after.block;
+      let change = null;
       const result = await app.gh().commitToBranch(built.repo, built.branch, async ({ files, readText }) => {
         const latest = await readText(path);
         if (latest === null) throw new Error(`${path} isn't on ${built.branch} any more.`);
@@ -317,8 +341,11 @@ export function createPreviewEdit(app) {
           if (!out.conflict) listText = list;
         } else out = insertAfter(latest, anchor, figure);
         if (out.conflict) throw new Error("the part it goes in changed meanwhile, so it isn't clear where the picture goes. Try again");
+        change = { before: latest, after: out.text };
         return { message: `Add a picture to ${chapter} in the preview (Author Tools)`, put: { [file]: sha }, putText: { [path]: out.text } };
       });
+      // (Undoing it takes the picture out of the chapter; the file stays in images/.)
+      if (change) record(built, path, change.before, change.after, null);
       if (listText !== null) {
         reflect(path, after.block, after.block.text, listText);
         after.block.text = listText;
@@ -353,17 +380,18 @@ export function createPreviewEdit(app) {
     ol: "1. First step\n2. Second step",
     table: "| Heading | Heading |\n|---------|---------|\n| Text    | Text    |",
     quote: "> A quotation.",
-    note: "::: {.note}\nA note for readers.\n:::",
-    tip: "::: {.tip}\nA tip for readers.\n:::",
-    caution: "::: {.caution}\nSomething to be careful about.\n:::",
-    term: "::: {.term}\n**A term**: what it means.\n:::",
-    review: "::: {.review}\nA question to look back on this section.\n:::",
+    // A callout is a box around a blockquote: the page's styles are on `.note blockquote` and the like.
+    note: "::: {.note}\n> A note for readers.\n:::",
+    tip: "::: {.tip}\n> A tip for readers.\n:::",
+    caution: "::: {.caution}\n> Something to be careful about.\n:::",
+    term: "::: {.term}\n> **A term**: what it means.\n:::",
+    review: "::: {.review}\n> A question to look back on this section.\n:::",
     objectives: "::: {.learning}\nLearning Objectives\n\n::: {.objectives}\n1. First objective.\n2. Second objective.\n3. Third objective.\n:::\n:::",
   };
   const KIND_WORDS = { h2: "a heading", ul: "a list", ol: "steps", table: "a table", quote: "a quotation", objectives: "learning objectives" };
 
   /** One change to a chapter's markdown, saved as one commit after any save before it. */
-  function saveChange({ path, message, edit, done, failed, what }) {
+  function saveChange({ path, message, edit, done, failed, what, group = null, history = true }) {
     const built = app.built();
     if (!built) return s.queue;
     s.saving++;
@@ -372,14 +400,17 @@ export function createPreviewEdit(app) {
     s.queue = s.queue
       .then(async () => {
         let parent = null;
+        let change = null;
         const result = await app.gh().commitToBranch(built.repo, built.branch, async ({ readText, commitSha }) => {
           parent = commitSha;
           const latest = await readText(path);
           if (latest === null) throw new Error(`${path} isn't on ${built.branch} any more.`);
           const out = edit(latest);
           if (out.conflict) throw Object.assign(new Error("changed meanwhile"), { conflict: true });
+          change = out.text === latest ? null : { before: latest, after: out.text };
           return out.text === latest ? null : { message, putText: { [path]: out.text } };
         });
+        if (change && history) record(built, path, change.before, change.after, group);
         s.savedAt = Date.now();
         s.edits++;
         if (result) {
@@ -468,83 +499,50 @@ export function createPreviewEdit(app) {
     });
   }
 
-  /** Delete: the block goes from the chapter; Undo puts it back where it was. */
-  function deleteBlock({ key, prevKey, nextKey }) {
-    const found = blockFor(key);
-    if (!found) return tell({ type: "ab-put-back", key, what: "delete" });
-    const { path, block } = found;
-    if (block.pending) {
-      // Never saved: there's nothing to take out of the chapter.
-      s.added.delete(key);
-      return;
+  /** Delete: the blocks go from the chapter (Undo puts them back, with the bar's Undo or ⌘Z). */
+  function deleteBlocks({ keys, prevKey, nextKey }) {
+    const putBack = () => (keys || []).forEach((key) => tell({ type: "ab-put-back", key, what: "delete" }));
+    const found = (keys || []).map((key) => ({ key, ...blockFor(key) }));
+    if (!found.length || found.some((f) => !f.block)) return putBack();
+    // Never saved (a paragraph added and left empty): there's nothing to take out of the chapter.
+    for (const f of found.filter((x) => x.block.pending)) s.added.delete(f.key);
+    const real = found.filter((x) => !x.block.pending);
+    if (!real.length) return;
+    const path = real[0].path;
+    if (real.some((f) => f.path !== path)) {
+      fail("Those are in different chapters: delete them one chapter at a time.");
+      return putBack();
     }
-    const prev = prevKey ? atLevelOf(block, blockFor(prevKey)) : null;
-    const next = nextKey ? atLevelOf(block, blockFor(nextKey)) : null;
+    const first = real[0].block.text.split("\n").find((line) => line.trim() && !/^:::/.test(line)) || "";
+    const words = first.replace(/^[#>\s]+|^\s*([-*+]|\d+[.)])\s+|[*_`|]/g, "").trim();
     saveChange({
       path,
       what: "delete that",
       message: `Delete from ${chapterOf(path)} in the preview (Author Tools)`,
-      edit: (latest) => replaceBlock(latest, block, ""),
+      edit: (latest) => removeBlocks(latest, real.map((f) => f.block)),
       done: () => {
-        reflect(path, block, block.text, "");
-        s.undo = { key, path, block, prev: prev ? placeAfter(prev) : null, next: next && !next.block.pending ? next.block : null };
+        for (const f of real) reflect(path, f.block, f.block.text, "");
+        s.undo = { label: real.length > 1 ? `${real.length} blocks` : `“${words.length > 48 ? `${words.slice(0, 46)}…` : words}”` };
         renderUndo();
       },
-      failed: () => tell({ type: "ab-put-back", key, what: "delete" }),
+      failed: putBack,
     });
-  }
-
-  /**
-   * The block a neighbour on the page stands for, at the level of the block deleted: a component's script can
-   * rearrange its box on the page so that a block inside it seems to stand beside the box's neighbours.
-   */
-  function atLevelOf(block, found) {
-    if (!found || found.block.pending || !/^\d+(\.\d+)*$/.test(block.id) || !/^\d+(\.\d+)*$/.test(found.block.id)) return found;
-    const depth = block.id.split(".").length;
-    const id = found.block.id.split(".").slice(0, depth).join(".");
-    if (id === found.block.id) return found;
-    const outer = blocksOf(found.path).find((b) => b.id === id);
-    return outer ? { path: found.path, block: outer } : found;
   }
 
   function renderUndo() {
-    const u = s.undo;
-    $("edit-undo").hidden = !u || (!u.prev && !u.next);
-    if (!u) return;
-    const first = u.block.text.split("\n").find((line) => line.trim() && !/^:::/.test(line)) || "";
-    const words = first.replace(/^[#>\s]+|^\s*([-*+]|\d+[.)])\s+|[*_`|]/g, "").trim();
-    $("edit-undo-text").textContent = `Deleted “${words.length > 48 ? `${words.slice(0, 46)}…` : words}”.`;
+    $("edit-undo").hidden = !s.undo || !historyReady() || !s.history.done.length;
+    if (s.undo) $("edit-undo-text").textContent = `Deleted ${s.undo.label}.`;
   }
 
-  $("edit-undo-go").addEventListener("click", () => {
-    const u = s.undo;
-    if (!u) return;
-    s.undo = null;
-    renderUndo();
-    saveChange({
-      path: u.path,
-      what: "undo that",
-      message: `Undo a delete in ${chapterOf(u.path)} in the preview (Author Tools)`,
-      edit: (latest) => (u.prev ? insertAfter(latest, u.prev, u.block.text) : insertBefore(latest, u.next, u.block.text)),
-      done: () => {
-        if (u.prev) reflect(u.path, u.prev, u.prev.text, `${u.prev.text}\n\n${u.block.text}`);
-        else reflect(u.path, u.next, u.next.text, `${u.block.text}\n\n${u.next.text}`);
-        tell({ type: "ab-restore", key: u.key });
-      },
-      failed: () => {
-        s.undo = u;
-        renderUndo();
-      },
-    });
-  });
+  $("edit-undo-go").addEventListener("click", () => stepHistory(false));
 
-  /** A block moved in the page (Up, Down, or dragged): before or after another. */
-  function moveTo({ key, anchorKey, where }) {
-    const found = blockFor(key);
+  /** Blocks moved in the page (Up, Down, or dragged): before or after another, keeping their order. */
+  function moveTo({ keys, anchorKey, where }) {
+    const putBack = () => (keys || []).forEach((key) => tell({ type: "ab-put-back", key, what: "move" }));
+    const found = (keys || []).map((key) => blockFor(key));
     const other = blockFor(anchorKey);
-    const putBack = () => tell({ type: "ab-put-back", key, what: "move" });
-    if (!found || !other || found.path !== other.path) return putBack();
-    if (found.block.pending) {
+    if (!found.length || !other || found.some((f) => !f || f.path !== other.path)) return putBack();
+    if (found.some((f) => f.block.pending)) {
       fail("Type something in the new paragraph first, then move it.");
       return putBack();
     }
@@ -554,24 +552,150 @@ export function createPreviewEdit(app) {
       anchor = anchorOf(anchor);
       side = "after";
     }
-    if (!anchor) return putBack();
+    if (!anchor || anchor.top) return putBack();
+    const blocks = found.map((f) => f.block);
+    const path = other.path;
     saveChange({
-      path: found.path,
+      path,
       what: "move that",
-      message: `Move a block in ${chapterOf(found.path)} in the preview (Author Tools)`,
-      edit: (latest) => moveBlock(latest, found.block, anchor, side),
+      message: `Move ${blocks.length > 1 ? `${blocks.length} blocks` : "a block"} in ${chapterOf(path)} in the preview (Author Tools)`,
+      edit: (latest) => moveBlocks(latest, blocks, anchor, side),
       done: () => {
-        const b = found.block;
-        reflect(found.path, b, b.text, "");
-        reflect(found.path, anchor, anchor.text, side === "after" ? `${anchor.text}\n\n${b.text}` : `${b.text}\n\n${anchor.text}`);
-        // It's in the boxes its new neighbour is in now.
-        b.inside = ancestorsOf(found.path, anchor);
-        b.detached = true;
-        tell({ type: "ab-moved", key });
+        const joined = blocks.map((b) => b.text).join("\n\n");
+        for (const b of blocks) reflect(path, b, b.text, "");
+        reflect(path, anchor, anchor.text, side === "after" ? `${anchor.text}\n\n${joined}` : `${joined}\n\n${anchor.text}`);
+        // They're in the boxes their new neighbour is in now.
+        const inside = ancestorsOf(path, anchor);
+        for (const b of blocks) Object.assign(b, { inside, detached: true });
+        tell({ type: "ab-moved", keys });
       },
       failed: putBack,
     });
   }
+
+  /** A callout changed to another kind (note, tip, caution, term, review): its first line. */
+  function setCallout({ key, kind, was }) {
+    const reset = () => tell({ type: "ab-callout-reset", key, kind: was });
+    const found = blockFor(key);
+    if (!found || found.block.pending) return reset();
+    const text = withCalloutKind(found.block.text, kind);
+    if (text === null) {
+      fail("That box isn't a callout the page has a kind for, so its kind can't change here.");
+      return reset();
+    }
+    saveChange({
+      path: found.path,
+      what: "change the callout",
+      message: `Change a callout to ${kind} in ${chapterOf(found.path)} in the preview (Author Tools)`,
+      edit: (latest) => replaceBlock(latest, found.block, text),
+      done: () => {
+        reflect(found.path, found.block, found.block.text, text);
+        found.block.text = text;
+      },
+      failed: reset,
+    });
+  }
+
+  // ----- Undo and redo -------------------------------------------------------------------------------------
+
+  /** Whether the changes remembered are this book's, on the draft shown. */
+  function historyReady() {
+    const built = app.built();
+    return Boolean(built) && s.history.where === `${built.repo}@${built.branch}`;
+  }
+
+  /** A change saved: it can be undone. Typing in one block, a pause after a pause, is one step. */
+  function record(built, path, before, after, group) {
+    if (before === after) return;
+    const h = s.history;
+    const where = `${built.repo}@${built.branch}`;
+    if (h.where !== where) Object.assign(h, { where, done: [], undone: [] });
+    const last = h.done.at(-1);
+    const now = Date.now();
+    if (group && last && last.group === group && last.path === path && now - last.at < 20_000) Object.assign(last, { after, at: now });
+    else {
+      h.done.push({ path, before, after, group, at: now });
+      if (h.done.length > 100) h.done.shift();
+    }
+    h.undone = [];
+    renderBar();
+  }
+
+  /** Asks the page to finish what's being typed, so it's saved (and remembered) before an undo. */
+  function flush() {
+    return new Promise((resolve) => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const timer = setTimeout(() => {
+        s.flushes.delete(id);
+        app.log("The preview didn't say what was being typed; going on without it.", "err");
+        resolve();
+      }, 1500);
+      s.flushes.set(id, () => {
+        clearTimeout(timer);
+        s.flushes.delete(id);
+        resolve();
+      });
+      tell({ type: "ab-flush", id });
+    });
+  }
+
+  /** Undo (or redo): the last change is made the other way round, saved, and the preview built again where it was. */
+  async function stepHistory(redo, { flush: ask = true } = {}) {
+    if (s.undoing || !s.on) return;
+    if (!historyReady()) {
+      s.history.done = [];
+      s.history.undone = [];
+      return renderBar();
+    }
+    s.undoing = true;
+    renderBar();
+    try {
+      if (ask) await flush();
+      await s.changing;
+      await s.queue;
+      const h = s.history;
+      const list = redo ? h.undone : h.done;
+      const entry = list.pop();
+      if (!entry) return;
+      const [from, to] = redo ? [entry.before, entry.after] : [entry.after, entry.before];
+      let ok = false;
+      await saveChange({
+        path: entry.path,
+        what: redo ? "redo that" : "undo that",
+        message: `${redo ? "Redo" : "Undo"} a change to ${chapterOf(entry.path)} in the preview (Author Tools)`,
+        edit: (latest) => retarget(latest, from, to),
+        history: false,
+        done: () => {
+          ok = true;
+        },
+      });
+      if (!ok) {
+        list.push(entry);
+        return;
+      }
+      (redo ? h.done : h.undone).push(entry);
+      s.undo = null;
+      renderUndo();
+      // The page is built again from what's saved, and opens where the author was.
+      s.restore = true;
+      await app.rebuild(s.page.replace(/^\/p\/[^/]+\//, "") || null);
+    } catch (err) {
+      fail(`Couldn't ${redo ? "redo" : "undo"} that: ${err.message}`);
+    } finally {
+      s.undoing = false;
+      renderBar();
+    }
+  }
+
+  // ⌘Z and ⇧⌘Z (Ctrl+Z, Ctrl+Y) here, when nothing in this page is being typed in; in the preview, the page asks.
+  window.addEventListener("keydown", (event) => {
+    if (!s.on || event.altKey || !(event.metaKey || event.ctrlKey)) return;
+    const key = event.key.toLowerCase();
+    if (key !== "z" && key !== "y") return;
+    if (event.target.closest?.("input, textarea, select, [contenteditable=true]")) return;
+    event.preventDefault();
+    stepHistory(key === "y" || event.shiftKey);
+  });
 
   // The bar above the preview.
   const bar = $("edit-bar");
@@ -595,7 +719,12 @@ export function createPreviewEdit(app) {
       barPicker.value = "";
       barPicker.click();
     } else if (button.dataset.insert) tell({ type: "ab-command", command: "insert", kind: button.dataset.insert });
+    else if (button.dataset.command === "undo" || button.dataset.command === "redo") stepHistory(button.dataset.command === "redo");
     else if (button.dataset.command) tell({ type: "ab-command", command: button.dataset.command });
+  });
+  $("edit-callout-type").addEventListener("change", (event) => {
+    const kind = event.target.value;
+    if (kind && s.on) tell({ type: "ab-command", command: "callout-type", kind });
   });
   $("edit-callout").addEventListener("change", (event) => {
     const kind = event.target.value;
@@ -608,8 +737,18 @@ export function createPreviewEdit(app) {
     const t = s.target;
     bar.querySelector('[data-command="up"]').disabled = !t?.up;
     bar.querySelector('[data-command="down"]').disabled = !t?.down;
-    bar.querySelector('[data-command="delete"]').disabled = !t;
-    bar.title = t ? `New things go after “${t.label}”` : "New things go at the end of the chapter: select something to add after it";
+    bar.querySelector('[data-command="delete"]').disabled = !t || t.title;
+    const ready = historyReady() && !s.undoing;
+    bar.querySelector('[data-command="undo"]').disabled = !ready || !s.history.done.length;
+    bar.querySelector('[data-command="redo"]').disabled = !ready || !s.history.undone.length;
+    const type = $("edit-callout-type");
+    type.disabled = !t?.callout;
+    type.value = t?.callout || "";
+    bar.title = t?.title
+      ? "New things go under the chapter's title"
+      : t
+        ? `New things go after ${t.count > 1 ? `the last of the ${t.count} selected` : `“${t.label}”`}`
+        : "New things go at the end of the chapter: select something to add after it";
   }
 
   function fail(message) {

@@ -46,6 +46,7 @@ export function createPreviewView(app) {
   let items = []; // the check's problems in plain words, for the preview showing
   let visible = false;
   let timer = null;
+  let reopen = null; // the page the next build opens on (after an undo, the page the author was on)
 
   // ----- The header: what's showing, and choosing something else -----------
 
@@ -148,6 +149,11 @@ export function createPreviewView(app) {
       if (built) built.sha = sha;
     },
     showNewWriting: () => refresh({ force: true }).catch((err) => app.log(`Couldn't show the new writing: ${err.message}`, "err")),
+    /** Builds again from what's saved, and opens on the page the author was on. */
+    rebuild(page) {
+      reopen = page;
+      return refresh({ force: true });
+    },
   });
 
   function renderMode() {
@@ -386,7 +392,9 @@ export function createPreviewView(app) {
         return;
       }
       progress("Showing the preview…");
-      const url = await showPreview({ iframe: $("preview-frame"), gh: app.gh(), source, site: result.site, audio: narration });
+      const open = reopen;
+      reopen = null;
+      const url = await showPreview({ iframe: $("preview-frame"), gh: app.gh(), source, site: result.site, audio: narration, open });
       if (app.repo() !== repo) return;
       built = { repo, branch, sha: source.commitSha, savedAt: source.savedAt, texts: source.texts };
       edit.reset();

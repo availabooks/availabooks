@@ -197,9 +197,10 @@ function previewFrame(iframe) {
  * @param {import("../book-source.js").BookSource} options.source
  * @param {object} options.site - The worker's site (lists of [key, value]).
  * @param {{ files: Record<string, { sha: string }> }} [options.audio]
+ * @param {string | null} [options.open] - The page to open on, such as "full/1.html" (else the first page).
  * @returns {Promise<string>} The preview's address, to open in a new tab.
  */
-export async function showPreview({ iframe, gh, source, site, audio }) {
+export async function showPreview({ iframe, gh, source, site, audio, open = null }) {
   const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const keep = [...lazyFiles.keys()].slice(-(KEEP_PREVIEWS - 1));
   for (const old of [...lazyFiles.keys()]) if (!keep.includes(old)) lazyFiles.delete(old);
@@ -218,7 +219,7 @@ export async function showPreview({ iframe, gh, source, site, audio }) {
     }
     return null;
   });
-  return previewFrame(iframe).show({ id, files: site.files.map(withEditor), keep });
+  return previewFrame(iframe).show({ id, files: site.files.map(withEditor), keep, open });
 }
 
 // Chapter pages whose blocks are marked for editing (js/edit-blocks.js) get the preview site's editor,
