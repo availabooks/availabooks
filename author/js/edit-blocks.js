@@ -290,3 +290,83 @@ export function restoreAtoms(markdown, atoms) {
   if (found.some((n) => n >= atoms.length) || new Set(found).size !== found.length) return null;
   return String(markdown).replace(ATOM_TOKEN, (_, n) => atoms[Number(n)]);
 }
+
+// ----- Moving and adding blocks ------------------------------------------------------------------------
+
+/** Finds a block in latest as replaceBlock does: its first line, or -1. */
+function findBlock(lines, block) {
+  const want = block.text.split("\n");
+  let found = -1;
+  for (let i = 0; i + want.length <= lines.length; i++) {
+    if (!want.every((line, k) => lines[i + k] === line)) continue;
+    if (i > 0 && lines[i - 1].trim() && !isMark(lines[i - 1]) && !DIV.test(lines[i - 1])) continue;
+    if (i + want.length < lines.length && lines[i + want.length].trim() && !DIV.test(lines[i + want.length])) continue;
+    if (found < 0 || Math.abs(i - block.start) < Math.abs(found - block.start)) found = i;
+  }
+  return found;
+}
+
+/** Adds a new block before a block (found as replaceBlock finds it). */
+export function insertBefore(latest, block, addition) {
+  const extra = addition.replace(/\r\n/g, "\n").replace(/^\n+|\s+$/g, "");
+  if (!extra) return { text: latest };
+  return replaceBlock(latest, block, `${extra}\n\n${block.text}`);
+}
+
+/**
+ * Moves a block to just after (or before) another, in one change: both are found in the chapter as it is now.
+ * @param {{ start: number, text: string }} block - The block to move.
+ * @param {{ start: number, text: string }} anchor - The block it goes next to.
+ * @param {"after" | "before"} where
+ * @returns {{ text: string } | { conflict: true }}
+ */
+export function moveBlock(latest, block, anchor, where = "after") {
+  const lines = String(latest).split(/\r\n|\n|\r/);
+  if (findBlock(lines, block) < 0 || findBlock(lines, anchor) < 0) return { conflict: true };
+  const removed = replaceBlock(latest, block, "");
+  if (removed.conflict) return removed;
+  // Where the anchor is, once the block is out: its start moves up if the block was above it.
+  const blockAt = findBlock(lines, block);
+  const shift = blockAt < anchor.start ? block.text.split("\n").length + 1 : 0;
+  const moved = { ...anchor, start: Math.max(0, anchor.start - shift) };
+  return where === "before" ? insertBefore(removed.text, moved, block.text) : insertAfter(removed.text, moved, block.text);
+}
+
+const ITEM = /^(\s*)([-*+]|\d+[.)])(\s+)/;
+
+/**
+ * A list's markdown with a picture (or any block) inside one of its items: after the item's own lines, indented to
+ * its words, so it stays in that item and the numbering carries on. Blank lines around it make the list a loose
+ * one (a little more space between items), which a picture inside an item needs.
+ * @param {string} list - The list block's markdown.
+ * @param {number} index - Which of the list's own items (0 first), not counting items of lists inside it.
+ * @returns {string | null} null when the list doesn't have that item.
+ */
+export function withBlockInItem(list, index, addition) {
+  const lines = String(list).split("\n");
+  const first = ITEM.exec(lines[0]);
+  if (!first) return null;
+  const base = first[1].length;
+  const starts = [];
+  lines.forEach((line, i) => {
+    const m = ITEM.exec(line);
+    if (m && m[1].length === base) starts.push(i);
+  });
+  if (index < 0 || index >= starts.length) return null;
+  const m = ITEM.exec(lines[starts[index]]);
+  const pad = " ".repeat(m[1].length + m[2].length + m[3].length);
+  let end = index + 1 < starts.length ? starts[index + 1] : lines.length;
+  while (end > starts[index] + 1 && !lines[end - 1].trim()) end--;
+  const inserted = String(addition).trim().split("\n").map((line) => (line ? pad + line : line));
+  const after = lines.slice(end);
+  while (after.length && !after[0].trim()) after.shift();
+  return [...lines.slice(0, end), "", ...inserted, ...(after.length ? ["", ...after] : [])].join("\n");
+}
+
+/** Which of a list's own items an item is, counting from 0 (the page gives it; this checks it's there). */
+export function itemCount(list) {
+  const lines = String(list).split("\n");
+  const first = ITEM.exec(lines[0]);
+  if (!first) return 0;
+  return lines.filter((line) => ITEM.exec(line)?.[1].length === first[1].length).length;
+}

@@ -325,6 +325,33 @@
             <div class="preview-main">
               <ul id="preview-steps" class="steps" aria-live="polite" hidden></ul>
               <p id="preview-status" class="hint" role="status"></p>
+              <!-- In Edit: add any kind of block after the one selected, and move or delete it (js/views/preview-edit.js). -->
+              <div id="edit-bar" class="edit-bar" role="toolbar" aria-label="Add and arrange" hidden>
+                <span class="edit-bar-label">Add</span>
+                <button type="button" data-insert="p" title="A new paragraph">¶ Paragraph</button>
+                <button type="button" data-insert="h2" title="A new section heading">H Heading</button>
+                <button type="button" data-insert="ul" title="A bulleted list">• List</button>
+                <button type="button" data-insert="ol" title="A numbered list, such as steps">1. Steps</button>
+                <button type="button" data-insert="table" title="A table with a header row">▦ Table</button>
+                <button type="button" data-insert="picture" title="A picture from your computer; in a list, it goes in the item you're in">▣ Picture</button>
+                <label class="edit-bar-select" title="A callout box">
+                  <span class="sr-only">Callout</span>
+                  <select id="edit-callout">
+                    <option value="">☐ Callout…</option>
+                    <option value="note">Note</option>
+                    <option value="tip">Tip</option>
+                    <option value="caution">Caution</option>
+                    <option value="term">Term</option>
+                    <option value="review">Review</option>
+                    <option value="objectives">Learning objectives</option>
+                  </select>
+                </label>
+                <button type="button" data-insert="quote" title="A quotation">“ Quote</button>
+                <span class="edit-bar-gap" aria-hidden="true"></span>
+                <button type="button" data-command="up" title="Move the selected block up">↑ Up</button>
+                <button type="button" data-command="down" title="Move the selected block down">↓ Down</button>
+                <button type="button" data-command="delete" class="danger" title="Delete the selected block">Delete</button>
+              </div>
               <div class="preview-card building" id="preview-card" aria-busy="true">
                 <!-- In phone view, the preview sits in a phone's frame at a phone's width. -->
                 <div id="preview-device" class="device">
@@ -344,7 +371,7 @@
                         id="preview-frame"
                         title="Book preview"
                         sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
-                        allow="clipboard-write; fullscreen; autoplay"
+                        allow="clipboard-write; fullscreen; autoplay; focus-without-user-activation"
                       ></iframe>
                       <!-- While the book builds: a page's shape where it will be. -->
                       <div class="preview-ghost" aria-hidden="true">
@@ -373,6 +400,10 @@
                     <button id="edit-start-cancel" type="button">Not now</button>
                   </div>
                 </div>
+                <div id="edit-undo" class="edit-note" hidden>
+                  <p id="edit-undo-text"></p>
+                  <button id="edit-undo-go" type="button">Undo</button>
+                </div>
                 <div id="edit-new-writing" class="edit-note" hidden>
                   <p>Your AI saved new writing while you were editing.</p>
                   <button id="edit-show-new" type="button">Show it</button>
@@ -398,6 +429,10 @@
                   <p>Paragraphs, headings, lists and captions, in place: click one and type. Bold, italic and links are on the
                     toolbar. Anything with more to it, such as a callout, a quiz or a paragraph with a footnote, opens here as text.
                     Each change saves to the draft a moment after you stop typing.</p>
+                  <p>The bar above the preview adds a paragraph, heading, list, steps, table, picture, callout or quote after the
+                    part you selected (or at the end of the chapter). In a list, Picture puts it in the step you're in. Drag the
+                    grip ⠿ beside anything to move it; click the grip to select the whole thing, then use Up, Down or Delete
+                    (or the Delete key, and Alt+↑/↓). A delete can be undone here.</p>
                   <p>Bigger changes, such as a new section or chapter, are quicker with your AI: <a id="edit-ai" target="_blank" rel="noopener"></a>.</p>
                 </details>
               </section>

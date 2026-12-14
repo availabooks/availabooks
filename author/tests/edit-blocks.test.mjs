@@ -197,3 +197,32 @@ test("the preview site's QR code maker is the reader's", async () => {
     "copy runtime/system/qrcode.js to preview-host/public/ again",
   );
 });
+
+test("moving a block, and adding one before another", async () => {
+  const { moveBlock, insertBefore, allBlocks } = await import("../js/edit-blocks.js");
+  const text = "# T\n\nA.\n\nB.\n\n::: {.note}\nN.\n:::\n\nC.\n";
+  const [, a, b, note, , c] = allBlocks(text);
+  assert.equal(moveBlock(text, a, c).text, "# T\n\nB.\n\n::: {.note}\nN.\n:::\n\nC.\n\nA.\n");
+  assert.equal(moveBlock(text, c, a, "before").text, "# T\n\nC.\n\nA.\n\nB.\n\n::: {.note}\nN.\n:::\n");
+  assert.equal(moveBlock(text, note, a, "before").text, "# T\n\n::: {.note}\nN.\n:::\n\nA.\n\nB.\n\nC.\n");
+  assert.equal(insertBefore(text, b, "New.").text, "# T\n\nA.\n\nNew.\n\nB.\n\n::: {.note}\nN.\n:::\n\nC.\n");
+  // A block that changed meanwhile can't be moved.
+  assert.deepEqual(moveBlock(text.replace("B.", "B!"), b, c), { conflict: true });
+  // Into a box, after the block inside it.
+  const inner = allBlocks(text).find((x) => x.id === "3.0");
+  assert.equal(moveBlock(text, c, inner).text, "# T\n\nA.\n\nB.\n\n::: {.note}\nN.\n\nC.\n:::\n");
+});
+
+test("a picture inside a list's item", async () => {
+  const { withBlockInItem, itemCount } = await import("../js/edit-blocks.js");
+  const steps = "1. Open the app.\n2. Click **Settings**.\n   - a sub point\n3. Save.";
+  assert.equal(itemCount(steps), 3);
+  assert.equal(
+    withBlockInItem(steps, 1, "![The settings screen](images/s.png)"),
+    "1. Open the app.\n2. Click **Settings**.\n   - a sub point\n\n   ![The settings screen](images/s.png)\n\n3. Save.",
+  );
+  assert.equal(withBlockInItem(steps, 2, "![x](images/x.png)"), "1. Open the app.\n2. Click **Settings**.\n   - a sub point\n3. Save.\n\n   ![x](images/x.png)");
+  assert.equal(withBlockInItem("- a\n- b", 0, "![x](y.png)"), "- a\n\n  ![x](y.png)\n\n- b");
+  assert.equal(withBlockInItem("- a", 3, "x"), null);
+  assert.equal(withBlockInItem("Not a list.", 0, "x"), null);
+});
