@@ -354,7 +354,12 @@ export function createPreviewView(app) {
     $("preview-publish").disabled = on || !showingNow();
   }
 
-  async function build() {
+  /**
+   * Builds and shows the branch. Returns what the check found (for the AI assistant, which asks for builds through
+   * js/assistant-channel.js); with rethrow, a failure is thrown after it's shown, instead of only shown.
+   * @returns {Promise<{ repo, branch, commit, report, buildError, chapterCount?, missingClips? } | undefined>}
+   */
+  async function build({ rethrow = false } = {}) {
     const repo = app.repo();
     const branch = app.branch();
     if (!repo || !branch || app.isBusy()) return;
@@ -383,19 +388,22 @@ export function createPreviewView(app) {
         { source, template, slug: where.slug, target: "pages", clips: narration.clips, buildTexts },
         (text) => progress(text, { detail: true }),
       );
-      if (app.repo() !== repo) return;
+      const outcome = { repo, branch, commit: source.commitSha, report: result.report, buildError: result.buildError || null };
+      if (app.repo() !== repo) return outcome;
       renderProblems(source, result.report, config);
       if (result.buildError) {
         steps.fail(`The book didn't build: ${result.buildError}`);
         $("preview-status").textContent = "The book didn't build, so there's nothing to show. Ask your AI to fix what's listed here.";
         app.log(`Preview of ${branch} failed: ${result.buildError}`, "err");
-        return;
+        return outcome;
       }
+      outcome.chapterCount = result.site.chapterCount;
+      outcome.missingClips = config.audioEnabled ? result.site.missingClips.length : 0;
       progress("Showing the preview…");
       const open = reopen;
       reopen = null;
       const url = await showPreview({ iframe: $("preview-frame"), gh: app.gh(), source, site: result.site, audio: narration, open });
-      if (app.repo() !== repo) return;
+      if (app.repo() !== repo) return outcome;
       built = { repo, branch, sha: source.commitSha, savedAt: source.savedAt, texts: source.texts };
       edit.reset();
       $("preview-open").href = url;
@@ -409,15 +417,47 @@ export function createPreviewView(app) {
         `Built ${result.site.chapterCount} chapter page(s) in ${seconds}s, from what was saved ${savedAgo(source.savedAt) || "last"}.` +
         (missing && config.audioEnabled ? ` ${missing} narration clip(s) aren't recorded yet.` : "");
       app.log(`Previewed ${repo} ${branch} (${source.commitSha.slice(0, 7)}).`, "ok");
+      return outcome;
     } catch (err) {
       steps.fail(err.message);
       $("problems-card").removeAttribute("aria-busy");
       $("problems-title").textContent = "Couldn't check the book";
       $("problems-text").textContent = err.message;
       app.log(`Preview failed: ${err.message}`, "err");
+      if (rethrow) throw err;
     } finally {
       app.busy(false);
       if (app.repo() === repo) setBuilding(false);
+    }
+  }
+
+  /**
+   * Builds and checks a branch without showing it: a build the AI assistant asked for, of a branch other than the one
+   * open. Only the log says so.
+   * @returns {Promise<{ repo, branch, commit, report, buildError, chapterCount?, missingClips? }>}
+   */
+  async function checkQuietly(repo, branch) {
+    app.busy(true);
+    try {
+      const source = await loadBookSource(app.gh(), repo, branch, { progress: () => {} });
+      const config = JSON.parse(source.texts["config.json"]);
+      const where = await publishTarget(repo, config);
+      const [template, narration] = await Promise.all([fetchTemplate(config), loadAudio(app.gh(), repo)]);
+      const result = await runBuild({ source, template, slug: where.slug, target: "pages", clips: narration.clips }, () => {});
+      const outcome = { repo, branch, commit: source.commitSha, report: result.report, buildError: result.buildError || null };
+      if (result.buildError) {
+        app.log(`Preview of ${branch} failed: ${result.buildError}`, "err");
+        return outcome;
+      }
+      outcome.chapterCount = result.site.chapterCount;
+      outcome.missingClips = config.audioEnabled ? result.site.missingClips.length : 0;
+      app.log(`Built and checked ${repo} ${branch} (${source.commitSha.slice(0, 7)}) for your AI assistant.`, "ok");
+      return outcome;
+    } catch (err) {
+      app.log(`Preview failed: ${err.message}`, "err");
+      throw err;
+    } finally {
+      app.busy(false);
     }
   }
 
@@ -494,6 +534,12 @@ export function createPreviewView(app) {
 
     /** Edits still saving. */
     isDirty: () => edit.busy(),
+
+    /** Builds the open book and branch now and shows it, and says what the check found (for the AI assistant). */
+    buildNow: () => build({ rethrow: true }),
+
+    /** Builds and checks another book or branch without showing it. */
+    checkQuietly,
 
     /** The author left the Preview tab: stop watching for new writing. */
     hide() {

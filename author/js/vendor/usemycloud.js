@@ -11,11 +11,11 @@
 // With { encrypt: true }, values and files are locked in the browser before they
 // are sent, with a key only the visitor's own devices can unlock.
 
-export const SDK_VERSION = '0.5.0';
+export const SDK_VERSION = '0.8.0';
 
 const SESSION_KEY = 'usemycloud:session';
 const HUB_KEY = 'usemycloud:hub';
-const SCOPES = ['data', 'files', 'ai'];
+const SCOPES = ['data', 'files', 'ai', 'channel'];
 const NAME_RE = /^[A-Za-z0-9._~-]{1,128}$/;
 const SUBDOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 // Aliases: the hub picks a current model, so sites keep working as Cloudflare retires models.
@@ -398,7 +398,7 @@ function encodePath(path) {
 export class UseMyCloud extends EventTarget {
   /**
    * @param {object} [options]
-   * @param {string[]} [options.scopes]  what to ask for: any of "data", "files", "ai" (default ["data"])
+   * @param {string[]} [options.scopes]  what to ask for: any of "data", "files", "ai", "channel" (default ["data"])
    * @param {boolean} [options.encrypt]  lock values and files in the browser before saving them (default false)
    * @param {Storage} [options.storage]  where to remember the connection (default localStorage)
    * @param {Storage} [options.sharedStorage]  where to keep a shared-computer connection (default sessionStorage)
@@ -419,6 +419,18 @@ export class UseMyCloud extends EventTarget {
     this.db = new CloudDb(this);
     this.files = new CloudFiles(this);
     this.ai = new CloudAi(this);
+    this.worker = new CloudWorker(this);
+  }
+
+  /**
+   * A channel to an app installed in the visitor's cloud that names this site as a companion (needs the
+   * "channel" scope). Messages from the app are someone else's code talking: treat them as data.
+   * @param {string} app the app's package id, such as "owner/name" (or, for an app the visitor built, its name)
+   * @returns {CloudChannel}
+   */
+  channel(app) {
+    if (typeof app !== 'string' || !app.trim()) throw new CloudError('invalid_peer', 'Name the app by its package id, such as "owner/name".');
+    return new CloudChannel(this, app.trim());
   }
 
   /** True when this site has a token for the visitor's hub. */
@@ -803,7 +815,7 @@ export class UseMyCloud extends EventTarget {
 
   /**
    * The hub's capabilities report for this site: { origin, scopes, features,
-   * files: {used, quota} | null, store, capabilities: { data, files, share, ai, encryption, export } }
+   * files: {used, quota} | null, store, capabilities: { data, files, share, ai, encryption, export, worker, channel } }
    */
   me() {
     return this.request('/api/v1/me');
@@ -885,7 +897,7 @@ export class UseMyCloud extends EventTarget {
   }
 
   /** Low-level authenticated call to the hub API. Most apps use db / files / ai instead. */
-  async request(path, { method = 'GET', json, body, headers = {}, as = 'json' } = {}) {
+  async request(path, { method = 'GET', json, body, headers = {}, as = 'json', signal } = {}) {
     const session = this._session;
     if (!session) throw new CloudError('not_connected', 'Connect to your cloud first.');
     const h = { Authorization: `Bearer ${session.token}`, ...headers };
@@ -896,8 +908,9 @@ export class UseMyCloud extends EventTarget {
     }
     let res;
     try {
-      res = await this._fetch(session.hub + path, { method, headers: h, body: payload });
-    } catch {
+      res = await this._fetch(session.hub + path, { method, headers: h, body: payload, ...(signal ? { signal } : {}) });
+    } catch (err) {
+      if (signal && signal.aborted) throw new CloudError('cancelled', 'Stopped.');
       throw new CloudError('network', 'Could not reach your cloud. Check your connection and try again.');
     }
     if (!res.ok) {
@@ -988,8 +1001,8 @@ class Collection {
     return `/api/v1/data/${this.name}${key === undefined ? '' : `/${checkName(key, 'key')}`}`;
   }
 
-  async _seal(key, value) {
-    if (!this._cloud.encrypt) return value;
+  async _seal(key, value, encrypt = true) {
+    if (!this._cloud.encrypt || !encrypt) return value;
     return sealValue(await this._cloud._key(), value, aad('data', this.name, key));
   }
 
@@ -1011,10 +1024,14 @@ class Collection {
     return this._open(key, stored);
   }
 
-  /** Saves any JSON value (up to 512 KB as stored; encryption adds about a third). Returns { key, updatedAt }. */
-  put(key, value) {
+  /**
+   * Saves any JSON value (up to 512 KB as stored; encryption adds about a third). Returns { key, updatedAt }.
+   * @param {{encrypt?: boolean}} [options] encrypt: false saves this one value unlocked on an encrypting
+   *   site (it still reads back as usual).
+   */
+  put(key, value, { encrypt = true } = {}) {
     const path = this._path(key); // validates now, before anything async
-    return this._seal(key, value).then((json) => this._cloud.request(path, { method: 'PUT', json }));
+    return this._seal(key, value, encrypt).then((json) => this._cloud.request(path, { method: 'PUT', json }));
   }
 
   /**
@@ -1090,10 +1107,11 @@ class CloudFiles {
   /**
    * @param {string} path e.g. "photos/cat.jpg"
    * @param {Blob|ArrayBuffer|Uint8Array|string} data
-   * @param {{contentType?: string, ifMatch?: string, ifNoneMatch?: '*'}} [options]
+   * @param {{contentType?: string, ifMatch?: string, ifNoneMatch?: '*', encrypt?: boolean}} [options]
    *   ifMatch: save only over that version (the etag from upload or list), else a
    *   CloudError with status 412 "precondition_failed", so two devices can't
    *   silently overwrite each other. ifNoneMatch: '*' saves only if no file exists yet.
+   *   encrypt: false saves this one file unlocked on an encrypting site (it still downloads as usual).
    * @returns {Promise<{path, size, etag, uploaded}>} uploaded is an ISO time, as in list()
    */
   upload(path, data, options = {}) {
@@ -1101,7 +1119,7 @@ class CloudFiles {
     return this._upload(path, data, options);
   }
 
-  async _upload(path, data, { contentType, ifMatch, ifNoneMatch } = {}) {
+  async _upload(path, data, { contentType, ifMatch, ifNoneMatch, encrypt = true } = {}) {
     const conditions = {};
     if (ifMatch) conditions['If-Match'] = ifMatch;
     if (ifNoneMatch) conditions['If-None-Match'] = ifNoneMatch;
@@ -1109,7 +1127,7 @@ class CloudFiles {
       contentType ||
       (data instanceof Blob && data.type) ||
       (typeof data === 'string' ? 'text/plain;charset=utf-8' : 'application/octet-stream');
-    if (this._cloud.encrypt) {
+    if (this._cloud.encrypt && encrypt) {
       const sealed = await sealFile(await this._cloud._key(), await toBytes(data), type, aad('file', path));
       return this._put(path, new Blob([sealed], { type: 'application/octet-stream' }), undefined, conditions);
     }
@@ -1213,6 +1231,227 @@ class CloudAi {
   }
 }
 
+const CHANNEL_STOPS = new Set(['scope_missing', 'not_installed', 'not_paired', 'not_connected', 'token_revoked', 'token_expired', 'origin_mismatch']);
+const HIDDEN_PAUSE_MS = 5 * 60 * 1000;
+
+/**
+ * Messages between this site and an app in the visitor's cloud. The hub keeps them for a while (10 minutes by
+ * default, at most an hour) and says who sent each one; neither side can read the other's data through it.
+ */
+class CloudChannel {
+  constructor(cloud, app) {
+    this._cloud = cloud;
+    this.app = app;
+  }
+
+  _path(action, params = {}) {
+    const q = new URLSearchParams({ peer: this.app });
+    for (const [k, v] of Object.entries(params)) {
+      if (v === undefined || v === null || v === '') continue;
+      q.set(k, Array.isArray(v) ? v.join(',') : String(v));
+    }
+    return `/api/v1/channel/${action}?${q}`;
+  }
+
+  _check() {
+    const s = this._cloud._session;
+    if (s && !s.scopes.includes('channel')) {
+      throw new CloudError('scope_missing', 'Connect again asking for the "channel" scope: new UseMyCloud({ scopes: [..., "channel"] }).', 403);
+    }
+  }
+
+  /** True when the app is installed in the visitor's cloud and names this site as a companion. */
+  async installed() {
+    this._check();
+    const r = await this._cloud.request(this._path('status'));
+    return !!(r.installed && r.paired);
+  }
+
+  /** { listening, lastSeen }: whether the app's server has waited on this channel in the last minute. */
+  async presence() {
+    this._check();
+    return this._cloud.request(this._path('presence'));
+  }
+
+  /**
+   * Posts a message to the app.
+   * @param {string} type 1-64 characters the two sides agree on, such as "preview.result"
+   * @param {*} body any JSON value, at most 64 KB
+   * @param {{replyTo?: number, ttlSeconds?: number}} [options]
+   * @returns {Promise<{id: number, createdAt: number, expiresAt: number}>}
+   */
+  async post(type, body, { replyTo, ttlSeconds } = {}) {
+    this._check();
+    return this._cloud.request(this._path('messages'), { method: 'POST', json: { type, body, replyTo, ttlSeconds } });
+  }
+
+  /**
+   * Messages after `after`, oldest first. `from` defaults to the app's.
+   * @returns {Promise<{messages: {id, from, type, body, replyTo, createdAt, expiresAt}[], next: number|null}>}
+   */
+  async list({ after = 0, from = 'app', types, limit } = {}) {
+    this._check();
+    return this._cloud.request(this._path('messages', { after, from, types, limit }));
+  }
+
+  /** The first matching message after `after`, or null when none came within timeoutMs (at most 25000). */
+  async wait({ after = 0, from = 'app', types, timeoutMs, signal } = {}) {
+    this._check();
+    return (await this._cloud.request(this._path('wait', { after, from, types, timeoutMs }), { signal })).message;
+  }
+
+  /**
+   * Waits for the app's messages and calls `handler` with each, in order, while this page is open. The page counts
+   * as present to the app while it listens. It resumes after the last message it handled (kept in this browser),
+   * pauses when the tab has been hidden for 5 minutes, and stops on disconnect, sign-out and pagehide.
+   * @param {(msg: {id, from, type, body, replyTo, createdAt, expiresAt}) => any} handler
+   * @param {{types?: string[], after?: number, onError?: (err: CloudError) => void}} [options]
+   * @returns {() => void} stop
+   */
+  listen(handler, { types, after, onError } = {}) {
+    this._check();
+    const cloud = this._cloud;
+    const win = cloud._win;
+    const doc = win && win.document;
+    const key = `usemycloud:channel:${cloud._session ? cloud._session.hub : ''}:${this.app}`;
+    const store = cloud._storage;
+    let last = after;
+    if (last === undefined) {
+      try {
+        last = Number(store.getItem(key)) || 0;
+      } catch {
+        last = 0;
+      }
+    }
+    let stopped = false;
+    let controller = null;
+    let hiddenSince = doc && doc.visibilityState === 'hidden' ? Date.now() : null;
+    let wake = null;
+
+    const onVisibility = () => {
+      if (doc.visibilityState === 'hidden') hiddenSince = hiddenSince || Date.now();
+      else {
+        hiddenSince = null;
+        if (wake) wake();
+      }
+    };
+    const onChange = () => {
+      if (!cloud.connected) stop();
+    };
+    function stop() {
+      if (stopped) return;
+      stopped = true;
+      if (controller) controller.abort();
+      if (wake) wake();
+      if (doc) doc.removeEventListener('visibilitychange', onVisibility);
+      if (win && win.removeEventListener) win.removeEventListener('pagehide', stop);
+      cloud.removeEventListener('change', onChange);
+    }
+    if (doc) doc.addEventListener('visibilitychange', onVisibility);
+    if (win && win.addEventListener) win.addEventListener('pagehide', stop);
+    cloud.addEventListener('change', onChange);
+
+    const loop = async () => {
+      let backoff = 1000;
+      while (!stopped) {
+        if (hiddenSince && Date.now() - hiddenSince > HIDDEN_PAUSE_MS) {
+          await new Promise((resolve) => (wake = resolve));
+          wake = null;
+          continue;
+        }
+        controller = new AbortController();
+        let msg;
+        try {
+          msg = await this.wait({ after: last, types, signal: controller.signal });
+          backoff = 1000;
+        } catch (err) {
+          if (stopped) return;
+          if (onError) onError(err);
+          if (CHANNEL_STOPS.has(err.code)) return stop();
+          await pause(backoff).catch(() => {});
+          backoff = Math.min(backoff * 2, 30_000);
+          continue;
+        }
+        if (!msg || stopped) continue;
+        try {
+          await handler(msg);
+        } catch (err) {
+          if (onError) onError(err);
+        }
+        last = msg.id;
+        try {
+          store.setItem(key, String(last));
+        } catch {
+          /* storage blocked: resumes from the start next time */
+        }
+      }
+    };
+    loop();
+    return stop;
+  }
+}
+
+/**
+ * Your company's worker, when the visitor installed it in their cloud (see docs/tenants.md).
+ * It runs in their own Cloudflare account, with this site's access to their data.
+ */
+class CloudWorker {
+  constructor(cloud) {
+    this._cloud = cloud;
+  }
+
+  /**
+   * The address that installs your worker package in the visitor's cloud. Send them there (a link or
+   * `location.href = ...`); they see who publishes it and what it can do, and choose a schedule.
+   * @param {string} manifestUrl the https:// address of your package's manifest (usemycloud.json)
+   */
+  installUrl(manifestUrl) {
+    const session = this._cloud._session;
+    if (!session) throw new CloudError('not_connected', 'Connect to your cloud first.');
+    let url;
+    try {
+      url = new URL(manifestUrl);
+    } catch {
+      throw new CloudError('invalid_manifest_url', 'The manifest address is not a web address.');
+    }
+    if (url.protocol !== 'https:') throw new CloudError('invalid_manifest_url', 'Worker packages must be on an https:// address.');
+    return `${session.hub}/install?manifest=${encodeURIComponent(url.href)}`;
+  }
+
+  /** Your installed worker ({ name, url, version, run }), or null when the visitor hasn't installed it. */
+  async info() {
+    const me = await this._cloud.me();
+    return (me && me.capabilities && me.capabilities.worker) || null;
+  }
+
+  /**
+   * Runs your worker now with `body` (it sees a request event) and returns what it returned.
+   * Throws CloudError 'no_worker' when it isn't installed, or the worker's own error.
+   */
+  async run(body) {
+    const info = await this.info();
+    if (!info || !info.run) throw new CloudError('no_worker', 'This site’s worker is not installed in your cloud.');
+    const session = this._cloud._session;
+    let res;
+    try {
+      res = await this._cloud._fetch(info.run, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body === undefined ? null : body),
+      });
+    } catch {
+      throw new CloudError('network', 'Could not reach the worker in your cloud. Check your connection and try again.');
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      const err = data.error || {};
+      const code = typeof err === 'string' ? err : err.code || `http_${res.status}`;
+      throw new CloudError(code, data.message || err.message || code, res.status);
+    }
+    return data.output;
+  }
+}
+
 // ---------- the built-in "connect with your phone" dialog ----------
 // Shown by connect() when the pop-up is blocked (or on a shared computer). A shadow root
 // keeps the page's styles out. The hub sends the QR code as an SVG path, drawn inline here,
@@ -1229,26 +1468,26 @@ function canShowDialog(win) {
 
 const DIALOG_CSS = `
 :host{all:initial}
-.backdrop{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(15,13,30,.55);padding:16px;box-sizing:border-box;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#17142a}
-.card{background:#fff;border-radius:16px;box-shadow:0 20px 50px -10px rgba(0,0,0,.4);width:100%;max-width:440px;max-height:100%;overflow:auto;padding:20px 22px;box-sizing:border-box;outline:none}
-h2{font-size:1.25rem;margin:0 0 6px;font-weight:750}
-p{margin:6px 0}.muted{color:#565172;font-size:.9rem}
+.backdrop{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(8,30,35,.55);padding:16px;box-sizing:border-box;font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#0e2a30}
+.card{background:#fff;border-radius:6px;box-shadow:0 20px 50px -10px rgba(0,0,0,.4);width:100%;max-width:440px;max-height:100%;overflow:auto;padding:20px 22px;box-sizing:border-box;outline:none}
+h2{font-size:1.25rem;margin:0 0 6px;font-weight:700;font-family:"Space Grotesk",Inter,system-ui,sans-serif}
+p{margin:6px 0}.muted{color:#4c6267;font-size:.9rem}
 .qr{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:12px 0}
-.qr-slot{width:168px;height:168px;background:#fff;border:1px solid #e4e1f1;border-radius:8px;flex:none;overflow:hidden}
+.qr-slot{width:168px;height:168px;background:#fff;border:1px solid #d6e4e2;border-radius:4px;flex:none;overflow:hidden}
 .qr-slot svg,.qr-slot img{display:block;width:100%;height:100%;image-rendering:pixelated}
 .qr ol{margin:0;padding-left:1.2em}.num{font-size:1.8rem;font-weight:800;letter-spacing:.05em;vertical-align:middle}
-hr{border:0;border-top:1px solid #e4e1f1;margin:14px 0}
+hr{border:0;border-top:1px solid #d6e4e2;margin:14px 0}
 form{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
-input{flex:1;min-width:140px;font:inherit;font-size:1.2rem;letter-spacing:.12em;text-transform:uppercase;padding:8px 10px;border:1px solid #c9c5de;border-radius:10px;color:inherit;background:#fff}
-button{font:inherit;font-weight:650;padding:8px 16px;border-radius:999px;border:1px solid #c9c5de;background:#fff;color:inherit;cursor:pointer}
+input{flex:1;min-width:140px;font:inherit;font-size:1.2rem;letter-spacing:.12em;text-transform:uppercase;padding:8px 10px;border:1px solid #c4d6d4;border-radius:6px;color:inherit;background:#fff}
+button{font:inherit;font-weight:650;min-height:40px;padding:8px 16px;border-radius:6px;border:1.5px solid #0d4f5c;background:#fff;color:#0d5f6e;cursor:pointer}
 button:disabled{opacity:.5;cursor:default}
-button.primary{background:#6d3df0;border-color:#6d3df0;color:#fff}
-button.link{border:0;background:none;color:#4a22c4;text-decoration:underline;padding:8px 4px}
+button.primary{background:#0d4f5c;border-color:#0d4f5c;color:#fff}
+button.link{border:0;background:none;color:#0d5f6e;text-decoration:underline;padding:8px 4px}
 .foot{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:14px}
-.error{color:#c62828}
+.error{color:#b42318}
 [hidden]{display:none!important}
-@media (prefers-color-scheme:dark){.card{background:#1a1733;color:#ece9ff}.muted{color:#a39fc4}hr{border-color:#2b2750}
-input,button{background:#0f0d1e;border-color:#3a3566}button.primary{background:#7b55f5;border-color:#7b55f5}button.link{background:none;color:#c9b8ff}.error{color:#ef9a9a}}
+@media (prefers-color-scheme:dark){.card{background:#112c33;color:#e8f4f3}.muted{color:#9fc0c1}hr{border-color:#1d4550}
+input,button{background:#0b1f24;border-color:#2b7c8a;color:#e8f4f3}button.primary{background:#2b7c8a;border-color:#2b7c8a;color:#fff}button.link{background:none;color:#7fd3df}.error{color:#f4a29b}}
 `;
 
 /**

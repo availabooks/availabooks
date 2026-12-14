@@ -24,6 +24,22 @@
           <div class="menu">
             <p>Signed in to GitHub as <b id="user-login"></b>, with the <span id="token-source"></span>.</p>
             <p id="token-scope" class="muted"></p>
+            <!-- When the author's cloud can pass messages to this tab (useMyCloud channels), the AI assistant can ask it for previews (js/assistant-channel.js). -->
+            <div id="assistant-offer" class="offer-box" hidden>
+              <p>
+                <b>Let your AI assistant build previews here.</b> If you use the Availabooks author app in your cloud, your
+                assistant can ask this tab to build a preview of its branch and read what the check found. It can't merge,
+                stage or publish. Your cloud asks you to allow it.
+              </p>
+              <div class="button-row">
+                <button type="button" id="assistant-connect" class="primary">Allow previews</button>
+                <button type="button" id="assistant-dismiss">Not now</button>
+              </div>
+              <p id="assistant-error" class="error"></p>
+            </div>
+            <p id="assistant-status" class="hint" hidden>
+              Your AI assistant can build previews in this tab while it's open (the Availabooks author app in your cloud).
+            </p>
             <button id="sign-out" type="button">Sign out on this device</button>
             <button id="sign-out-forget" type="button" hidden>Sign out and delete the token from my cloud</button>
           </div>

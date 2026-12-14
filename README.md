@@ -10,6 +10,7 @@ app at **https://author.availabooks.org** and the deployer for **https://availab
 | `build/` | The book build library (package `availabooks-build`): book files in, site files out, in browsers and Node |
 | `author/` | The author app, author.availabooks.org. See `author/README.md` |
 | `site/` | Deploys availabooks.org. See `site/README.md` |
+| `author-hub/` | The authoring package for authors' personal clouds (useMyCloud, published to CODE): tools for an author's AI assistant over MCP, and a skill. Deployed from the hub, not by a workflow. See `author-hub/README.md` |
 | `publisher/` | publish.availabooks.org, a small Cloudflare Worker Author Tools calls after an author publishes a listed book; it starts the availabooks.org deploy. See `site/README.md` |
 | `instructions/` | What AI assistants follow when writing a book: the skill, the managed block of each book's `AGENTS.md`, a new book's starter files, and the workflows installed in book repos |
 | `extension/` | The VoiceWave Narration Chrome extension (side panel: narrate a whole book) |
