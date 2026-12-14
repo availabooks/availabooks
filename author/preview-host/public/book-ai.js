@@ -198,10 +198,14 @@ addEventListener("message", (event) => {
   const name = String(data.name || "Your AI").slice(0, 40);
   if (data.type === "ab-ai-focus") {
     const found = data.done ? (clearFocus(), false) : focus({ key: data.key, note: data.note ? String(data.note).slice(0, 160) : "", name, scroll: data.scroll === true });
-    tell({ type: "ab-ai-focused", key: data.key || null, found });
+    tell({ type: "ab-ai-focused", key: data.key || null, found, page: location.pathname });
   } else if (data.type === "ab-ai-written" && Array.isArray(data.blocks)) {
     const blocks = data.blocks.filter((b) => b && typeof b.key === "string").slice(0, 200).map((b) => ({ key: b.key, kind: b.kind === "added" ? "added" : "changed" }));
-    tell({ type: "ab-ai-written-shown", keys: written({ blocks, name, scroll: data.scroll === true }) });
+    tell({ type: "ab-ai-written-shown", keys: written({ blocks, name, scroll: data.scroll === true }), page: location.pathname });
+  } else if (data.type === "ab-ai-go" && /^[\w-]+\/[\w.-]+\.html$/.test(String(data.page))) {
+    // The chapter the AI is on, in this preview: /p/<preview>/<version>/<file>.
+    const [, p, preview] = location.pathname.split("/");
+    if (p === "p" && preview) location.href = `/p/${preview}/${data.page}`;
   } else if (data.type === "ab-ai-clear") {
     finishTyping();
     clearFocus();

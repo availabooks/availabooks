@@ -169,6 +169,14 @@ export function createPreviewView(app) {
     built: () => (showingNow() ? built : null),
     name: () => (chosenAi().id === "other" ? "Your AI" : chosenAi().name),
     refresh: () => refresh(),
+    // The draft the AI is working on, when the author asks to see it.
+    showBranch(branch) {
+      if (!app.useBranch(branch)) return;
+      renderHead();
+      const repo = app.repo();
+      if (repo) renderPicker(repo);
+      refresh().catch((err) => app.log(`Couldn't preview ${branch}: ${err.message}`, "err"));
+    },
     revert: (change) => edit.revert(change),
     log: app.log,
   });
@@ -423,6 +431,7 @@ export function createPreviewView(app) {
       if (app.repo() !== repo) return outcome;
       built = { repo, branch, sha: source.commitSha, savedAt: source.savedAt, texts: source.texts };
       edit.reset();
+      ai.ready(/#p=([\w-]+)/.exec(url)?.[1]);
       $("preview-open").href = url;
       renderPhoneTime();
       renderHead();

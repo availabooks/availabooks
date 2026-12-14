@@ -1,7 +1,7 @@
 // Tests js/ai-presence.js: reading the AI's announcements, finding the paragraph it names, and working out what it changed.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { changesBetween, diffBlocks, findPassage, readEdited, readFocus } from "../js/ai-presence.js";
+import { changesBetween, diffBlocks, findPassage, pageFor, readEdited, readFocus } from "../js/ai-presence.js";
 
 const chapter = (...blocks) => `---\ntitle: Joins\n---\n\n${blocks.join("\n\n")}\n`;
 
@@ -59,4 +59,24 @@ test("changesBetween looks only at chapters whose text differs", () => {
   assert.equal(got.length, 1);
   assert.equal(got[0].path, "chapters/02.md");
   assert.equal(got[0].changes[0].kind, "changed");
+});
+
+test("pageFor finds the page a chapter is built into, in the version the author is reading first", () => {
+  const texts = {
+    "config.json": JSON.stringify({
+      versions: {
+        full: { chapters: [{ id: "welcome", filename: "1.html" }, { id: "joins", filename: "4.html" }] },
+        short: { chapters: [{ id: "joins", filename: "2.html" }] },
+      },
+    }),
+    "chapters/01-welcome.md": "",
+    "chapters/04-joins.md": "",
+    "chapters/05-other.md": "",
+  };
+  assert.equal(pageFor(texts, "chapters/04-joins.md"), "full/4.html");
+  assert.equal(pageFor(texts, "chapters/04-joins.md", "short"), "short/2.html");
+  assert.equal(pageFor(texts, "chapters/01-welcome.md", "short"), "full/1.html");
+  assert.equal(pageFor(texts, "chapters/05-other.md"), null);
+  assert.equal(pageFor(texts, "config.json"), null);
+  assert.equal(pageFor({ "config.json": "not json" }, "chapters/04-joins.md"), null);
 });

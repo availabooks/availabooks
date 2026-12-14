@@ -8,7 +8,8 @@
 //
 // Nothing here changes the book. Undo saves an edit of the author's own, like any other.
 
-import { bus, changesBetween, findPassage } from "../ai-presence.js";
+import { bus, changesBetween, findPassage, pageFor } from "../ai-presence.js";
+import { previewMadeAt } from "../preview/host.js";
 
 const $ = (id) => document.getElementById(id);
 const FOCUS_MS = 90_000; // a highlight nobody cleared goes after this
@@ -21,6 +22,7 @@ const LIST_MAX = 12;
  *   built: () => ({ repo: string, branch: string, texts: Record<string, string> } | null),
  *   name: () => string,
  *   refresh: () => Promise<void>,
+ *   showBranch: (branch: string) => void,
  *   revert: (change: { path: string, before: string, after: string }) => Promise<boolean>,
  *   log: (text: string, kind?: string) => void,
  * }} app
@@ -36,6 +38,10 @@ export function createPreviewAi(app) {
     opened: false, // the connect steps have been opened for the author once
     lastActive: 0,
     focusTimer: 0,
+    page: "", // the book page the author is on: /p/<preview>/<version>/<file>
+    elsewhere: null, // { repo, branch, path, note, saved }: what the AI is on, when it isn't the book and branch shown
+    waiting: null, // a focus that came while the preview was still being built
+    previewId: null, // the preview showing now (/p/<id>/…): pages of an older one, still loading as it's replaced, are ignored
     editTimer: 0,
   };
 
@@ -52,7 +58,8 @@ export function createPreviewAi(app) {
   const tell = (message) => bookWindow()?.postMessage({ ...message, name: app.name() }, app.previewOrigin);
 
   function sendPending() {
-    if (s.focus?.key) tell({ type: "ab-ai-focus", key: s.focus.key, note: s.focus.note || "" });
+    if (s.focus?.key) tell({ type: "ab-ai-focus", key: s.focus.key, note: s.focus.note || "", scroll: !s.focus.found });
+    else if (s.focus && !s.focus.went) goToChapter();
     if (s.pending?.length) {
       tell({ type: "ab-ai-written", blocks: s.pending, scroll: !s.typing });
       s.pending = null;
@@ -64,7 +71,23 @@ export function createPreviewAi(app) {
     const book = bookWindow();
     if (!book || event.source !== book) return;
     const data = event.data || {};
-    if (data.type === "ab-hello") sendPending();
+    // A page of a preview that a newer build replaced, still saying things as it goes: not the one showing. (A new
+    // preview's first page can say hello before its build reports it's done, so the newest preview seen is the one.)
+    const from = /^\/p\/([^/]+)\//.exec(String(data.page || ""))?.[1];
+    if (from) {
+      if (s.previewId && previewMadeAt(from) < previewMadeAt(s.previewId)) return;
+      // A newer preview: the jump to the AI's chapter is tried again on it (one sent to the old one went nowhere).
+      if (from !== s.previewId && s.focus) {
+        s.focus.went = false;
+        s.focus.goingTo = null;
+      }
+      s.previewId = from;
+    }
+    if (data.type === "ab-hello") {
+      s.page = String(data.page || "");
+      if (s.focus?.goingTo && s.page.endsWith(`/${s.focus.goingTo}`)) s.focus.went = true;
+      sendPending();
+    }
     else if (data.type === "ab-typing") {
       s.typing = Boolean(data.on);
       // New writing waited for the author to stop typing: it's shown now.
@@ -74,6 +97,7 @@ export function createPreviewAi(app) {
       }
     } else if (data.type === "ab-ai-focused" && s.focus && s.focus.key === data.key) {
       s.focus.found = Boolean(data.found);
+      if (!s.focus.found && !s.focus.went) goToChapter();
       render();
     } else if (data.type === "ab-ai-written-shown" && Array.isArray(data.keys)) {
       for (const change of s.changes) if (data.keys.includes(change.key)) change.shown = true;
@@ -95,24 +119,72 @@ export function createPreviewAi(app) {
     render();
   }
 
-  bus.addEventListener("focus", (event) => {
-    const d = event.detail;
-    const built = here(d);
-    if (!built) return;
-    s.lastActive = Date.now();
-    if (d.done) return clearFocus();
+  /** Opens the page of the chapter the AI is on, unless the author is typing or is on it already. */
+  function goToChapter() {
+    const built = app.built();
+    if (!s.focus || !built || s.typing) return;
+    const [, version = "", file = ""] = /\/([^/]+)\/([^/]+\.html)$/.exec(s.page) || [];
+    const page = pageFor(built.texts, s.focus.path, version);
+    if (!page) {
+      s.focus.went = true;
+      console.info(`Your AI is on ${s.focus.path}, which no version of the book lists, so the preview stays where it is.`);
+      return;
+    }
+    if (page === `${version}/${file}`) {
+      s.focus.went = true;
+      return;
+    }
+    // Done once a page of that chapter says hello: a jump sent to a page that a new build was replacing is sent again
+    // to the page that replaced it. After that, the author can read elsewhere without being pulled back.
+    s.focus.goingTo = page;
+    tell({ type: "ab-ai-go", page });
+  }
+
+  /** Shows a focus; `now` when the page showing is the one to act on (not one about to be replaced by a new build). */
+  function showFocus(d, { now = true } = {}) {
+    const built = app.built();
     const chapter = built.texts[d.path];
     const id = d.text && typeof chapter === "string" ? findPassage(chapter, d.text) : null;
-    s.focus = { path: d.path, key: id ? `${d.path}:${id}` : null, note: d.note || "", text: d.text || "", found: null };
-    tell({ type: "ab-ai-focus", key: s.focus.key, note: s.focus.note, scroll: true });
+    s.focus = { path: d.path, key: id ? `${d.path}:${id}` : null, note: d.note || "", text: d.text || "", found: null, went: false };
+    if (!now) return; // the next page to say hello gets it (sendPending)
+    if (s.focus.key) tell({ type: "ab-ai-focus", key: s.focus.key, note: s.focus.note, scroll: true });
+    else goToChapter(); // the paragraph isn't in what the preview shows (yet): the chapter, at least
     clearTimeout(s.focusTimer);
     s.focusTimer = setTimeout(clearFocus, FOCUS_MS);
+  }
+
+  bus.addEventListener("focus", (event) => {
+    const d = event.detail;
+    s.lastActive = Date.now();
+    const built = app.built();
+    console.info(`Your AI ${d.done ? "is done with" : "is on"} ${d.repo} ${d.branch} ${d.path}${d.note ? ` (${d.note})` : ""}.`);
+    if (d.done) {
+      if (s.elsewhere && !s.elsewhere.saved) s.elsewhere = null;
+      s.waiting = null;
+      return clearFocus();
+    }
+    if (!built) {
+      // The preview is still being built: shown once it is.
+      s.waiting = d;
+    } else if (built.repo !== d.repo || built.branch !== d.branch) {
+      s.elsewhere = { repo: d.repo, branch: d.branch, path: d.path, note: d.note || "", text: d.text || "", saved: false };
+      clearFocus();
+    } else {
+      s.elsewhere = null;
+      showFocus(d);
+    }
     render();
   });
 
   bus.addEventListener("edited", (event) => {
-    if (!here(event.detail)) return;
+    const d = event.detail;
     s.lastActive = Date.now();
+    console.info(`Your AI saved ${d.path} on ${d.repo} ${d.branch}.`);
+    if (!here(d)) {
+      // Saved to another branch (or book) than the one shown: the card says so, with a way to see it.
+      s.elsewhere = { repo: d.repo, branch: d.branch, path: d.path, note: "", text: "", saved: true };
+      return render();
+    }
     // A few saves in a row are one refresh.
     clearTimeout(s.editTimer);
     s.editTimer = setTimeout(() => {
@@ -172,6 +244,19 @@ export function createPreviewAi(app) {
       );
     }
 
+    const away = $("watch-elsewhere");
+    away.hidden = !s.elsewhere;
+    if (s.elsewhere) {
+      const e = s.elsewhere;
+      const built = app.built();
+      const sameBook = built && built.repo === e.repo;
+      $("watch-elsewhere-text").textContent =
+        `${name} ${e.saved ? "saved changes" : "is working"} on ${sameBook ? `the ${e.branch} draft` : `${e.repo} (${e.branch})`}` +
+        `${e.note ? `: ${e.note}` : ""}. ${sameBook ? `You're previewing ${built.branch}.` : "That's another book."}`;
+      $("watch-elsewhere-show").hidden = !sameBook;
+      $("watch-elsewhere-show").textContent = `Show ${e.branch}`;
+    }
+
     const list = $("watch-changes");
     list.hidden = !s.changes.length;
     list.replaceChildren(
@@ -204,6 +289,16 @@ export function createPreviewAi(app) {
     }
     render();
   }
+
+  $("watch-elsewhere-show").addEventListener("click", () => {
+    const e = s.elsewhere;
+    if (!e) return;
+    s.elsewhere = null;
+    // Its highlight shows once that draft's preview is built.
+    if (!e.saved) s.waiting = { repo: e.repo, branch: e.branch, path: e.path, note: e.note, text: e.text };
+    render();
+    app.showBranch(e.branch);
+  });
 
   $("watch-clear").addEventListener("click", () => {
     s.changes.forEach((c) => (c.dismissed = true));
@@ -251,6 +346,19 @@ export function createPreviewAi(app) {
       render();
     },
     /**
+     * A preview was built and is showing, as `previewId`: a highlight that came meanwhile, for this book and draft, shows
+     * now.
+     */
+    ready(previewId) {
+      if (previewId && !(previewMadeAt(previewId) < previewMadeAt(s.previewId))) s.previewId = previewId;
+      const d = s.waiting;
+      const built = app.built();
+      if (!d || !built || built.repo !== d.repo || built.branch !== d.branch) return;
+      s.waiting = null;
+      showFocus(d);
+      render();
+    },
+    /**
      * How the AI reaches this page: "ready"; "connect" (the page isn't connected to a cloud); "allow" (connected, but the
      * author hasn't allowed channels); "install" (allowed, but the package isn't in the cloud); or "unknown".
      */
@@ -266,6 +374,8 @@ export function createPreviewAi(app) {
       s.changes = [];
       s.pending = null;
       s.deferred = false;
+      s.elsewhere = null;
+      s.waiting = null;
       render();
     },
   };

@@ -106,6 +106,37 @@ export function diffBlocks(oldText, newText) {
   return { changes, removed };
 }
 
+/**
+ * The book page a chapter file is built into, as "<version>/<file>" (such as "full/4.html"), for the preview to open on
+ * it. A chapter's id in config.json names its file exactly or as the end of its name ("joins" is 04-joins.md), as the
+ * build reads it (build/chapters.js). The version the author is reading comes first, then any version that lists it.
+ * @param {Record<string, string>} texts - the book's files, as the preview was built from them
+ * @param {string} path - such as chapters/04-joins.md
+ * @param {string} [reading] - the version the author is on, such as "full"
+ * @returns {string | null}
+ */
+export function pageFor(texts, path, reading) {
+  const file = /^chapters\/([^/]+)\.md$/.exec(path);
+  if (!file) return null;
+  let config;
+  try {
+    config = JSON.parse(texts["config.json"]);
+  } catch {
+    return null;
+  }
+  const bases = Object.keys(texts)
+    .map((p) => /^chapters\/([^/]+)\.md$/.exec(p)?.[1])
+    .filter(Boolean);
+  const baseFor = (id) => bases.find((b) => b === id) || bases.find((b) => b.endsWith(id));
+  const versions = Object.keys(config?.versions || {});
+  const order = reading && versions.includes(reading) ? [reading, ...versions.filter((v) => v !== reading)] : versions;
+  for (const version of order) {
+    const entry = (config.versions[version].chapters || []).find((c) => typeof c?.id === "string" && baseFor(c.id) === file[1]);
+    if (entry && /^[\w.-]+\.html$/.test(String(entry.filename))) return `${version}/${entry.filename}`;
+  }
+  return null;
+}
+
 /** What the AI changed across a build: every chapter file whose text differs, as { path, changes, removed }. */
 export function changesBetween(oldTexts, newTexts) {
   const out = [];
