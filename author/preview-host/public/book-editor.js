@@ -352,8 +352,6 @@ function makeToolbar() {
     button("Delete this row", "− Row", () => deleteRow()),
     button("Delete this column", "− Col", () => deleteColumn()),
   );
-  const done = button("Done", "Done", () => finish());
-  done.className = "ab-done";
   document.body.append(toolbar);
 }
 
@@ -1024,7 +1022,6 @@ function addStyle() {
     html.ab-editing table.ab-active td, html.ab-editing table.ab-active th { outline: 1px dashed #c9d6f5; outline-offset: -1px; min-width: 3em; }
     html.ab-editing figure.ab-saving { opacity: .6; }
     .ab-linkcard-thumb { display: block; max-width: 100%; max-height: 160px; margin: 0 auto 10px; border-radius: 8px; }
-    .ab-toolbar .ab-done { background: #2357c6; font-weight: 600; margin-left: 4px; }
   `;
   document.head.append(style);
 }
