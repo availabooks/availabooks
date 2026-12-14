@@ -28,7 +28,7 @@ The GitHub token stays in the browser, or in the author's own UseMyCloud hub (`j
    GitHub token. While the tab is open it checks the branch every 30 seconds and builds again when the AI saves.
    The check's problems (broken links, figure references, missing images and so on) are listed in plain words, each
    with "Show me" and a fix request to copy into the author's AI; the check's own words are under Technical details.
-   **Publish** (from the preview's "Looks good, publish it") is a timeline of steps 3 to 5 below, each unlocking the
+   **Publish** (from the preview's Publish button) is a timeline of steps 3 to 5 below, each unlocking the
    next (`js/publish-plan.js`): add the new writing, make the review copy (merge, build, save and wait for GitHub
    Pages, each part shown as it happens), then publish that copy to availabooks.org, which stays locked until the
    copy is made. The check's problems stop the review copy, with the problems in plain words, a fix request, and
