@@ -484,6 +484,7 @@ async function signIn(token, { store }) {
   } else {
     views.go(first, { replace: true });
   }
+  keepTokenInCloud();
   startAssistant();
   await reposLoaded;
   audio.scheduleCommit(true);
@@ -581,6 +582,21 @@ async function saveTokenToCloud() {
   renderSignOutMenu();
   renderCloudOffer();
   log("Saved your token to your cloud. Other browsers can now sign in by connecting it.", "ok");
+}
+
+/**
+ * Signed in with a pasted token while the cloud is connected (it was connected for the AI assistant, or before
+ * this was added): saves the token there too, unless the cloud already has one, so any other browser that
+ * connects the cloud signs straight in. Never throws; a failure is logged.
+ */
+async function keepTokenInCloud() {
+  if (!vault.connected || !state.token || state.tokenSource === "cloud") return;
+  try {
+    if (await vault.loadToken()) return;
+    await saveTokenToCloud();
+  } catch (err) {
+    log(`Couldn't save your token to your cloud, so other browsers will ask for it: ${vaultMessage(err)}`, "err");
+  }
 }
 
 /** Signs in with the hub's token; false when there's nothing saved there yet. */
@@ -1284,8 +1300,9 @@ $("watch-connect-form").addEventListener("submit", (event) => {
   $("watch-connect-error").textContent = "";
   vault
     .connect($("watch-hub").value.trim(), { channels: true })
-    .then(() => {
+    .then(async () => {
       localStorage.setItem(CHANNEL_HUB_KEY, vault.lastHub);
+      await keepTokenInCloud();
       renderCloudOffer();
       return startAssistant();
     })

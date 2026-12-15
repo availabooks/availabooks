@@ -125,7 +125,9 @@ what is still open. Status as of December 2026.
 - **[useMyCloud](https://github.com/availabooks/useMyCloud/blob/main/docs/design.md).** `js/vault.js` uses the
   useMyCloud client SDK (vendored in `js/vendor/usemycloud.js`, version 0.8.0) with `encrypt: true`, so the author's
   GitHub token follows them to any browser while their hub stores only ciphertext. The grant is tied to the origin
-  https://author.availabooks.org, which serves nothing else. Pasting a token stays the main way in.
+  https://author.availabooks.org, which serves nothing else. Pasting a token stays the main way in. Whenever a browser
+  signed in with a pasted token is also connected to the hub (for example to let the AI assistant reach it), the token
+  is saved to the hub too if the hub has none yet, so the author never pastes it twice.
 - **The authoring package** (`author-hub/`, CODE id `thegove/availabooks-author`) is a useMyCloud app the author
   installs in their own cloud. Its tools, listed in the hub's MCP server, let any assistant connected to the hub work
   on a book, including assistants that can't run git. The tools list books, read files and the book's writing guide,
@@ -166,6 +168,7 @@ what is still open. Status as of December 2026.
 | 8 Dec | The Audio step lists clips in book order (from the staged build's `clip-order.json`), each with its own Upload button. A second extension, Page Narration (`page-narration/`), works on the staged book's own pages: each paragraph is marked with whether its clip exists, hovering one plays or makes it, and each chapter and the table of contents show counts with buttons to make the missing clips. Books name their narration voices in `config.json` (`"narration": { "voices": { "heading", "body" }, "speed" }`), which the build and Configure check; Page Narration's voice chooser plays VoiceWave's samples and saves the choice there (on `manuscript`, through Author Tools). Its toolbar button shows or hides its tools, and it opens Author Tools and VoiceWave in background tabs when they're needed |
 | 11 Dec | The authoring package (`author-hub/`): MCP tools in the author's own cloud for any AI assistant (read books, write on its own branches, never merge), a skill, and an owner-only activity log. Deep links open a book and branch here and build the preview. Proposed to useMyCloud: channels between hub apps and sites, for a live preview hand-off. Then built on them (hub 0.27.0, SDK 0.8.0): the package's `preview` asks an open Author Tools tab to build the branch and returns the check's problems, with the link as the fallback (package 0.2.0) |
 | 14 Dec | Redesign (branch `author-redesign`): the numbered steps became screens (Sign in, Your books, and a book's Overview, Chapters, Preview and publish, Narration, Settings), with a next step on each book and glowing placeholders while data loads. Editing in the preview. The AI is watched at work: a header pill says it's connected, the preview glows on what it's thinking about, opens its chapter and types out what it writes, and rebuilds quietly. The authoring package 0.3.0 added `focus`, announcements of each save, and an optional `ai` name; a PR's preview also serves a copy of the package to install and try |
+| 15 Dec | Sign-in: a pasted token is saved to the author's cloud as soon as the cloud is connected (it used to stay in the one browser when the cloud was connected for the AI assistant), so another browser that connects the cloud signs straight in |
 
 ## Open questions
 
