@@ -204,8 +204,18 @@ addEventListener("message", (event) => {
     tell({ type: "ab-ai-written-shown", keys: written({ blocks, name, scroll: data.scroll === true }), page: location.pathname });
   } else if (data.type === "ab-ai-go" && /^([\w-]+\/)?[\w.-]+\.html$/.test(String(data.page))) {
     // The chapter the AI is on, in this preview: /p/<preview>/<version>/<file>.
+    // Only to a page that is there: a missing one would replace the book with "This preview isn't here any more".
     const [, p, preview] = location.pathname.split("/");
-    if (p === "p" && preview) location.href = `/p/${preview}/${data.page}`;
+    const target = `/p/${preview}/${data.page}`;
+    if (p === "p" && preview) {
+      fetch(target, { method: "GET" }).then(
+        (res) => {
+          if (res.ok) location.href = target;
+          else console.warn(`Your AI's chapter isn't in this preview (${res.status} for ${target}), so the preview stays here.`);
+        },
+        (err) => console.warn(`Couldn't check for your AI's chapter at ${target}: ${err.message}`),
+      );
+    }
   } else if (data.type === "ab-ai-clear") {
     finishTyping();
     clearFocus();

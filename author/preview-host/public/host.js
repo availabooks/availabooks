@@ -62,9 +62,13 @@ async function store({ id, files, keep }) {
 }
 
 /** The page a preview opens on: its first, or (after an undo, say) the one the author was on. */
-function showBook(id, open = null) {
+function showBook(id, open = null, files = []) {
   book.hidden = false;
-  const page = typeof open === "string" && /^[\w-]+(\/[\w.-]+)*\.html$/.test(open) ? open : "index.html";
+  // The page asked for, when this build has it: the build may not have a page the old one did (a chapter renamed or
+  // removed), and a missing one would show "This preview isn't here any more".
+  const has = !files.length || files.some(([path]) => path === open);
+  if (typeof open === "string" && !has) console.warn(`The page ${open} isn't in this preview any more, so it opens on its first page.`);
+  const page = typeof open === "string" && has && /^[\w-]+(\/[\w.-]+)*\.html$/.test(open) ? open : "index.html";
   book.src = new URL(`/p/${id}/${page}`, location.origin).href;
 }
 
@@ -73,7 +77,7 @@ async function show(data) {
   try {
     await store(data);
     if (!parentApp) history.replaceState(null, "", `#p=${encodeURIComponent(id)}`);
-    showBook(id, data.open);
+    showBook(id, data.open, data.files);
     tell({ type: "preview-shown", id });
   } catch (err) {
     console.error(`Couldn't store preview ${id}:`, err);
