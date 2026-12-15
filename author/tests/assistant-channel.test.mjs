@@ -3,7 +3,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { answerPreviewRequests, packageIdFor, PACKAGE_ID, readRequest, resultBody, viewBody, ERROR, REQUEST, RESULT, VIEW_REQUEST, VIEW_RESULT } from "../js/assistant-channel.js";
+import { answerPreviewRequests, channelNamesFor, APP_NAME, packageIdFor, PACKAGE_ID, readRequest, resultBody, viewBody, ERROR, REQUEST, RESULT, VIEW_REQUEST, VIEW_RESULT } from "../js/assistant-channel.js";
 
 function fakeChannel({ installed = true } = {}) {
   const posts = [];
@@ -249,4 +249,17 @@ test("viewBody drops paragraphs on screen until the message fits", () => {
   assert.ok(JSON.stringify(body).length <= 48_000);
   assert.ok(body.preview.visible.length < 20 && body.preview.visible.length > 0);
   assert.equal(visible.length, 20); // what describe() gave is left as it was
+});
+
+test("the page asks for the package by id, then the owner's own build by app name; a PR's preview only its copy", () => {
+  assert.deepEqual(channelNamesFor({ hostname: "author.availabooks.org" }), [PACKAGE_ID, APP_NAME]);
+  assert.deepEqual(channelNamesFor({ hostname: "pr-7-availabooks-author.acct.workers.dev" }), [`${PACKAGE_ID}-pr-7`]);
+});
+
+test("Author Tools answers the AI's view requests (app.js passes describe)", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const app = await readFile(new URL("../js/app.js", import.meta.url), "utf8");
+  const call = app.slice(app.indexOf("answerPreviewRequests({"), app.indexOf("answerPreviewRequests({") + 1500);
+  assert.match(call, /describe: \(\) =>/);
+  assert.match(call, /describeView\(\)/);
 });

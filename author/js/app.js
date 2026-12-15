@@ -30,7 +30,7 @@ import { buildInfo, mergeIntoManuscript, publishStaged, PublishError, stage, wit
 import { stepList } from "./steps.js";
 import { requestDeploy, watchLive } from "./live-watch.js";
 import { readDeepLink, withoutDeepLink } from "./deep-link.js";
-import { answerPreviewRequests, packageIdFor } from "./assistant-channel.js";
+import { answerPreviewRequests, channelNamesFor } from "./assistant-channel.js";
 import { renderAiPill as renderPill } from "./views/ai-pill.js";
 import { AI_EDITED, AI_FOCUS, announce as announceAi, aiHeardAt, bus as aiBus, cleanAiName, connectedAiName } from "./ai-presence.js";
 import { PAGES_WORKFLOW, installedVersion, managedBlock, newBookFiles, slugify } from "./instructions.js";
@@ -1273,20 +1273,30 @@ async function startAssistant() {
   if (!vault.canUseChannels) return renderAssistant();
   assistantStarting = true;
   try {
-    stopAssistant = await answerPreviewRequests({
-      channel: vault.channel(packageIdFor(location)),
-      build: (repo, branch) => {
-        noteAiContact();
-        return buildForAssistant(repo, branch);
-      },
-      log,
-      // What the assistant is looking at and has saved (its focus tool, write_file): shown in the preview.
-      otherTypes: [AI_FOCUS, AI_EDITED],
-      onOther: (msg) => {
-        noteAiContact(msg.body?.ai, msg.createdAt);
-        announceAi(msg, log);
-      },
-    });
+    // The package as CODE installs it, then the owner's own build of it (channelNamesFor): the first this cloud has.
+    for (const name of channelNamesFor(location)) {
+      stopAssistant = await answerPreviewRequests({
+        channel: vault.channel(name),
+        build: (repo, branch) => {
+          noteAiContact();
+          return buildForAssistant(repo, branch);
+        },
+        log,
+        // What the author is viewing, when the AI asks (its current_view tool).
+        describe: () => {
+          noteAiContact();
+          log("Your AI looked at what you're viewing.");
+          return describeView();
+        },
+        // What the assistant is looking at and has saved (its focus tool, write_file): shown in the preview.
+        otherTypes: [AI_FOCUS, AI_EDITED],
+        onOther: (msg) => {
+          noteAiContact(msg.body?.ai, msg.createdAt);
+          announceAi(msg, log);
+        },
+      });
+      if (stopAssistant) break;
+    }
     if (stopAssistant) log("Your AI assistant can build previews in this tab (the Availabooks author app in your cloud).", "ok");
   } catch (err) {
     log(`Couldn't listen for your AI assistant: ${vaultMessage(err)}`, "err");
