@@ -202,7 +202,7 @@ addEventListener("message", (event) => {
   } else if (data.type === "ab-ai-written" && Array.isArray(data.blocks)) {
     const blocks = data.blocks.filter((b) => b && typeof b.key === "string").slice(0, 200).map((b) => ({ key: b.key, kind: b.kind === "added" ? "added" : "changed" }));
     tell({ type: "ab-ai-written-shown", keys: written({ blocks, name, scroll: data.scroll === true }), page: location.pathname });
-  } else if (data.type === "ab-ai-go" && /^[\w-]+\/[\w.-]+\.html$/.test(String(data.page))) {
+  } else if (data.type === "ab-ai-go" && /^([\w-]+\/)?[\w.-]+\.html$/.test(String(data.page))) {
     // The chapter the AI is on, in this preview: /p/<preview>/<version>/<file>.
     const [, p, preview] = location.pathname.split("/");
     if (p === "p" && preview) location.href = `/p/${preview}/${data.page}`;

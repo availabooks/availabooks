@@ -118,7 +118,7 @@ export function diffBlocks(oldText, newText) {
  * build reads it (build/chapters.js). The version the author is reading comes first, then any version that lists it.
  * @param {Record<string, string>} texts - the book's files, as the preview was built from them
  * @param {string} path - such as chapters/04-joins.md
- * @param {string} [reading] - the version the author is on, such as "full"
+ * @param {string} [reading] - the page the author is on, as the preview has it ("full/2.html", or "2.html" in a one-version book)
  * @returns {string | null}
  */
 export function pageFor(texts, path, reading) {
@@ -135,10 +135,13 @@ export function pageFor(texts, path, reading) {
     .filter(Boolean);
   const baseFor = (id) => bases.find((b) => b === id) || bases.find((b) => b.endsWith(id));
   const versions = Object.keys(config?.versions || {});
-  const order = reading && versions.includes(reading) ? [reading, ...versions.filter((v) => v !== reading)] : versions;
+  // As the build lays pages out (build/build.js): a book of one version has its pages at the top, with no version folder.
+  const flat = versions.length === 1;
+  const current = versions.find((v) => String(reading).startsWith(`${v}/`));
+  const order = current ? [current, ...versions.filter((v) => v !== current)] : versions;
   for (const version of order) {
     const entry = (config.versions[version].chapters || []).find((c) => typeof c?.id === "string" && baseFor(c.id) === file[1]);
-    if (entry && /^[\w.-]+\.html$/.test(String(entry.filename))) return `${version}/${entry.filename}`;
+    if (entry && /^[\w.-]+\.html$/.test(String(entry.filename))) return flat ? entry.filename : `${version}/${entry.filename}`;
   }
   return null;
 }

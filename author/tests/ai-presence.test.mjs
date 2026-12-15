@@ -74,8 +74,8 @@ test("pageFor finds the page a chapter is built into, in the version the author 
     "chapters/05-other.md": "",
   };
   assert.equal(pageFor(texts, "chapters/04-joins.md"), "full/4.html");
-  assert.equal(pageFor(texts, "chapters/04-joins.md", "short"), "short/2.html");
-  assert.equal(pageFor(texts, "chapters/01-welcome.md", "short"), "full/1.html");
+  assert.equal(pageFor(texts, "chapters/04-joins.md", "short/1.html"), "short/2.html");
+  assert.equal(pageFor(texts, "chapters/01-welcome.md", "short/1.html"), "full/1.html");
   assert.equal(pageFor(texts, "chapters/05-other.md"), null);
   assert.equal(pageFor(texts, "config.json"), null);
   assert.equal(pageFor({ "config.json": "not json" }, "chapters/04-joins.md"), null);
@@ -88,4 +88,14 @@ test("the name an AI gives itself is cleaned, and absent when it gives none", ()
   assert.equal(readFocus(body).ai, undefined);
   assert.equal(cleanAiName("<<>>"), undefined);
   assert.equal(cleanAiName("a".repeat(100)).length, 40);
+});
+
+test("pageFor gives a one-version book's pages without a version folder, as the build lays them out", () => {
+  const texts = {
+    "config.json": JSON.stringify({ versions: { full: { chapters: [{ id: "welcome", filename: "1.html" }, { id: "joins", filename: "2.html" }] } } }),
+    "chapters/01-welcome.md": "# Welcome",
+    "chapters/02-joins.md": "# Joins",
+  };
+  assert.equal(pageFor(texts, "chapters/02-joins.md", "1.html"), "2.html");
+  assert.equal(pageFor(texts, "chapters/01-welcome.md"), "1.html");
 });

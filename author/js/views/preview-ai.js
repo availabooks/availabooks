@@ -126,14 +126,14 @@ export function createPreviewAi(app) {
   function goToChapter() {
     const built = app.built();
     if (!s.focus || !built || s.typing) return;
-    const [, version = "", file = ""] = /\/([^/]+)\/([^/]+\.html)$/.exec(s.page) || [];
-    const page = pageFor(built.texts, s.focus.path, version);
+    const here = s.page.replace(/^\/p\/[^/]+\//, ""); // the page the author is on, as the preview has it
+    const page = pageFor(built.texts, s.focus.path, here);
     if (!page) {
       s.focus.went = true;
       console.info(`Your AI is on ${s.focus.path}, which no version of the book lists, so the preview stays where it is.`);
       return;
     }
-    if (page === `${version}/${file}`) {
+    if (page === here) {
       s.focus.went = true;
       return;
     }
