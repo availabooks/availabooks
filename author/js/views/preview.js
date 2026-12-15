@@ -381,18 +381,36 @@ export function createPreviewView(app) {
   /**
    * Builds and shows the branch. Returns what the check found (for the AI assistant, which asks for builds through
    * js/assistant-channel.js); with rethrow, a failure is thrown after it's shown, instead of only shown.
+   *
+   * With `quiet`, and a preview of this branch already showing, that preview stays as it is while the new one is built,
+   * and is replaced when it's ready: the build is the AI's doing (it saved new writing, or asked for the preview), not
+   * something the author asked for, so nothing is wiped. The AI card says "Building the preview…" meanwhile.
    * @returns {Promise<{ repo, branch, commit, report, buildError, chapterCount?, missingClips? } | undefined>}
    */
-  async function build({ rethrow = false } = {}) {
+  async function build({ rethrow = false, quiet = false } = {}) {
     const repo = app.repo();
     const branch = app.branch();
     if (!repo || !branch || app.isBusy()) return;
-    const steps = stepList($("preview-steps"));
+    const quietly = quiet && showingNow();
+    // Quietly, the steps aren't shown unless the build goes wrong.
+    const steps = quietly
+      ? {
+          progress() {},
+          done() {},
+          fail(text) {
+            const shown = stepList($("preview-steps"));
+            shown.progress("Updating the preview with your AI's changes");
+            shown.fail(text);
+          },
+        }
+      : stepList($("preview-steps"));
     const { progress } = steps;
-    $("preview-status").textContent = "";
-    renderHead();
-    setBuilding(true);
-    showProblemsLoading();
+    if (!quietly) {
+      $("preview-status").textContent = "";
+      renderHead();
+      setBuilding(true);
+      showProblemsLoading();
+    } else ai.building(true);
     app.busy(true);
     const started = performance.now();
     try {
@@ -452,7 +470,8 @@ export function createPreviewView(app) {
       if (rethrow) throw err;
     } finally {
       app.busy(false);
-      if (app.repo() === repo) setBuilding(false);
+      if (quietly) ai.building(false);
+      else if (app.repo() === repo) setBuilding(false);
     }
   }
 
@@ -506,7 +525,7 @@ export function createPreviewView(app) {
       const was = built.texts;
       // The page shows again where the author was, scrolled as it was.
       reopen = edit.keepPlace();
-      await build();
+      await build({ quiet: true });
       // What changed since the preview was built came from the AI (the author's own saves are already in it).
       if (built && built.repo === repo && built.branch === branch && built.texts !== was) ai.wrote(was, built.texts);
       // When each draft was saved has changed too.
@@ -567,7 +586,7 @@ export function createPreviewView(app) {
     isDirty: () => edit.busy(),
 
     /** Builds the open book and branch now and shows it, and says what the check found (for the AI assistant). */
-    buildNow: () => build({ rethrow: true }),
+    buildNow: () => build({ rethrow: true, quiet: true }),
 
     /** Builds and checks another book or branch without showing it. */
     checkQuietly,

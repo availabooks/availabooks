@@ -32,6 +32,8 @@ export function createPreviewAi(app) {
     changes: [], // { id, path, key, kind, text, before, at, undone, shown }
     pending: null, // blocks to type out when the page that has them has loaded: [{ key, kind }]
     typing: false, // the author is typing in the preview
+    building: false, // a preview is being built, with the AI's changes: the card says so
+    incoming: false, // the AI saved, and the build for it hasn't started
     deferred: false, // new writing is waiting for the author to stop typing
     connection: "unknown", // "ready" | "connect" | "allow" | "install" | "unknown"
     opened: false, // the connect steps have been opened for the author once
@@ -190,8 +192,15 @@ export function createPreviewAi(app) {
     }
     // A few saves in a row are one refresh.
     clearTimeout(s.editTimer);
+    s.incoming = true;
     s.editTimer = setTimeout(() => {
-      app.refresh().catch((err) => app.log(`Couldn't show your AI's changes: ${err.message}`, "err"));
+      app
+        .refresh()
+        .catch((err) => app.log(`Couldn't show your AI's changes: ${err.message}`, "err"))
+        .finally(() => {
+          s.incoming = false;
+          render();
+        });
     }, 1200);
     render();
   });
@@ -212,7 +221,7 @@ export function createPreviewAi(app) {
   function render() {
     const card = $("watch-card");
     const name = aiName();
-    const show = s.connection !== "unknown" || s.changes.length || s.focus;
+    const show = s.connection !== "unknown" || s.changes.length || s.focus || s.building || s.incoming;
     card.hidden = !show;
     if (!show) return;
     $("watch-title").textContent = name;
@@ -237,8 +246,15 @@ export function createPreviewAi(app) {
     $("watch-connect-install").hidden = s.connection !== "install";
 
     const now = $("watch-now");
-    now.hidden = !s.focus;
-    if (s.focus) {
+    const working = s.building || s.incoming;
+    now.hidden = !s.focus && !working;
+    if (working) {
+      // What the AI's changes are doing now. It comes before what the AI is thinking about: the preview is on its way.
+      $("watch-now-text").replaceChildren(
+        Object.assign(document.createElement("b"), { textContent: "Building the preview" }),
+        document.createTextNode(" with the changes"),
+      );
+    } else if (s.focus) {
       const what = s.focus.text ? `${chapterName(s.focus.path)}: “${words(s.focus.text)}”` : chapterName(s.focus.path);
       $("watch-now-text").replaceChildren(
         Object.assign(document.createElement("b"), { textContent: "Thinking about " }),
@@ -313,6 +329,12 @@ export function createPreviewAi(app) {
   // ----- From the preview ----------------------------------------------------------------------------
 
   return {
+    /** A preview is being built with the AI's changes (on), or isn't any more (off). */
+    building(on) {
+      s.building = on;
+      if (on) s.incoming = false;
+      render();
+    },
     /** The author is typing in the preview, or saves are going out: new writing waits. */
     get typing() {
       return s.typing;
