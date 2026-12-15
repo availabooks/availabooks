@@ -1,4 +1,4 @@
-// Step 4, Chapters: the chosen branch's chapters/*.md, each opened in a file
+// The Chapters tab: the chosen branch's chapters/*.md, each opened in a file
 // editor (js/file-editor.js) to change it directly, and New chapter.
 
 import { createFileEditor } from "./file-editor.js";
@@ -111,6 +111,17 @@ export function createChaptersPanel({ gh, log, onSaved = () => {} }) {
 
   return {
     show,
+    /**
+     * The chapter to open in this book's chapters (Edit on the overview): now, when they're already shown on
+     * that branch, else when show() next loads them.
+     */
+    prefer(repo, path, branch) {
+      lastOpened.set(repo, path);
+      if (shown.repo === repo && shown.branch === branch && shown.paths.includes(path) && path !== editor.path && confirmDiscard()) {
+        editor.load(repo, shown.branch, path);
+        renderList();
+      }
+    },
     isDirty: () => editor.isDirty(),
     confirmDiscard,
     clear() {

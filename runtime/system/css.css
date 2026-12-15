@@ -2113,3 +2113,17 @@ color:#fff !important;
 outline:3px solid var(--accent);
 outline-offset:2px;
 }
+
+/* A page being edited (Author Tools' Edit in the preview sets data-reader-tools="off" on <html>): the reader's
+   own tools stand down, so they don't compete with the editor's. Each tool also checks before it appears. */
+html[data-reader-tools="off"] .ab-toolbar,
+html[data-reader-tools="off"] .ab-panel,
+html[data-reader-tools="off"] .feedback-context-menu,
+html[data-reader-tools="off"] .lp-marker {
+    display: none !important;
+}
+
+html[data-reader-tools="off"] mark.ab-hl {
+    background: none !important;
+    box-shadow: none !important;
+}

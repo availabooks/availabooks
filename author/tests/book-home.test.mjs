@@ -1,0 +1,74 @@
+// Tests js/book-home.js: a book's chapters, newest draft and next step.
+//   node --test tests/
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { changedChapters, chapterList, nameList, newestDraft, nextStep, savedAgo } from "../js/book-home.js";
+
+const config = {
+  versions: {
+    default: {
+      chapters: [
+        { id: "introduction", title: "Introducing SQL" },
+        { id: "joins", title: "Joins" },
+      ],
+    },
+  },
+};
+
+test("chapters come in file-name order with their titles from config.json", () => {
+  const paths = ["chapters/10-grouping-data.md", "chapters/02-joins.md", "chapters/01-introduction.md", "README.md", "chapters/img/x.png"];
+  assert.deepEqual(chapterList(config, paths), [
+    { path: "chapters/01-introduction.md", title: "Introducing SQL" },
+    { path: "chapters/02-joins.md", title: "Joins" },
+    { path: "chapters/10-grouping-data.md", title: "Grouping data" },
+  ]);
+});
+
+test("without versions.default, the first version names the chapters", () => {
+  const alpha = { versions: { alpha: { chapters: [{ id: "joins", title: "All about joins" }] } } };
+  assert.equal(chapterList(alpha, ["chapters/03-joins.md"])[0].title, "All about joins");
+  assert.equal(chapterList(null, ["chapters/03-joins.md"])[0].title, "Joins");
+});
+
+test("the newest draft is the latest one with writing manuscript doesn't have", () => {
+  const drafts = [
+    { name: "old", aheadBy: 2, savedAt: "2026-12-01T10:00:00Z" },
+    { name: "merged", aheadBy: 0, savedAt: "2026-12-10T10:00:00Z" },
+    { name: "new", aheadBy: 1, savedAt: "2026-12-09T10:00:00Z" },
+  ];
+  assert.equal(newestDraft(drafts).name, "new");
+  assert.equal(newestDraft([{ name: "merged", aheadBy: 0, savedAt: null }]), null);
+});
+
+test("the next step follows the book from new writing to online", () => {
+  const draft = { name: "claude/x", aheadBy: 1 };
+  const staged = { commit: "m1", sha: "s1" };
+  assert.equal(nextStep({ manuscript: null }).kind, "no-manuscript");
+  assert.equal(nextStep({ manuscript: "m1", draft, staged, published: null, listed: true }).kind, "new-writing");
+  assert.equal(nextStep({ manuscript: "m1", draft: null, staged: null, published: null, listed: false }).kind, "start");
+  assert.equal(nextStep({ manuscript: "m2", draft: null, staged, published: null, listed: false }).kind, "changed");
+  assert.equal(nextStep({ manuscript: "m1", draft: null, staged, published: { sha: "s0" }, listed: true }).kind, "review-copy");
+  assert.equal(nextStep({ manuscript: "m1", draft: null, staged, published: { sha: "s1" }, listed: true }).kind, "up-to-date");
+  assert.equal(nextStep({ manuscript: "m1", draft: null, staged, published: null, listed: false }).kind, "up-to-date");
+});
+
+test("changed chapters are named in book order", () => {
+  const chapters = chapterList(config, ["chapters/01-introduction.md", "chapters/02-joins.md"]);
+  assert.deepEqual(
+    changedChapters(chapters, ["chapters/02-joins.md", "config.json"]).map((c) => c.title),
+    ["Joins"],
+  );
+  assert.equal(nameList(["Joins"]), "Joins");
+  assert.equal(nameList(["Joins", "Grouping"]), "Joins and Grouping");
+  assert.equal(nameList(["A", "B", "C", "D", "E"]), "A, B and 3 more");
+});
+
+test("saved ago reads naturally", () => {
+  const now = new Date("2026-12-11T12:00:00Z");
+  assert.equal(savedAgo("2026-12-11T11:59:40Z", now), "just now");
+  assert.equal(savedAgo("2026-12-11T11:48:00Z", now), "12 minutes ago");
+  assert.equal(savedAgo("2026-12-11T09:00:00Z", now), "3 hours ago");
+  assert.equal(savedAgo("2026-12-10T10:00:00Z", now), "yesterday");
+  assert.equal(savedAgo(null, now), "");
+});

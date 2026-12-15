@@ -1,8 +1,15 @@
 # A preview of Author Tools for every pull request that changes it, on Cloudflare, so a reviewer can try
 # the change without running it locally. (author.availabooks.org itself stays on GitHub Pages: deploy-author.yml.)
 #   PR opened or pushed: pr-<number>-availabooks-author.<subdomain>.workers.dev, linked in a PR comment
-#                        that also says what's wrong when the preview can't be made or doesn't work.
-#   PR closed:           that preview is deleted.
+#                        that also says what's wrong when the preview can't be made or doesn't work,
+#                        and pr-<number>-availabooks-previews.<subdomain>.workers.dev, the preview site it
+#                        shows book previews on (author/preview-host/, paired by its public/origins.js).
+#                        It also serves this PR's copy of the authoring package (author-hub/) as a bundle at
+#                        /hub/<name>.bundle.json, for the owner to install in their own cloud from a link and
+#                        try the PR's changes with their AI, without touching the real app (a different package
+#                        id, talking to this preview rather than author.availabooks.org). The link and its
+#                        fingerprint are in the PR comment.
+#   PR closed:           both are deleted, and the bundle goes with the preview.
 # Cloudflare's Worker Previews, under the Worker "availabooks-author" (author/wrangler.jsonc), which has
 # no production deploy. Needs the repository secret CLOUDFLARE_API_TOKEN that the availabooks.org deploy
 # already uses (Workers Scripts: Edit on availabooks@gmail.com's account). PRs from forks get no secrets,
@@ -14,6 +21,8 @@ on:
     types: [opened, synchronize, reopened, closed]
     paths:
       - author/**
+      - author-hub/**
+      - "!author-hub/README.md"
       - "!author/AGENTS.md"
       - "!author/README.md"
       - build/**
@@ -72,6 +81,23 @@ jobs:
           fi
           echo "deploy=$([ "$FORK" != true ] && [ -n "$CLOUDFLARE_API_TOKEN" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
+      # The copy of the authoring package is only for PRs that change it: what goes into the package (author-hub/, bar
+      # its README and tests, and author/js/github.js, which the build copies in). The PR's whole diff counts, so a
+      # later push that touches only Author Tools still has the copy that an earlier one made.
+      - name: Does this PR change the cloud app?
+        id: changed
+        if: steps.setup.outputs.deploy == 'true' && github.event.action != 'closed'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename') \
+            || { echo "::warning::Couldn't list the PR's files, so the cloud app copy is made to be safe."; echo "hub=true" >> "$GITHUB_OUTPUT"; exit 0; }
+          if grep -qE '^(author-hub/(code\.json|index\.html|app\.js|style\.css|server/|skill/|scripts/)|author/js/github\.js$)' <<<"$files"; then
+            echo "hub=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "hub=false" >> "$GITHUB_OUTPUT"; echo "This PR doesn't change the cloud app, so no copy of it is made."
+          fi
+
       - uses: actions/setup-node@v4
         if: steps.setup.outputs.deploy == 'true'
         with:
@@ -118,10 +144,67 @@ jobs:
           fi
           echo "url=${url%/}" >> "$GITHUB_OUTPUT"
 
+      # This PR's copy of the authoring package, as a bundle the owner installs from a link. It names this preview's
+      # address, which is only known now, so the preview is deployed again with the bundle among its files.
+      - name: Add this PR's copy of the authoring package
+        id: hub
+        if: steps.deploy.outputs.url && steps.changed.outputs.hub == 'true'
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          problems="$RUNNER_TEMP/problems.md"
+          version="0.3.$GITHUB_RUN_NUMBER"
+          if ! node author-hub/scripts/build.mjs --id "thegove/availabooks-author-pr-$PR" --version "$version" --author-tools "$URL" \
+              --dist "$RUNNER_TEMP/hub" > "$RUNNER_TEMP/hub.log" 2>&1; then
+            cat "$RUNNER_TEMP/hub.log"
+            echo "- The copy of the authoring package for your cloud couldn't be built (see the run log)." >> "$problems"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/hub.log"
+          name="availabooks-author-pr-$PR-$version.bundle.json"
+          sha=$(sed -n "s/^$name: fingerprint \([0-9a-f]\{64\}\)$/\1/p" "$RUNNER_TEMP/hub.log")
+          if [ -z "$sha" ] || [ ! -f "$RUNNER_TEMP/hub/$name" ]; then
+            echo "- The copy of the authoring package was built, but its fingerprint wasn't in the output (see the run log)." >> "$problems"
+            exit 1
+          fi
+          mkdir -p author/dist/hub
+          cp "$RUNNER_TEMP/hub/$name" "author/dist/hub/$name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy this PR's preview again, with the package copy
+        if: steps.hub.outputs.sha
+        working-directory: author
+        run: |
+          if ! npx wrangler preview --name "pr-$PR" --message "${HEAD::7} with the package copy" --json > "$RUNNER_TEMP/again.json" 2> "$RUNNER_TEMP/again.log"; then
+            tail -20 "$RUNNER_TEMP/again.log"
+            echo "- Cloudflare refused the preview with the package copy added (see the run log)." >> "$RUNNER_TEMP/problems.md"
+            exit 1
+          fi
+
+      # Book previews run on their own origin (author/preview-host/public/origins.js pairs it with this
+      # PR's Author Tools).
+      - name: Deploy this PR's preview site
+        if: steps.deploy.outputs.url
+        working-directory: author/preview-host
+        run: |
+          # npx runs from the npm package folder (author/), so name this folder's config by its full path,
+          # or wrangler uses Author Tools' (author/wrangler.jsonc).
+          if ! npx wrangler preview --config "$PWD/wrangler.jsonc" --name "pr-$PR" --message "${HEAD::7}" --json > "$RUNNER_TEMP/host.json" 2> "$RUNNER_TEMP/host.log"; then
+            tail -20 "$RUNNER_TEMP/host.log"
+            echo "- The preview site for book previews couldn't be made (see the run log), so Preview won't show books." >> "$RUNNER_TEMP/problems.md"
+            exit 1
+          fi
+          sed -i -n '/^{/,$p' "$RUNNER_TEMP/host.json"
+          echo "Preview site: $(jq -r '.preview.urls[0] // "no address in the output"' "$RUNNER_TEMP/host.json" 2>/dev/null)"
+
       - name: Check the preview works
         if: steps.deploy.outputs.url
         env:
           URL: ${{ steps.deploy.outputs.url }}
+          HUB_NAME: ${{ steps.hub.outputs.name }}
+          HUB_SHA: ${{ steps.hub.outputs.sha }}
         run: |
           problems="$RUNNER_TEMP/problems.md"
           get() { curl -s -o "$RUNNER_TEMP/body" -w '%{http_code}' --retry 3 --retry-delay 5 --retry-all-errors "$@" || true; }
@@ -131,6 +214,23 @@ jobs:
             code=$(get "$URL$path")
             [ "$code" = 200 ] || echo "- \`$path\` doesn't load on the preview (HTTP $code)." >> "$problems"
           done
+          # Book previews show from the paired preview site.
+          host="${URL/availabooks-author/availabooks-previews}"
+          for i in 1 2 3 4 5 6; do [ "$(get "$host/sw.js")" = 200 ] && break; sleep 5; done
+          for path in / /sw.js /host.js /origins.js; do
+            code=$(get "$host$path")
+            [ "$code" = 200 ] || echo "- The preview site's \`$path\` doesn't load ($host, HTTP $code), so Preview won't show books." >> "$problems"
+          done
+          # The package copy installs from a link: it must come back as the file the fingerprint was made from.
+          if [ -n "${HUB_NAME:-}" ]; then
+            for i in 1 2 3 4 5 6; do [ "$(get "$URL/hub/$HUB_NAME")" = 200 ] && break; sleep 5; done
+            if [ "$(get "$URL/hub/$HUB_NAME")" != 200 ]; then
+              echo "- The authoring package copy doesn't load from the preview (\`/hub/$HUB_NAME\`)." >> "$problems"
+            elif ! node author-hub/scripts/bundle.mjs verify "$RUNNER_TEMP/body" "$HUB_SHA" > "$RUNNER_TEMP/verify.log" 2>&1; then
+              cat "$RUNNER_TEMP/verify.log"
+              echo "- The authoring package copy comes back with a different fingerprint than the one the comment gives." >> "$problems"
+            fi
+          fi
           # pandoc.wasm is served in parts and joined by author/cloudflare/worker.js: it must come back whole.
           code=$(get "$URL/vendor/pandoc/pandoc.wasm")
           if [ "$code" != 200 ]; then
@@ -143,13 +243,18 @@ jobs:
         if: steps.setup.outputs.deploy == 'true' && github.event.action == 'closed'
         continue-on-error: true
         working-directory: author
-        run: npx wrangler preview delete --name "pr-$PR" --skip-confirmation
+        run: |
+          npx wrangler preview delete --name "pr-$PR" --skip-confirmation || echo "::warning::Couldn't delete the Author Tools preview."
+          npx wrangler preview delete --config "$PWD/preview-host/wrangler.jsonc" --name "pr-$PR" --skip-confirmation || echo "::warning::Couldn't delete the preview site."
 
       - name: Report on the PR
         if: always() && steps.setup.outputs.stale != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           URL: ${{ steps.deploy.outputs.url }}
+          HUB_NAME: ${{ steps.hub.outputs.name }}
+          HUB_SHA: ${{ steps.hub.outputs.sha }}
+          HUB_VERSION: ${{ steps.hub.outputs.version }}
         run: |
           problems=$(cat "$RUNNER_TEMP/problems.md" 2>/dev/null || true)
           if [ "$ACTION" = closed ]; then
@@ -161,6 +266,15 @@ jobs:
           It's the real app on another address: it works on real book repositories with your own GitHub token, so Stage and Publish there change real books, and a book published from a preview still reaches availabooks.org at its next 30-minute check. Page templates and system files still come from availabooks.org; the availabooks.org preview (if this PR changes \`runtime/\`) shows those. Your UseMyCloud hub sees the preview as a different site from author.availabooks.org, so a token saved there may not come through: pasting a token works."
             else
               body="**No Author Tools preview for ${HEAD::7}.**"
+            fi
+            if [ -n "$HUB_SHA" ]; then
+              body="$body
+
+          **Try it with your AI: this PR's copy of the cloud app** (version $HUB_VERSION). It's a separate app from your real Availabooks author app, so installing it changes nothing there. It lasts as long as this preview.
+          1. In your cloud's dashboard, under Apps & AI, install from this link, and approve it with your Cloud Key: \`$URL/hub/$HUB_NAME#sha256=$HUB_SHA\`
+          2. Give it your GitHub token in its settings, and add your cloud's \`/mcp\` address to your AI (if you haven't).
+          3. Open the preview above, sign in with Use My Cloud, and allow your AI to show its work (the Preview tab's card has the button).
+          A push to this PR makes a new version: delete the app and install from the new link in the latest comment. When the PR closes, the link stops working: delete the app from your dashboard."
             fi
             if [ -n "$problems" ]; then
               body="$body

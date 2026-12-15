@@ -25,6 +25,7 @@ export function isImage(path) {
  *   repo: string,
  *   branch: string,
  *   commitSha: string,
+ *   savedAt: string | null,
  *   texts: Record<string, string>,
  *   images: Record<string, string>,
  *   files: Record<string, { sha: string, size: number }>,
@@ -41,7 +42,7 @@ export function isImage(path) {
  */
 export async function loadBookSource(gh, repo, branch, { progress = () => {} } = {}) {
   progress(`Reading ${branch}…`);
-  const { commitSha, files } = await gh.branchFiles(repo, branch);
+  const { commitSha, savedAt, files } = await gh.branchFiles(repo, branch);
   if (!commitSha) throw new Error(`${repo} has no branch named ${branch}.`);
   if (!files["config.json"]) throw new Error(`${branch} has no config.json, so it isn't a book.`);
 
@@ -59,7 +60,7 @@ export async function loadBookSource(gh, repo, branch, { progress = () => {} } =
   for (const [path, info] of Object.entries(files)) {
     if (isImage(path)) images[path] = info.sha;
   }
-  return { repo, branch, commitSha, texts, images, files };
+  return { repo, branch, commitSha, savedAt, texts, images, files };
 }
 
 /** The repository's slug for the build: config.appSlug, or the repository's name. */
