@@ -146,6 +146,73 @@ export function pageFor(texts, path, reading) {
   return null;
 }
 
+/** The words of a chapter's first heading, as a reader sees them ("## Joins {#joins}" is "Joins"). */
+function headingOf(markdown) {
+  const line = /^#{1,6}[ \t]+(.+?)[ \t]*$/m.exec(String(markdown || ""))?.[1];
+  if (!line) return "";
+  return line.replace(/[ \t]*\{[^}]*\}[ \t]*$/, "").replace(/[*_`]/g, "").trim();
+}
+
+/**
+ * The chapter the author is viewing in the preview: its file, its title in the book, and its first heading's words (what
+ * the AI selects to show it's connected). On a page that isn't a chapter (the contents), the book's first chapter.
+ * @param {Record<string, string>} texts - The branch's files.
+ * @param {string} page - The page the author is on, as the preview has it ("full/2.html", or "2.html" in a one-version book).
+ * @returns {{ path: string, title: string, heading: string } | null}
+ */
+export function chapterAt(texts, page) {
+  let config;
+  try {
+    config = JSON.parse(texts["config.json"]);
+  } catch {
+    return null;
+  }
+  const bases = Object.keys(texts)
+    .map((p) => /^chapters\/([^/]+)\.md$/.exec(p)?.[1])
+    .filter(Boolean);
+  const baseFor = (id) => bases.find((b) => b === id) || bases.find((b) => b.endsWith(id));
+  const versions = Object.keys(config?.versions || {});
+  const flat = versions.length === 1;
+  let wanted = String(page || "");
+  try {
+    wanted = decodeURIComponent(wanted);
+  } catch {
+    // Not valid encoding: compared as it is.
+  }
+  const listed = [];
+  for (const version of versions) {
+    for (const entry of config.versions[version].chapters || []) {
+      if (typeof entry?.id === "string" && baseFor(entry.id)) listed.push({ entry, page: flat ? entry.filename : `${version}/${entry.filename}` });
+    }
+  }
+  const found = listed.find((c) => c.page === wanted) || listed.find((c) => !c.entry.appendix) || listed[0];
+  if (!found) return null;
+  const path = `chapters/${baseFor(found.entry.id)}.md`;
+  const title = String(found.entry.title || "").trim();
+  const heading = headingOf(texts[path]) || title;
+  return { path, title: title || heading, heading };
+}
+
+/**
+ * What the author pastes into their AI to check it's connected: the book and draft, and a request to select the chapter
+ * they're viewing with the `focus` tool, which this page then shows.
+ * @param {{ repo: string, branch: string, chapter: { path: string, title: string, heading: string } | null }} where
+ */
+export function connectPrompt({ repo, branch, chapter }) {
+  const lines = [
+    `We're working on my Availabooks book "${repo}", on the branch "${branch}". I have it open in Author Tools' preview${chapter ? `, viewing the chapter "${chapter.title}"` : ""}.`,
+    "",
+    "Use the Availabooks author tools from my cloud. To show me we're connected, call the focus tool with:",
+    `- repo: ${repo}`,
+    `- branch: ${branch}`,
+  ];
+  if (chapter) lines.push(`- path: ${chapter.path}`, `- text: ${chapter.heading}`);
+  lines.push("- note: Connected", "- ai: your own name", "");
+  if (chapter) lines.push("The text is the chapter's title, exactly as written, so it's selected in my preview.");
+  lines.push("Then tell me in one line what happened. Don't change anything yet.");
+  return lines.join("\n");
+}
+
 /** What the AI changed across a build: every chapter file whose text differs, as { path, changes, removed }. */
 export function changesBetween(oldTexts, newTexts) {
   const out = [];
@@ -159,6 +226,9 @@ export function changesBetween(oldTexts, newTexts) {
 }
 
 let lastAiName = "";
+let lastHeard = 0;
+/** When the AI last announced anything (a focus or a save), or 0 if it hasn't: the only proof an AI is on the other end. */
+export const aiHeardAt = () => lastHeard;
 /** What the connected AI called itself, or "" until it has (the hub doesn't say which AI is calling). */
 export const connectedAiName = () => lastAiName;
 
@@ -171,6 +241,10 @@ const STALE_MS = 60_000; // a focus older than this (a message a reconnect repla
  * @param {(text: string, kind?: string) => void} log
  */
 export function announce(msg, log = () => {}, now = Date.now()) {
+  if (msg.type === AI_FOCUS || msg.type === AI_EDITED) {
+    lastHeard = now;
+    bus.dispatchEvent(new CustomEvent("heard"));
+  }
   // Whichever AI spoke last is the one to name: its own name, once it has given one.
   if ((msg.type === AI_FOCUS || msg.type === AI_EDITED) && cleanAiName(msg.body?.ai)) {
     lastAiName = cleanAiName(msg.body.ai);
