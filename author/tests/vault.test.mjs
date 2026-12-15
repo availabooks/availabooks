@@ -3,7 +3,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createVault, vaultMessage } from "../js/vault.js";
+import { createVault, hubName, vaultMessage } from "../js/vault.js";
 import { CloudError } from "../js/vendor/usemycloud.js";
 
 function fakeCloud({ connected = true, failGet = null } = {}) {
@@ -141,4 +141,30 @@ test("mcpUrl is the connected cloud's address, else the remembered one, plus /mc
   assert.equal(createVault({ hub: null, lastHub: "cotc" }).mcpUrl, "https://cloud-hub.cotc.workers.dev/mcp");
   assert.equal(createVault({ hub: null, lastHub: "https://usemycloud-hub.old.workers.dev" }).mcpUrl, "https://usemycloud-hub.old.workers.dev/mcp");
   assert.equal(createVault({ hub: null, lastHub: "" }).mcpUrl, "");
+});
+
+test("hubName is the cloud's own part of its address", () => {
+  assert.equal(hubName("https://cloud-hub.alice.workers.dev"), "alice");
+  assert.equal(hubName("alice"), "alice");
+  assert.equal(hubName("cloud.example.org"), "cloud.example.org");
+  assert.equal(hubName(""), "");
+  assert.equal(hubName("http://example.org"), "");
+});
+
+test("the vault names its hub only while connected", () => {
+  const { cloud } = fakeCloud({ connected: true });
+  const vault = createVault(cloud);
+  assert.equal(vault.hubName, "alice");
+  cloud.connected = false;
+  assert.equal(vault.hubName, "");
+});
+
+test("the vault keeps when the AI last reached the page", async () => {
+  const { cloud, data } = fakeCloud();
+  const vault = createVault(cloud);
+  assert.equal(await vault.loadAiContact(), null);
+  await vault.saveAiContact({ at: "2026-12-15T20:42:00.000Z", ai: "Claude" });
+  assert.deepEqual(await vault.loadAiContact(), { at: "2026-12-15T20:42:00.000Z", ai: "Claude" });
+  data.set("author-tools/ai-contact", { at: "not a date" });
+  assert.equal(await vault.loadAiContact(), null);
 });

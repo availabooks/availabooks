@@ -21,6 +21,10 @@
         <span class="ai-dot" aria-hidden="true"></span>
       </p>
       <div class="topbar-right">
+        <!-- The author's cloud this page is connected to, by its own name (js/vault.js hubName). -->
+        <span id="hub-pill" class="pill pill-on hub-pill" role="status" hidden>
+          <span class="hub-dot" aria-hidden="true"></span><span class="sr-only">Connected to your cloud </span><span id="hub-pill-name"></span>
+        </span>
         <span id="ext-status" class="pill pill-off" title="The VoiceWave Narration extension sends narration clips to this page">Extension not connected</span>
         <a href="start.html">Help</a>
         <details id="user-box" class="user-menu" hidden>
@@ -68,6 +72,7 @@
               house style, shows you the book exactly as readers will see it, and publishes it as a free online book anyone can read,
               search and listen to.
             </p>
+            <div id="cloud-sign-in">
             <form id="cloud-form" class="cloud-form">
               <label>Your Use My Cloud name
                 <input id="cloud-hub" autocomplete="username" placeholder="your-cloud-name" required />
@@ -87,14 +92,15 @@
                 you, not to us, and you won't need to learn GitHub.
               </p>
             </details>
+            </div>
 
-            <!-- Opened by itself when a connected cloud has no GitHub token yet; otherwise a way in without a cloud. -->
-            <details id="token-box" class="token-box">
-              <summary id="token-box-title">Sign in with a GitHub token instead</summary>
+            <!-- Shown only once the author's cloud is connected and has no GitHub token yet: the one-time step that saves one there. -->
+            <section id="token-box" class="token-box" hidden>
+              <h2 class="token-box-title">One more step, just once: connect GitHub</h2>
               <p id="cloud-replace-note" class="warn-note" hidden></p>
               <p>
-                Your book lives in a GitHub repository, and this page works on it directly. It runs entirely in your browser: the
-                token is sent only to GitHub.
+                Your book lives in a GitHub repository, and this page works on it directly. The token is sent only to GitHub, and
+                saved in your cloud, encrypted, so you won't need it again on any device.
               </p>
               <ol>
                 <li>
@@ -115,7 +121,6 @@
               <form id="sign-in-form" class="token-form">
                 <label class="sr-only" for="token-input">GitHub token</label>
                 <input id="token-input" type="password" autocomplete="off" placeholder="github_pat_…" required />
-                <label class="check" id="remember-token-label"><input id="remember-token" type="checkbox" checked /> Remember on this device</label>
                 <button type="submit" class="primary">Sign in</button>
               </form>
               <p id="sign-in-error" class="error" role="alert"></p>
@@ -123,7 +128,8 @@
                 A classic token with the <code>repo</code> and <code>workflow</code> scopes works too. An organization may need to
                 approve a fine-grained token before it works.
               </p>
-            </details>
+              <p class="hint">Wrong cloud? <button type="button" id="token-box-other-cloud" class="link-button">Use a different cloud</button></p>
+            </section>
           </div>
 
           <aside class="card how-it-works">
@@ -145,20 +151,6 @@
             <p class="muted">Pick a book to keep working on it. We'll open the last one you used next time.</p>
           </div>
           <input id="repo-filter" type="search" placeholder="Find a book" aria-label="Find a book" hidden />
-        </div>
-
-        <div id="cloud-offer" class="offer-box" hidden>
-          <p>
-            <b>Save your GitHub token to your own cloud</b> so you don't have to paste it again on another computer or browser. It's
-            encrypted before it leaves this page.
-          </p>
-          <form id="cloud-offer-form">
-            <input id="cloud-offer-hub" placeholder="Your cloud name" autocomplete="off" aria-label="Your cloud name" />
-            <button type="submit" class="primary">Connect &amp; save</button>
-            <button type="button" id="cloud-offer-dismiss">Not now</button>
-            <a href="https://usemycloud.org" target="_blank" rel="noopener" class="hint">What's Use My Cloud?</a>
-          </form>
-          <p id="cloud-offer-error" class="error"></p>
         </div>
 
         <ul id="repo-list" class="shelf"></ul>
@@ -319,6 +311,13 @@
             <aside class="home-side">
               <section id="ai-card" class="card" aria-labelledby="ai-title">
                 <h2 id="ai-title">Write with your own AI</h2>
+                <!-- Once the author's AI has reached this page through their cloud (js/views/book-home.js setAiContact):
+                     when, with the getting-started steps below folded away. -->
+                <div id="ai-last" class="ai-last" hidden>
+                  <p id="ai-last-text"></p>
+                  <button type="button" id="ai-reconnect" class="link-button" aria-controls="ai-start" aria-expanded="false">Show how to reconnect</button>
+                </div>
+                <div id="ai-start" class="ai-start">
                 <p>Use whichever AI you like. Your book carries the Availabooks house style, so any assistant that can open it knows how to write it.</p>
                 <label class="field">Your AI
                   <select id="ai-choice"></select>
@@ -328,6 +327,7 @@
                 <h3 class="eyebrow">Things you can say</h3>
                 <div id="ai-prompts" class="prompts"></div>
                 <p id="ai-copied" class="hint" role="status"></p>
+                </div>
               </section>
 
               <section id="listen-card" class="card" aria-labelledby="listen-title">

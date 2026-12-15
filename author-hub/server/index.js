@@ -1,15 +1,16 @@
 // The Availabooks authoring package's server. /mcp answers the owner's AI assistant through their
-// hub (tools in tools.js); /api/activity gives the app's page what those tools changed.
+// hub (tools in tools.js); /api/activity gives the app's page what those tools changed, and when a tool last got
+// through to an open Author Tools tab.
 // github.js and instructions.js are author/js/github.js and author/js/instructions.js, copied in by scripts/build.mjs.
 
 import { createGitHub } from "./github.js";
 import { newBookFiles, slugify } from "./instructions.js";
-import { makeTools } from "./tools.js";
+import { CONTACT, makeTools } from "./tools.js";
 import { zip } from "./zip.js";
 import SKILL from "./skill/SKILL.md"; // skill/availabooks-author/SKILL.md, copied in by the build; the hub imports it as text
 
 const NAME = "availabooks-author";
-const VERSION = "0.4.0";
+const VERSION = "0.5.0";
 const INSTRUCTIONS =
   "Tools for the owner's Availabooks books on GitHub: list books and create new ones, list branches and files, read files and the book's writing guide, write on working branches, build previews in Author Tools (or get a link to one), and highlight the paragraph being worked on in the author's preview (focus).";
 
@@ -25,7 +26,8 @@ export default {
       if (!(await env.CLOUD.isOwner(request))) return new Response("Forbidden", { status: 403 });
       const page = await env.CLOUD.data.list("activity", { limit: 100 });
       const items = page.items.map((item) => item.value); // newest first (see logActivity)
-      return Response.json({ activity: items, tokenSet: Boolean(env.GITHUB_TOKEN) });
+      const contact = await env.CLOUD.data.get(CONTACT[0], CONTACT[1]).catch(() => null);
+      return Response.json({ activity: items, tokenSet: Boolean(env.GITHUB_TOKEN), contact: contact || null });
     }
     if (url.pathname === "/availabooks-author-skill.zip" && request.method === "GET") {
       return new Response(zip([["availabooks-author/SKILL.md", SKILL]]), {

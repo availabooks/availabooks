@@ -1,8 +1,8 @@
 // Keeps an author's GitHub token in their own UseMyCloud hub, so they paste
 // it once and it follows them to any browser or computer. The value is
 // encrypted in the browser (AES-256-GCM, with a key the hub hands to this
-// site when it connects); the hub stores only ciphertext. The author tools
-// work without it: pasting a token stays the main way in.
+// site when it connects); the hub stores only ciphertext. Authors sign in with
+// their hub; the token is pasted once, after the hub connects.
 //
 // Note: UseMyCloud ties access to this page's origin, https://author.availabooks.org,
 // which nothing else is served from.
@@ -16,6 +16,8 @@ import { UseMyCloud, normalizeHubUrl } from "./vendor/usemycloud.js";
 
 const COLLECTION = "author-tools";
 const KEY = "github-token";
+/** When the author's AI last reached this page through the authoring package: { at, ai }. */
+const CONTACT_KEY = "ai-contact";
 
 const MESSAGES = {
   popup_blocked: "Your browser blocked the sign-in window. Allow pop-ups for this page and try again.",
@@ -38,6 +40,22 @@ export function vaultMessage(err) {
 }
 
 /**
+ * The part of a hub's address that is the author's own: "alice" for https://cloud-hub.alice.workers.dev, the host
+ * name for any other address, and "" for nothing or an address that can't be read.
+ * @param {string} address - a hub address or a cloud name, as typed
+ */
+export function hubName(address) {
+  if (!address) return "";
+  let host;
+  try {
+    host = new URL(normalizeHubUrl(address)).hostname;
+  } catch {
+    return "";
+  }
+  return /^cloud-hub\.([^.]+)\.workers\.dev$/.exec(host)?.[1] || host;
+}
+
+/**
  * @param {object} [cloud] - A UseMyCloud instance (tests pass a stand-in).
  */
 export function createVault(cloud = new UseMyCloud({ scopes: ["data"], encrypt: true })) {
@@ -49,6 +67,10 @@ export function createVault(cloud = new UseMyCloud({ scopes: ["data"], encrypt: 
     },
     get lastHub() {
       return cloud.lastHub || "";
+    },
+    /** The connected hub's own name ("alice"), for the header; "" when not connected. */
+    get hubName() {
+      return cloud.connected ? hubName(cloud.hub || cloud.lastHub) : "";
     },
     /**
      * The address an AI adds as a connector: the connected cloud's, or the one remembered from the last connection,
@@ -100,6 +122,17 @@ export function createVault(cloud = new UseMyCloud({ scopes: ["data"], encrypt: 
 
     async saveToken(token, login) {
       await store().put(KEY, { token, login: login || null, savedAt: new Date().toISOString() });
+    },
+
+    /** @returns {Promise<{ at: string, ai: string | null } | null>} */
+    async loadAiContact() {
+      const value = await store().get(CONTACT_KEY);
+      if (!value || typeof value.at !== "string" || !Number.isFinite(Date.parse(value.at))) return null;
+      return { at: value.at, ai: typeof value.ai === "string" ? value.ai : null };
+    },
+
+    async saveAiContact({ at, ai }) {
+      await store().put(CONTACT_KEY, { at, ai: ai || null });
     },
 
     /** Deletes the saved token; nothing saved is not an error. */
