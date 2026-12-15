@@ -23,6 +23,20 @@ export function packageIdFor(where) {
   const preview = /^pr-(\d+)-availabooks-author\.[a-z0-9-]+\.workers\.dev$/.exec(where?.hostname || "");
   return preview ? `${PACKAGE_ID}-pr-${preview[1]}` : PACKAGE_ID;
 }
+
+/** The app's name in a cloud that runs its own build of the package (its home is the source, not CODE). */
+export const APP_NAME = "availabooks-author";
+
+/**
+ * The names to ask the hub for, in order. A cloud that installed the package from CODE knows it by its package id; a
+ * cloud that builds it (the publisher's, whose app lives in GitHub) knows it only by its app name, because the hub
+ * matches package ids only for apps installed from CODE. A PR's preview talks only to its own copy.
+ * @param {{ hostname: string }} where - location
+ */
+export function channelNamesFor(where) {
+  const id = packageIdFor(where);
+  return id === PACKAGE_ID ? [PACKAGE_ID, APP_NAME] : [id];
+}
 export const REQUEST = "preview.request";
 export const RESULT = "preview.result";
 export const ERROR = "preview.error";
