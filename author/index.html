@@ -14,6 +14,12 @@
         <span class="brand-name">Availabooks</span>
         <span class="subtitle">for authors</span>
       </a>
+      <!-- Whether the author's AI is connected (js/app.js), so it's clear on every screen, not only in the preview. -->
+      <p id="ai-pill" class="ai-pill" role="status" hidden>
+        <span id="ai-pill-avatar" class="ai-avatar" aria-hidden="true">AI</span>
+        <span id="ai-pill-text">Your AI is connected</span>
+        <span class="ai-dot" aria-hidden="true"></span>
+      </p>
       <div class="topbar-right">
         <span id="ext-status" class="pill pill-off" title="The VoiceWave Narration extension sends narration clips to this page">Extension not connected</span>
         <a href="start.html">Help</a>
@@ -419,6 +425,51 @@
             </div>
 
             <aside class="preview-side">
+              <section id="watch-card" class="card ai-card" aria-labelledby="watch-title" hidden>
+                <div class="ai-head">
+                  <span id="watch-avatar" class="ai-avatar" aria-hidden="true"></span>
+                  <div>
+                    <h3 id="watch-title">Your AI</h3>
+                    <span id="watch-sub" class="hint"></span>
+                  </div>
+                </div>
+                <p id="watch-now" class="ai-now" role="status" hidden><span class="ai-dot" aria-hidden="true"></span><span id="watch-now-text"></span></p>
+                <div id="watch-elsewhere" class="edit-note" hidden>
+                  <p id="watch-elsewhere-text"></p>
+                  <button id="watch-elsewhere-show" type="button">Show it</button>
+                </div>
+                <ul id="watch-changes" class="ai-changes" hidden></ul>
+                <button id="watch-clear" type="button" class="link-button" hidden>Clear the marks in the preview</button>
+                <p id="watch-hint" class="hint">
+                  Ask your AI for changes in its own window and watch them appear here. You can keep editing anywhere else; if you
+                  both change the same paragraph, you choose which version to keep.
+                </p>
+                <details id="watch-connect" class="ai-connect" hidden>
+                  <summary>Connect your AI so you can watch it work here</summary>
+                  <form id="watch-connect-form" hidden>
+                    <p>
+                      This page isn't connected to your cloud yet (you signed in with a GitHub token). Connect it, and allow your AI to show its
+                      work here, in one step.
+                    </p>
+                    <input id="watch-hub" placeholder="Your cloud name" autocomplete="off" aria-label="Your cloud name" />
+                    <button type="submit" class="primary">Connect my cloud and allow my AI</button>
+                    <p id="watch-connect-error" class="error"></p>
+                  </form>
+                  <div id="watch-connect-allow" hidden>
+                    <p>
+                      Your cloud is connected, and the Availabooks author app can pass messages to this page once you allow it. Then your AI
+                      can show which paragraph it's thinking about and type its changes out here.
+                    </p>
+                    <button id="watch-allow" type="button" class="primary">Allow your AI to show its work here</button>
+                    <p id="watch-allow-error" class="error"></p>
+                  </div>
+                  <ol id="watch-connect-install" hidden>
+                    <li>Your cloud needs to be version 0.27.0 or later. In it, install the Availabooks author app (<code>code:@thegove/availabooks-author</code>) and paste your GitHub token into its settings.</li>
+                    <li>Add your cloud's address followed by <code>/mcp</code> to your AI as a connector, as your cloud's dashboard shows under AI assistants.</li>
+                    <li>Come back to this page. It says "Connected through your cloud" when your AI can reach it.</li>
+                  </ol>
+                </details>
+              </section>
               <section id="edit-card" class="card edit-card" aria-labelledby="edit-title" hidden>
                 <h3 id="edit-title">Editing</h3>
                 <p id="edit-where" class="hint"></p>

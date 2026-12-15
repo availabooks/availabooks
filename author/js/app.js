@@ -30,7 +30,9 @@ import { buildInfo, mergeIntoManuscript, publishStaged, PublishError, stage, wit
 import { stepList } from "./steps.js";
 import { requestDeploy, watchLive } from "./live-watch.js";
 import { readDeepLink, withoutDeepLink } from "./deep-link.js";
-import { answerPreviewRequests, PACKAGE_ID } from "./assistant-channel.js";
+import { answerPreviewRequests, packageIdFor } from "./assistant-channel.js";
+import { renderAiPill as renderPill } from "./views/ai-pill.js";
+import { AI_EDITED, AI_FOCUS, announce as announceAi, bus as aiBus, connectedAiName } from "./ai-presence.js";
 import { PAGES_WORKFLOW, installedVersion, managedBlock, newBookFiles, slugify } from "./instructions.js";
 
 const TOKEN_KEY = "author-tools.token";
@@ -1197,7 +1199,14 @@ async function startAssistant() {
   if (!vault.canUseChannels) return renderAssistant();
   assistantStarting = true;
   try {
-    stopAssistant = await answerPreviewRequests({ channel: vault.channel(PACKAGE_ID), build: buildForAssistant, log });
+    stopAssistant = await answerPreviewRequests({
+      channel: vault.channel(packageIdFor(location)),
+      build: buildForAssistant,
+      log,
+      // What the assistant is looking at and has saved (its focus tool, write_file): shown in the preview.
+      otherTypes: [AI_FOCUS, AI_EDITED],
+      onOther: (msg) => announceAi(msg, log),
+    });
     if (stopAssistant) log("Your AI assistant can build previews in this tab (the Availabooks author app in your cloud).", "ok");
   } catch (err) {
     log(`Couldn't listen for your AI assistant: ${vaultMessage(err)}`, "err");
@@ -1213,9 +1222,18 @@ function stopAssistantNow() {
   renderAssistant();
 }
 
+function renderAiPill() {
+  renderPill(Boolean(stopAssistant), connectedAiName());
+}
+aiBus.addEventListener("name", renderAiPill);
+
 let channelsChecked = null; // the hub whose channel support was checked, and the answer
 async function renderAssistant() {
   $("assistant-status").hidden = !stopAssistant;
+  renderAiPill();
+  // The Preview tab's card says whether the AI can show its work there, and how to connect it if not.
+  preview.setAiConnection(stopAssistant ? "ready" : !vault.connected ? "connect" : !vault.canUseChannels ? "allow" : "install");
+  if (!vault.connected && !$("watch-hub").value) $("watch-hub").value = vault.lastHub || "";
   const offer = $("assistant-offer");
   if (stopAssistant || !vault.connected || vault.canUseChannels || localStorage.getItem(ASSISTANT_DISMISSED_KEY)) {
     offer.hidden = true;
@@ -1237,8 +1255,9 @@ function wantChannels(hubInput) {
   return hub === name || hub === `https://${name}` || hub.includes(`.${name}.`);
 }
 
-$("assistant-connect").addEventListener("click", () => {
-  $("assistant-error").textContent = "";
+/** Connects again with the channel scope, so the author's AI can reach this page; errors show in `errorEl`. */
+function allowAssistant(errorEl) {
+  errorEl.textContent = "";
   vault
     .connect(vault.lastHub, { channels: true })
     .then(() => {
@@ -1246,7 +1265,24 @@ $("assistant-connect").addEventListener("click", () => {
       return startAssistant();
     })
     .catch((err) => {
-      $("assistant-error").textContent = vaultMessage(err);
+      errorEl.textContent = vaultMessage(err);
+    });
+}
+$("assistant-connect").addEventListener("click", () => allowAssistant($("assistant-error")));
+$("watch-allow").addEventListener("click", () => allowAssistant($("watch-allow-error")));
+// A page signed in with a pasted token isn't connected to a cloud: connecting asks for the channel scope at once.
+$("watch-connect-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  $("watch-connect-error").textContent = "";
+  vault
+    .connect($("watch-hub").value.trim(), { channels: true })
+    .then(() => {
+      localStorage.setItem(CHANNEL_HUB_KEY, vault.lastHub);
+      renderCloudOffer();
+      return startAssistant();
+    })
+    .catch((err) => {
+      $("watch-connect-error").textContent = vaultMessage(err);
     });
 });
 $("assistant-dismiss").addEventListener("click", () => {

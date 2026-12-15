@@ -18,12 +18,13 @@ import { ghost, ghostLines } from "../skeleton.js";
 import { aiLink, chosenAi } from "../ai.js";
 import { loadDrafts } from "./book-home.js";
 import { createPreviewEdit } from "./preview-edit.js";
+import { createPreviewAi } from "./preview-ai.js";
 import { markBlocks } from "../edit-blocks.js";
 import { previewOriginFor } from "../../preview-host/public/origins.js";
 
 const PHONE_KEY = "author-tools.previewPhone";
 // How often to look for new writing on the branch shown, while the Preview tab is in view.
-const WATCH_MS = 30_000;
+const WATCH_MS = 10_000;
 
 /**
  * @param {object} app
@@ -145,8 +146,12 @@ export function createPreviewView(app) {
     previewOrigin: previewOriginFor(location),
     built: () => (showingNow() ? built : null),
     // A save of ours is what the preview shows (near enough): watching for new writing skips it.
-    onCommit(sha) {
-      if (built) built.sha = sha;
+    onCommit(sha, change) {
+      if (!built) return;
+      // What the preview knows of the chapter moves with the author's save, so that what the AI changes next is
+      // told apart from what the author did. (If the AI saved in between, the chapter is left as built.)
+      if (change && built.texts[change.path] === change.before) built.texts[change.path] = change.after;
+      built.sha = sha;
     },
     showNewWriting: () => refresh({ force: true }).catch((err) => app.log(`Couldn't show the new writing: ${err.message}`, "err")),
     /** Builds again from what's saved, and opens on the page the author was on. */
@@ -154,6 +159,25 @@ export function createPreviewView(app) {
       reopen = page;
       return refresh({ force: true });
     },
+  });
+
+  // ----- Watching the AI work ------------------------------------------------
+
+  const ai = createPreviewAi({
+    frame: () => $("preview-frame"),
+    previewOrigin: previewOriginFor(location),
+    built: () => (showingNow() ? built : null),
+    refresh: () => refresh(),
+    // The draft the AI is working on, when the author asks to see it.
+    showBranch(branch) {
+      if (!app.useBranch(branch)) return;
+      renderHead();
+      const repo = app.repo();
+      if (repo) renderPicker(repo);
+      refresh().catch((err) => app.log(`Couldn't preview ${branch}: ${err.message}`, "err"));
+    },
+    revert: (change) => edit.revert(change),
+    log: app.log,
   });
 
   function renderMode() {
@@ -357,18 +381,36 @@ export function createPreviewView(app) {
   /**
    * Builds and shows the branch. Returns what the check found (for the AI assistant, which asks for builds through
    * js/assistant-channel.js); with rethrow, a failure is thrown after it's shown, instead of only shown.
+   *
+   * With `quiet`, and a preview of this branch already showing, that preview stays as it is while the new one is built,
+   * and is replaced when it's ready: the build is the AI's doing (it saved new writing, or asked for the preview), not
+   * something the author asked for, so nothing is wiped. The AI card says "Building the preview…" meanwhile.
    * @returns {Promise<{ repo, branch, commit, report, buildError, chapterCount?, missingClips? } | undefined>}
    */
-  async function build({ rethrow = false } = {}) {
+  async function build({ rethrow = false, quiet = false } = {}) {
     const repo = app.repo();
     const branch = app.branch();
     if (!repo || !branch || app.isBusy()) return;
-    const steps = stepList($("preview-steps"));
+    const quietly = quiet && showingNow();
+    // Quietly, the steps aren't shown unless the build goes wrong.
+    const steps = quietly
+      ? {
+          progress() {},
+          done() {},
+          fail(text) {
+            const shown = stepList($("preview-steps"));
+            shown.progress("Updating the preview with your AI's changes");
+            shown.fail(text);
+          },
+        }
+      : stepList($("preview-steps"));
     const { progress } = steps;
-    $("preview-status").textContent = "";
-    renderHead();
-    setBuilding(true);
-    showProblemsLoading();
+    if (!quietly) {
+      $("preview-status").textContent = "";
+      renderHead();
+      setBuilding(true);
+      showProblemsLoading();
+    } else ai.building(true);
     app.busy(true);
     const started = performance.now();
     try {
@@ -406,6 +448,7 @@ export function createPreviewView(app) {
       if (app.repo() !== repo) return outcome;
       built = { repo, branch, sha: source.commitSha, savedAt: source.savedAt, texts: source.texts };
       edit.reset();
+      ai.ready(/#p=([\w-]+)/.exec(url)?.[1]);
       $("preview-open").href = url;
       renderPhoneTime();
       renderHead();
@@ -427,7 +470,8 @@ export function createPreviewView(app) {
       if (rethrow) throw err;
     } finally {
       app.busy(false);
-      if (app.repo() === repo) setBuilding(false);
+      if (quietly) ai.building(false);
+      else if (app.repo() === repo) setBuilding(false);
     }
   }
 
@@ -471,13 +515,19 @@ export function createPreviewView(app) {
       const sha = await app.gh().headSha(repo, branch);
       if (app.repo() !== repo || app.branch() !== branch) return;
       if (sha === built.sha) return;
-      // While editing, the page isn't swapped from under the author: they choose when to see it.
-      if (edit.on || edit.busy()) {
-        edit.noteNewWriting();
+      // The page isn't swapped from under the author while they're typing or a save is out: it waits for them to stop.
+      if (ai.typing || edit.busy() || edit.conflicted) {
+        ai.defer();
+        if (edit.on) edit.noteNewWriting();
         return;
       }
       $("preview-status").textContent = "There's new writing: updating the preview…";
-      await build();
+      const was = built.texts;
+      // The page shows again where the author was, scrolled as it was.
+      reopen = edit.keepPlace();
+      await build({ quiet: true });
+      // What changed since the preview was built came from the AI (the author's own saves are already in it).
+      if (built && built.repo === repo && built.branch === branch && built.texts !== was) ai.wrote(was, built.texts);
       // When each draft was saved has changed too.
       if (app.repo() === repo) await renderPicker(repo, { fresh: true });
       return;
@@ -536,10 +586,13 @@ export function createPreviewView(app) {
     isDirty: () => edit.busy(),
 
     /** Builds the open book and branch now and shows it, and says what the check found (for the AI assistant). */
-    buildNow: () => build({ rethrow: true }),
+    buildNow: () => build({ rethrow: true, quiet: true }),
 
     /** Builds and checks another book or branch without showing it. */
     checkQuietly,
+
+    /** How the AI reaches this page: "ready", "connect", "allow", "install" or "unknown" (see js/views/preview-ai.js). */
+    setAiConnection: (state) => ai.setConnection(state),
 
     /** The author left the Preview tab: stop watching for new writing. */
     hide() {
@@ -549,6 +602,7 @@ export function createPreviewView(app) {
 
     /** Another book is opening. */
     clear() {
+      ai.clear();
       built = null;
       newest = null;
       items = [];

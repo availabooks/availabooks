@@ -61,11 +61,39 @@ async function store({ id, files, keep }) {
   );
 }
 
-/** The page a preview opens on: its first, or (after an undo, say) the one the author was on. */
-function showBook(id, open = null) {
+/**
+ * The page of this build that `open` names, as the build has it, or null. `open` is an address from the book's last page
+ * (percent-encoded: "Appendix%20C.html"); the build lists pages by their file names ("Appendix C.html"). Either spelling
+ * matches, and a page that is only in another case does too.
+ */
+export function pageIn(files, open) {
+  if (typeof open !== "string" || !open) return null;
+  let decoded = open;
+  try {
+    decoded = decodeURIComponent(open);
+  } catch {
+    // Not valid encoding: tried as it is.
+  }
+  const paths = files.map(([path]) => path).filter((path) => /\.html$/i.test(path));
+  const wanted = [open, decoded];
+  return (
+    paths.find((path) => wanted.includes(path)) ||
+    paths.find((path) => wanted.some((w) => w.toLowerCase() === path.toLowerCase())) ||
+    null
+  );
+}
+
+/** The page a preview opens on: the one the author was on (after an undo, or the AI's new writing), if this build has it; else its first. */
+function showBook(id, open = null, files = []) {
   book.hidden = false;
-  const page = typeof open === "string" && /^[\w-]+(\/[\w.-]+)*\.html$/.test(open) ? open : "index.html";
-  book.src = new URL(`/p/${id}/${page}`, location.origin).href;
+  const found = pageIn(files, open);
+  if (open && !found) {
+    // Say what was asked for and what there was, so a page that goes missing can be traced.
+    const pages = files.map(([path]) => path).filter((path) => /\.html$/i.test(path));
+    console.warn(`The page ${JSON.stringify(open)} isn't in this preview, so it opens on its first page. This build's pages: ${pages.slice(0, 40).join(", ")}`);
+  }
+  const page = found && !found.split("/").includes("..") ? found : "index.html";
+  book.src = new URL(`/p/${id}/${page.split("/").map(encodeURIComponent).join("/")}`, location.origin).href;
 }
 
 async function show(data) {
@@ -73,7 +101,7 @@ async function show(data) {
   try {
     await store(data);
     if (!parentApp) history.replaceState(null, "", `#p=${encodeURIComponent(id)}`);
-    showBook(id, data.open);
+    showBook(id, data.open, data.files);
     tell({ type: "preview-shown", id });
   } catch (err) {
     console.error(`Couldn't store preview ${id}:`, err);

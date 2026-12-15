@@ -9,6 +9,18 @@
 
 /** The package's id in CODE; the hub names the channel after it. */
 export const PACKAGE_ID = "thegove/availabooks-author";
+
+/**
+ * The package this page talks to. A pull request's preview of Author Tools (pr-<number>-availabooks-author.<account>.workers.dev)
+ * talks to that pull request's copy of the package, which the owner installs beside the real one from a link the PR's
+ * comment gives (.github/workflows/preview-author.yml, author-hub/scripts/build.mjs): its id and its companion address
+ * differ, so the real package never sees the preview and the preview never sees the real one.
+ * @param {{ hostname: string }} where - location
+ */
+export function packageIdFor(where) {
+  const preview = /^pr-(\d+)-availabooks-author\.[a-z0-9-]+\.workers\.dev$/.exec(where?.hostname || "");
+  return preview ? `${PACKAGE_ID}-pr-${preview[1]}` : PACKAGE_ID;
+}
 export const REQUEST = "preview.request";
 export const RESULT = "preview.result";
 export const ERROR = "preview.error";
@@ -74,9 +86,13 @@ export function resultBody(jobId, outcome) {
  * @param {(repo: string, branch: string) => Promise<object>} options.build - builds and checks a branch; resolves with
  *   resultBody's outcome, or rejects with an Error whose message the assistant can pass on to the author
  * @param {(text: string, kind?: string) => void} [options.log]
+ * @param {string[]} [options.otherTypes] - other messages to listen for on the same channel (the AI's announcements,
+ *   js/ai-presence.js). One listener serves all of them: each one resumes from a position kept per channel, so two
+ *   listeners would lose each other's place.
+ * @param {(msg: object) => void} [options.onOther] - called with each of those, without waiting for a build
  * @returns {Promise<(() => void) | null>} stop, or null when the package isn't installed in this cloud
  */
-export async function answerPreviewRequests({ channel, build, log = () => {} }) {
+export async function answerPreviewRequests({ channel, build, log = () => {}, otherTypes = [], onOther = () => {} }) {
   if (!(await channel.installed())) return null;
   let queue = Promise.resolve();
 
@@ -100,8 +116,16 @@ export async function answerPreviewRequests({ channel, build, log = () => {} }) 
   // The listener keeps waiting while a build runs, so the package still sees this page as present.
   return channel.listen(
     (msg) => {
+      if (msg.type !== REQUEST) {
+        try {
+          onOther(msg);
+        } catch (err) {
+          log(`Couldn't show what your assistant did: ${err.message}`, "err");
+        }
+        return;
+      }
       queue = queue.then(() => handle(msg)).catch((err) => log(`Couldn't answer your assistant: ${err.message}`, "err"));
     },
-    { types: [REQUEST] },
+    { types: [REQUEST, ...otherTypes] },
   );
 }

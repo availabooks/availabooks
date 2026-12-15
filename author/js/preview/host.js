@@ -188,6 +188,16 @@ function previewFrame(iframe) {
   return frame;
 }
 
+/** A new preview's id: when it was made (base 36 milliseconds, 8 letters until 2059), then 4 random letters. */
+export function newPreviewId(now = Date.now()) {
+  return `${now.toString(36).padStart(8, "0")}${Math.random().toString(36).slice(2, 6).padEnd(4, "0")}`;
+}
+
+/** When a preview was made, from its id: later previews have larger numbers. NaN for an id that isn't one. */
+export function previewMadeAt(id) {
+  return /^[0-9a-z]{12}$/.test(String(id)) ? parseInt(id.slice(0, 8), 36) : NaN;
+}
+
 /**
  * Shows a build in the preview frame, on the preview site (preview-host/). Images and clips are
  * fetched from GitHub, here, when a page first asks for them.
@@ -201,7 +211,7 @@ function previewFrame(iframe) {
  * @returns {Promise<string>} The preview's address, to open in a new tab.
  */
 export async function showPreview({ iframe, gh, source, site, audio, open = null }) {
-  const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const id = newPreviewId();
   const keep = [...lazyFiles.keys()].slice(-(KEEP_PREVIEWS - 1));
   for (const old of [...lazyFiles.keys()]) if (!keep.includes(old)) lazyFiles.delete(old);
 
@@ -222,12 +232,14 @@ export async function showPreview({ iframe, gh, source, site, audio, open = null
   return previewFrame(iframe).show({ id, files: site.files.map(withEditor), keep, open });
 }
 
-// Chapter pages whose blocks are marked for editing (js/edit-blocks.js) get the preview site's editor,
-// which does nothing until Edit is turned on (preview-host/public/book-editor.js).
+// Every page of a preview gets the preview site's editor, which does nothing until Edit is turned on
+// (preview-host/public/book-editor.js), and with it book-ai.js, which shows the author's AI at work. Pages
+// without marked blocks (the front page, the contents) have nothing to edit, but they still say hello, so
+// Author Tools can take the author from them to the chapter the AI is on.
 const EDITOR_TAG = '<script type="module" src="/book-editor.js"></script>';
 
 function withEditor([path, data]) {
-  if (typeof data !== "string" || !path.endsWith(".html") || !data.includes("<!--ab-src:")) return [path, data];
+  if (typeof data !== "string" || !path.endsWith(".html")) return [path, data];
   const at = data.lastIndexOf("</body>");
   return [path, at < 0 ? data + EDITOR_TAG : `${data.slice(0, at)}${EDITOR_TAG}\n${data.slice(at)}`];
 }
