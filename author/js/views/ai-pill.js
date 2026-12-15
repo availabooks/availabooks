@@ -11,7 +11,7 @@ const $ = (id) => document.getElementById(id);
 export function renderAiPill(connected, name) {
   const who = name || "Your AI";
   $("ai-pill").hidden = !connected;
-  $("ai-pill").title = `${who} can show you its work in the preview and ask this tab for previews.`;
+  $("ai-pill").title = `${who} is connected to this tab.`;
   $("ai-pill-text").textContent = `${who} is connected`;
   $("ai-pill-avatar").textContent = name ? name.charAt(0).toUpperCase() : "AI";
 }

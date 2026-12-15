@@ -233,7 +233,7 @@ export function createPreviewAi(app) {
     const active = s.connection === "ready" && Date.now() - s.lastActive < 120_000;
     card.classList.toggle("active", active);
     $("watch-sub").textContent =
-      s.connection === "ready" ? "Connected through your cloud" : s.connection === "unknown" ? "" : "Not connected to this page yet";
+      s.connection === "ready" ? "Connected" : s.connection === "unknown" ? "" : "Not connected";
     // Connecting: a button opens the steps and the prompt; once the AI has been heard it's a quiet link instead.
     const heard = s.heardAt > 0;
     const open = $("watch-connect-open");
@@ -249,10 +249,10 @@ export function createPreviewAi(app) {
     const answered = s.heardAt >= s.connectOpenedAt && s.connectOpenedAt > 0;
     $("aic-status").classList.toggle("active", answered);
     $("aic-status-text").textContent = answered
-      ? `${s.aiName || "Your AI"} is connected${s.focus?.note ? ` and says: ${s.focus.note}` : ""}.${s.focus?.found ? " The chapter's title is selected in the preview." : ""}`
+      ? `${s.aiName || "Your AI"} is connected.`
       : needsSteps
-        ? "Finish the first step, then paste the prompt into your AI."
-        : "Waiting for your AI to answer…";
+        ? "Finish step 1 first."
+        : "Waiting for your AI…";
 
     const now = $("watch-now");
     const working = s.building || s.incoming;
@@ -261,7 +261,6 @@ export function createPreviewAi(app) {
       // What the AI's changes are doing now. It comes before what the AI is thinking about: the preview is on its way.
       $("watch-now-text").replaceChildren(
         Object.assign(document.createElement("b"), { textContent: "Building the preview" }),
-        document.createTextNode(" with the changes"),
       );
     } else if (s.focus) {
       const what = s.focus.text ? `${chapterName(s.focus.path)}: “${words(s.focus.text)}”` : chapterName(s.focus.path);
@@ -279,8 +278,7 @@ export function createPreviewAi(app) {
       const built = app.built();
       const sameBook = built && built.repo === e.repo;
       $("watch-elsewhere-text").textContent =
-        `${name} ${e.saved ? "saved changes" : "is working"} on ${sameBook ? `the ${e.branch} draft` : `${e.repo} (${e.branch})`}` +
-        `${e.note ? `: ${e.note}` : ""}. ${sameBook ? `You're previewing ${built.branch}.` : "That's another book."}`;
+        `${name} ${e.saved ? "saved to" : "is on"} ${sameBook ? e.branch : `${e.repo} (${e.branch})`}${e.note ? `: ${e.note}` : ""}.`;
       $("watch-elsewhere-show").hidden = !sameBook;
       $("watch-elsewhere-show").textContent = `Show ${e.branch}`;
     }
