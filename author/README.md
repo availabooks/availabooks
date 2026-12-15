@@ -5,19 +5,22 @@ writes with their own AI assistant (such as Claude Code on the web), which edits
 app the author previews any branch, publishes, keeps the book's AI instructions current, and manages narration. It
 replaces the VS Code extension (`book-tools/author/vscode`) and the audio manager.
 
-The page is a few screens, chosen by the address's hash so Back and reload work (`js/views.js`): **Sign in** (a GitHub
-token, pasted once and kept in the author's own UseMyCloud cloud, or in the browser), **Your books** (a shelf with each
+The page is a few screens, chosen by the address's hash so Back and reload work (`js/views.js`): **Sign in** (with the
+author's own UseMyCloud cloud, which is required; the GitHub token step shows only once the cloud is connected and has no
+token yet, and the token is then kept there), **Your books** (a shelf with each
 book's status, and Start a new book), and, for one book, tabs for its **Overview** (the one next step, the chapters,
 the author's AI, narration), **Chapters** (edit chapter markdown directly), **Preview and publish** (the book as readers
 see it, editable in place; then Publish), **Narration**, and **Settings** (the book in brief, Your AI, Advanced, and
-Book details). A header pill on every screen says "Ready for your AI" while this tab is listening, and "<the AI's name> is connected" once the AI has been heard.
+Book details). A pill at the right of the header names the connected cloud ("alice" for
+`cloud-hub.alice.workers.dev`). A header pill on every screen says "Ready for your AI" while this tab is listening, and "<the AI's name> is connected" once the AI has been heard.
 Screens that wait for data show glowing placeholder shapes (`js/skeleton.js`), never a bare spinner.
 
 A repository is a book when its `config.json` has a numeric top-level `"availabooksVersion"` (now `1`). Choose the
 book lists only those; New book adds it, and the build's check warns when it's missing.
 
 Everything runs in the browser and talks only to GitHub (and availabooks.org for page templates and the catalog).
-The GitHub token stays in the browser, or in the author's own UseMyCloud hub (`js/vault.js`).
+The GitHub token is kept, encrypted, in the author's own UseMyCloud hub (`js/vault.js`), never in the browser's storage. A
+token an earlier version kept in the browser moves to the hub the first time the hub connects.
 When the author allows it, the page also builds previews that their AI assistant asks for through the
 Availabooks authoring package in the same hub (`js/assistant-channel.js`, `../author-hub/`).
 

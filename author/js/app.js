@@ -40,7 +40,6 @@ const TOKEN_KEY = "author-tools.token";
 const BOOK_CACHE_KEY = "author-tools.books.v2";
 const LAST_REPO_KEY = "author-tools.lastRepo";
 const LAST_BRANCH_KEY = "author-tools.lastBranch"; // JSON: repo -> branch
-const OFFER_DISMISSED_KEY = "author-tools.cloudOfferDismissed";
 const ASSISTANT_DISMISSED_KEY = "author-tools.assistantOfferDismissed";
 // The hub this browser connected with the "channel" scope. Connecting to it again asks for that scope
 // again, because a connection without it closes the page's channels.
@@ -62,7 +61,7 @@ const state = {
   gh: null,
   user: null,
   token: null,
-  tokenSource: null, // "local" | "session" | "cloud"
+  tokenSource: null, // "cloud" once signed in
   repos: [],
   books: readBookCache(),
   signingIn: false, // signing in with a saved token, showing the screen it leads to meanwhile
@@ -387,15 +386,16 @@ function renderLogSummary() {
 // ---------------------------------------------------------------------------
 // Signing in
 //
-// The token comes from one of three places, remembered in state.tokenSource:
-//   "local"   pasted, kept in this browser (localStorage)
-//   "session" pasted, kept in this tab only (sessionStorage)
-//   "cloud"   kept in the author's own UseMyCloud hub (vault.js), read on
-//             each visit; nothing is written to this browser's storage.
+// Authors sign in with their own UseMyCloud hub (vault.js). The GitHub token is
+// kept there, encrypted, and read on each visit; nothing is written to this
+// browser's storage. A hub with no token yet asks for it once, after it
+// connects. A token an earlier version kept in this browser (pasted with
+// "Remember on this device") moves to the hub the first time it connects.
 // ---------------------------------------------------------------------------
 
 const vault = createVault();
 
+/** A token an earlier version kept in this browser, or null. */
 function storedToken() {
   const local = localStorage.getItem(TOKEN_KEY);
   if (local) return { token: local, store: "local" };
@@ -408,7 +408,7 @@ function clearStoredToken() {
   sessionStorage.removeItem(TOKEN_KEY);
 }
 
-const SOURCE_LABELS = { local: "token saved in this browser", session: "token for this tab only", cloud: "token from your cloud" };
+const SOURCE_LABELS = { cloud: "token from your cloud" };
 
 /** Rejects with message if the promise hasn't settled within ms. */
 function withTimeout(promise, ms, message) {
@@ -452,19 +452,15 @@ async function signIn(token, { store }) {
   state.user = user;
   state.token = token;
   state.tokenSource = store;
-  clearStoredToken();
-  if (store === "local") localStorage.setItem(TOKEN_KEY, token);
-  if (store === "session") sessionStorage.setItem(TOKEN_KEY, token);
   $("user-login").textContent = user.login;
   $("user-avatar").src = user.avatar_url;
   $("user-avatar").alt = user.login;
   $("user-box").hidden = false;
   $("sign-in").hidden = true;
   $("cloud-replace-note").hidden = true;
-  $("token-box").open = false;
   renderTokenSource();
   renderSignOutMenu();
-  renderCloudOffer();
+  renderHubPill();
   log(`Signed in to GitHub as ${user.login} (${SOURCE_LABELS[store]}).`, "ok");
   const reposLoaded = loadRepos();
   // A link that names a book (js/deep-link.js) opens it; otherwise the screen the address or the last visit names.
@@ -484,7 +480,6 @@ async function signIn(token, { store }) {
   } else {
     views.go(first, { replace: true });
   }
-  keepTokenInCloud();
   startAssistant();
   await reposLoaded;
   audio.scheduleCommit(true);
@@ -512,7 +507,6 @@ function showSignIn() {
   $("cloud-hub").value = vault.lastHub;
   $("user-box").hidden = true;
   $("user-box").open = false;
-  $("cloud-offer").hidden = true;
   $("sign-in").hidden = false;
   sections.enable(BOOK_STEPS, false);
   renderTokenSource();
@@ -521,16 +515,23 @@ function showSignIn() {
 }
 
 /**
- * The token box: a way in without a cloud, or, once a cloud is connected that
- * has no token yet, the one-time step that saves one there.
+ * The sign-in screen asks for the cloud first. Only once a cloud is connected
+ * that has no token yet does it show the GitHub token step, which saves one there.
  */
 function renderTokenBox({ note = "" } = {}) {
-  const once = vault.connected;
-  $("token-box-title").textContent = once ? "One more step, just once: connect GitHub" : "Sign in with a GitHub token instead";
-  $("remember-token-label").hidden = once;
+  const connected = vault.connected;
+  $("cloud-sign-in").hidden = connected;
+  $("token-box").hidden = !connected;
   $("cloud-replace-note").textContent = note;
   $("cloud-replace-note").hidden = !note;
-  if (note) $("token-box").open = true;
+}
+
+/** The header's pill naming the connected cloud ("alice"), on every screen. */
+function renderHubPill() {
+  const name = vault.hubName;
+  $("hub-pill").hidden = !name;
+  $("hub-pill-name").textContent = name;
+  $("hub-pill").title = name ? `Connected to your cloud, ${vault.mcpUrl.replace(/\/mcp$/, "")}` : "";
 }
 
 /**
@@ -568,35 +569,13 @@ function renderSignOutMenu() {
   $("sign-out-forget").hidden = !vault.connected;
 }
 
-function renderCloudOffer() {
-  const show = Boolean(state.gh) && state.tokenSource !== "cloud" && !vault.connected && !localStorage.getItem(OFFER_DISMISSED_KEY);
-  $("cloud-offer").hidden = !show;
-  if (show) $("cloud-offer-hub").value = vault.lastHub;
-}
-
 async function saveTokenToCloud() {
   await vault.saveToken(state.token, state.user?.login);
   clearStoredToken();
   state.tokenSource = "cloud";
   renderTokenSource();
   renderSignOutMenu();
-  renderCloudOffer();
-  log("Saved your token to your cloud. Other browsers can now sign in by connecting it.", "ok");
-}
-
-/**
- * Signed in with a pasted token while the cloud is connected (it was connected for the AI assistant, or before
- * this was added): saves the token there too, unless the cloud already has one, so any other browser that
- * connects the cloud signs straight in. Never throws; a failure is logged.
- */
-async function keepTokenInCloud() {
-  if (!vault.connected || !state.token || state.tokenSource === "cloud") return;
-  try {
-    if (await vault.loadToken()) return;
-    await saveTokenToCloud();
-  } catch (err) {
-    log(`Couldn't save your token to your cloud, so other browsers will ask for it: ${vaultMessage(err)}`, "err");
-  }
+  log("Saved your GitHub token to your cloud. Any browser that connects your cloud now signs straight in.", "ok");
 }
 
 /** Signs in with the hub's token; false when there's nothing saved there yet. */
@@ -604,7 +583,7 @@ async function signInFromCloud() {
   const saved = await withTimeout(
     vault.loadToken(),
     STARTUP_WAIT_MS,
-    `Your cloud (${vault.lastHub || "UseMyCloud"}) didn't answer within 20 seconds. Try Connect my cloud again, or paste your token.`,
+    `Your cloud (${vault.lastHub || "UseMyCloud"}) didn't answer within 20 seconds. Reload the page to try again.`,
   );
   if (!saved) return false;
   try {
@@ -619,17 +598,49 @@ async function signInFromCloud() {
   return true;
 }
 
+/**
+ * The cloud is connected but has no token: a token an earlier version kept in this browser moves there.
+ * False when there is none, or it no longer works (it's dropped).
+ */
+async function signInWithOldToken() {
+  const stored = storedToken();
+  if (!stored) return false;
+  try {
+    await signIn(stored.token, { store: "cloud" });
+  } catch (err) {
+    if (state.gh) throw err; // signed in; something after that failed and has said so
+    log(`The GitHub token this browser kept from before didn't work, so it's been dropped: ${err.message}`, "err");
+    if (err.status === 401) clearStoredToken();
+    return false;
+  }
+  await saveTokenToCloud();
+  return true;
+}
+
+/** After the cloud connects: its token, else one this browser kept from before, else the one-time token step. */
+async function signInAfterConnect() {
+  renderSignOutMenu();
+  renderHubPill();
+  connectStatus(`Getting your GitHub token from your cloud (${vault.hubName || "UseMyCloud"})…`);
+  if ((await signInFromCloud()) || (await signInWithOldToken())) return;
+  showSignIn();
+  $("token-input").focus();
+}
+
+/** A problem with the cloud, where the sign-in screen shows it: under the cloud's name, or in the token step once connected. */
+function showCloudError(message) {
+  if (vault.connected) renderTokenBox({ note: message });
+  else $("cloud-error").textContent = message;
+}
+
 $("sign-in-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   $("sign-in-error").textContent = "";
   const token = $("token-input").value.trim();
   try {
-    if (vault.connected) {
-      await signIn(token, { store: "cloud" });
-      await saveTokenToCloud();
-    } else {
-      await signIn(token, { store: $("remember-token").checked ? "local" : "session" });
-    }
+    if (!vault.connected) throw new Error("Connect your cloud first, then paste the token.");
+    await signIn(token, { store: "cloud" });
+    await saveTokenToCloud();
     $("token-input").value = "";
   } catch (err) {
     $("sign-in-error").textContent = err.message;
@@ -643,34 +654,20 @@ $("cloud-form").addEventListener("submit", (event) => {
   const hub = $("cloud-hub").value.trim();
   vault
     .connect(hub, { channels: wantChannels(hub) })
-    .then(async () => {
-      renderSignOutMenu();
-      if (!(await signInFromCloud())) {
-        renderTokenBox({
-          note: "Your cloud is connected. Now connect it to GitHub: make a token as below and paste it here. It's saved in your cloud, so you won't need to do this again.",
-        });
-        $("token-input").focus();
-      }
-    })
+    .then(signInAfterConnect)
     .catch((err) => {
-      $("cloud-error").textContent = vaultMessage(err);
+      if (state.gh) return; // signed in; something after that failed and has said so
+      showSignIn();
+      showCloudError(vaultMessage(err));
     });
 });
 
-$("cloud-offer-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  $("cloud-offer-error").textContent = "";
-  const hub = $("cloud-offer-hub").value.trim();
-  vault
-    .connect(hub, { channels: wantChannels(hub) })
-    .then(saveTokenToCloud)
-    .catch((err) => {
-      $("cloud-offer-error").textContent = vaultMessage(err);
-    });
-});
-$("cloud-offer-dismiss").addEventListener("click", () => {
-  localStorage.setItem(OFFER_DISMISSED_KEY, "1");
-  renderCloudOffer();
+// The token step's way back: connect a different cloud instead.
+$("token-box-other-cloud").addEventListener("click", async () => {
+  await vault.disconnect();
+  renderTokenBox();
+  $("cloud-hub").value = "";
+  $("cloud-hub").focus();
 });
 
 $("sign-out").addEventListener("click", () => signOut());
@@ -689,6 +686,8 @@ $("sign-out-forget").addEventListener("click", () => {
 
 vault.onChange(() => {
   renderSignOutMenu();
+  renderHubPill();
+  if (!vault.connected && !state.gh) renderTokenBox();
   if (!vault.connected && state.tokenSource === "cloud") {
     log("Your cloud disconnected this page. You stay signed in until you reload.", "err");
   }
@@ -1302,8 +1301,6 @@ $("watch-connect-form").addEventListener("submit", (event) => {
     .connect($("watch-hub").value.trim(), { channels: true })
     .then(async () => {
       localStorage.setItem(CHANNEL_HUB_KEY, vault.lastHub);
-      await keepTokenInCloud();
-      renderCloudOffer();
       return startAssistant();
     })
     .catch((err) => {
@@ -1855,28 +1852,16 @@ const audio = createAudioPanel({
   audio.start();
   forgetOldPreviews().catch((err) => console.warn("Couldn't remove previews an earlier version left:", err));
   fetchCatalog();
-  const stored = storedToken();
-  if (stored) {
-    connectStatus(`Signing in to GitHub with the ${SOURCE_LABELS[stored.store]}…`);
-    try {
-      await signIn(stored.token, { store: stored.store });
-    } catch (err) {
-      if (state.gh) return; // signed in; something after that failed and has said so
-      log(`Couldn't sign in with the saved token: ${err.message}`, "err");
-      showSignIn();
-      $("sign-in-error").textContent = `Couldn't sign in with the saved token: ${err.message}`;
-    }
-    return;
-  }
+  renderHubPill();
   if (vault.connected) {
     connectStatus(`Getting your GitHub token from your cloud (${vault.lastHub || "UseMyCloud"})…`);
     try {
-      if (await signInFromCloud()) return;
+      if ((await signInFromCloud()) || (await signInWithOldToken())) return;
     } catch (err) {
       if (state.gh) return;
       log(`Couldn't get the token from your cloud: ${vaultMessage(err)}`, "err");
       showSignIn();
-      $("cloud-error").textContent = vaultMessage(err);
+      showCloudError(vaultMessage(err));
       return;
     }
   }
