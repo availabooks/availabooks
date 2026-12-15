@@ -34,7 +34,7 @@ to the owner.
 
 | Path | What it is |
 | --- | --- |
-| `code.json` | The package manifest: scopes `data`, network `api.github.com` and `author.availabooks.org` (the starter bundle), the MCP path, the `GITHUB_TOKEN` setting, and Author Tools as a companion site (for the preview channel) |
+| `code.json` | The package manifest: scopes `data`, network `api.github.com`, `author.availabooks.org` (the starter bundle) and `github.com` (only links on the app's page, which the installer's check counts too), the MCP path, the `GITHUB_TOKEN` setting, and Author Tools as a companion site (for the preview channel) |
 | `server/index.js` | `/mcp` through `env.CLOUD.mcp.serve`, and `/api/activity` for the page |
 | `server/tools.js` | The tools. They take `createGitHub` as an argument, so tests pass a stand-in |
 | `index.html`, `app.js`, `style.css` | The app's page: setup, the skill download, the activity log |
