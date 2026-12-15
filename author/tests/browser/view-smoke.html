@@ -1,0 +1,85 @@
+<!doctype html>
+<!--
+  Checks, in a real browser, what a book page in the preview tells Author Tools when the author's AI asks what
+  they're viewing (ab-view, preview-host/public/book-ai.js): the paragraphs on screen, by chapter file and block.
+    npm run serve, then open http://localhost:8080/tests/browser/view-smoke.html
+  #result shows the answer. Select words in the book and press Ask again to see the selection too.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Current view smoke test</title>
+  </head>
+  <body>
+    <pre id="result">running</pre>
+    <button id="ask" type="button">Ask again</button>
+    <iframe
+      id="frame"
+      title="preview"
+      width="600"
+      height="400"
+      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
+    ></iframe>
+    <script type="module">
+      import { showPreview } from "../../js/preview/host.js";
+      import { previewOriginFor } from "../../preview-host/public/origins.js";
+
+      const previewOrigin = previewOriginFor(location);
+      const paragraphs = [...Array(30)]
+        .map((_, i) => `<!--ab-src:chapters/02-joins.md:${i + 2}-->\n<p>Paragraph ${i + 1} of the chapter on joins.</p>`)
+        .join("\n");
+      const page = `<!doctype html><title>Joins</title><body>
+<!--ab-src:chapters/02-joins.md:1-->
+<h1>Joins</h1>
+<!--ab-src:chapters/02-joins.md:0-->
+<div class="box"><!--ab-src:chapters/02-joins.md:0.1--><p>Inside a box.</p></div>
+${paragraphs}
+</body>`;
+
+      let hello;
+      const helloed = new Promise((resolve) => (hello = resolve));
+      const waiting = new Map();
+      addEventListener("message", (event) => {
+        if (event.origin !== previewOrigin) return;
+        if (event.data?.type === "ab-hello") hello(event.data.page);
+        if (event.data?.type === "ab-view-is" && waiting.has(event.data.ask)) waiting.get(event.data.ask)(event.data);
+      });
+
+      const book = () => document.getElementById("frame").contentWindow.frames[0];
+      function ask() {
+        const id = crypto.randomUUID();
+        return new Promise((resolve, reject) => {
+          waiting.set(id, resolve);
+          book().postMessage({ type: "ab-view", ask: id }, previewOrigin);
+          setTimeout(() => reject(new Error("no answer")), 2000);
+        });
+      }
+      async function show() {
+        const out = {};
+        try {
+          out.answer = await ask();
+        } catch (err) {
+          out.error = err.message;
+        }
+        window.answer = out.answer;
+        document.getElementById("result").textContent = JSON.stringify(out, null, 1);
+      }
+      document.getElementById("ask").addEventListener("click", show);
+
+      try {
+        await showPreview({
+          iframe: document.getElementById("frame"),
+          gh: { blobBytes: async () => new Uint8Array() },
+          source: { repo: "o/r", images: {} },
+          site: { files: [["2.html", page]], copies: [], clips: [] },
+          audio: { files: {} },
+          open: "2.html",
+        });
+        await helloed;
+        await show();
+      } catch (err) {
+        document.getElementById("result").textContent = JSON.stringify({ error: err.message });
+      }
+    </script>
+  </body>
+</html>
