@@ -1,4 +1,5 @@
-// The app's page: shows whether a GitHub token is set, and what the assistant's tools have changed.
+// The app's page: shows whether a GitHub token is set, when the assistant last reached Author Tools, and what its tools
+// have changed.
 
 const LABELS = { create_branch: "Made a branch", write_file: "Wrote a file", delete_file: "Deleted a file" };
 const $ = (id) => document.getElementById(id);
@@ -19,8 +20,12 @@ function cell(text, href) {
 async function show() {
   const response = await fetch("/api/activity");
   if (!response.ok) return;
-  const { activity, tokenSet } = await response.json();
+  const { activity, tokenSet, contact } = await response.json();
   $("status").hidden = tokenSet;
+  if (contact?.at) {
+    const when = new Date(contact.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    $("contact").textContent = `Your assistant last reached your open Author Tools tab on ${when}.`;
+  }
   $("token-missing").hidden = tokenSet;
   if (!activity.length) return;
   const body = $("activity").querySelector("tbody");
