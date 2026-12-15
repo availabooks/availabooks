@@ -157,9 +157,35 @@ input:not([type]) {
 
 .topbar-right {
   display: flex;
+  flex: 1;
+  justify-content: flex-end;
   align-items: center;
   gap: 1rem;
 }
+
+.topbar .brand {
+  flex: 1;
+}
+
+/* The pill in the middle of the header: the author's AI is connected. */
+.ai-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 5px 14px 5px 6px;
+  border: 1px solid #ddd2f7;
+  border-radius: 999px;
+  background: #f3effd;
+  color: #4a2fa0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ai-pill[hidden] { display: none; }
+.ai-pill .ai-avatar { width: 28px; height: 28px; font-size: 0.8rem; }
+.ai-pill .ai-dot { margin-top: 0; }
 
 #user-box {
   display: inline-flex;
@@ -1880,8 +1906,13 @@ a.button.dark {
   }
 
   .topbar .subtitle,
-  #ext-status {
+  #ext-status,
+  #ai-pill-text {
     display: none;
+  }
+
+  .ai-pill {
+    padding-right: 10px;
   }
 
   .book-head h1.display {

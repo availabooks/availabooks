@@ -31,7 +31,8 @@ import { stepList } from "./steps.js";
 import { requestDeploy, watchLive } from "./live-watch.js";
 import { readDeepLink, withoutDeepLink } from "./deep-link.js";
 import { answerPreviewRequests, packageIdFor } from "./assistant-channel.js";
-import { AI_EDITED, AI_FOCUS, announce as announceAi } from "./ai-presence.js";
+import { renderAiPill as renderPill } from "./views/ai-pill.js";
+import { AI_EDITED, AI_FOCUS, announce as announceAi, bus as aiBus, connectedAiName } from "./ai-presence.js";
 import { PAGES_WORKFLOW, installedVersion, managedBlock, newBookFiles, slugify } from "./instructions.js";
 
 const TOKEN_KEY = "author-tools.token";
@@ -1221,9 +1222,15 @@ function stopAssistantNow() {
   renderAssistant();
 }
 
+function renderAiPill() {
+  renderPill(Boolean(stopAssistant), connectedAiName());
+}
+aiBus.addEventListener("name", renderAiPill);
+
 let channelsChecked = null; // the hub whose channel support was checked, and the answer
 async function renderAssistant() {
   $("assistant-status").hidden = !stopAssistant;
+  renderAiPill();
   // The Preview tab's card says whether the AI can show its work there, and how to connect it if not.
   preview.setAiConnection(stopAssistant ? "ready" : !vault.connected ? "connect" : !vault.canUseChannels ? "allow" : "install");
   if (!vault.connected && !$("watch-hub").value) $("watch-hub").value = vault.lastHub || "";

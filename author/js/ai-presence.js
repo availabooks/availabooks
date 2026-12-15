@@ -155,6 +155,10 @@ export function changesBetween(oldTexts, newTexts) {
   return out;
 }
 
+let lastAiName = "";
+/** What the connected AI called itself, or "" until it has (the hub doesn't say which AI is calling). */
+export const connectedAiName = () => lastAiName;
+
 const STALE_MS = 60_000; // a focus older than this (a message a reconnect replays) is no longer where the AI is
 
 /**
@@ -164,6 +168,11 @@ const STALE_MS = 60_000; // a focus older than this (a message a reconnect repla
  * @param {(text: string, kind?: string) => void} log
  */
 export function announce(msg, log = () => {}, now = Date.now()) {
+  // Whichever AI spoke last is the one to name: its own name, once it has given one.
+  if ((msg.type === AI_FOCUS || msg.type === AI_EDITED) && cleanAiName(msg.body?.ai)) {
+    lastAiName = cleanAiName(msg.body.ai);
+    bus.dispatchEvent(new CustomEvent("name", { detail: lastAiName }));
+  }
   if (msg.type === AI_FOCUS) {
     const focus = readFocus(msg.body);
     if (!focus) return log("Your AI sent a focus message this page couldn't read.", "err");
