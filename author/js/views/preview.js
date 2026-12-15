@@ -588,6 +588,15 @@ export function createPreviewView(app) {
     /** Builds the open book and branch now and shows it, and says what the check found (for the AI assistant). */
     buildNow: () => build({ rethrow: true, quiet: true }),
 
+    /**
+     * What the author sees in the preview, for the AI's current_view: the book and branch it was built from, whether Edit
+     * is on, and the page's paragraphs on screen and selected words. Null when no preview is showing.
+     */
+    async describe() {
+      if (!visible || !built) return null;
+      return { branch: built.branch, editing: edit.on, ...(await ai.view()) };
+    },
+
     /** Builds and checks another book or branch without showing it. */
     checkQuietly,
 

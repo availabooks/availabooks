@@ -10,9 +10,9 @@ import { zip } from "./zip.js";
 import SKILL from "./skill/SKILL.md"; // skill/availabooks-author/SKILL.md, copied in by the build; the hub imports it as text
 
 const NAME = "availabooks-author";
-const VERSION = "0.5.0";
+const VERSION = "0.6.0";
 const INSTRUCTIONS =
-  "Tools for the owner's Availabooks books on GitHub: list books and create new ones, list branches and files, read files and the book's writing guide, write on working branches, build previews in Author Tools (or get a link to one), and highlight the paragraph being worked on in the author's preview (focus).";
+  "Tools for the owner's Availabooks books on GitHub: list books and create new ones, list branches and files, read files and the book's writing guide, write on working branches, build previews in Author Tools (or get a link to one), highlight the paragraph being worked on in the author's preview (focus), and see what the author is viewing in Author Tools (current_view).";
 
 const tools = makeTools({ createGitHub, newBookFiles, slugify });
 

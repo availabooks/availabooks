@@ -47,6 +47,7 @@ export function createPreviewAi(app) {
     waiting: null, // a focus that came while the preview was still being built
     previewId: null, // the preview showing now (/p/<id>/…): pages of an older one, still loading as it's replaced, are ignored
     editTimer: 0,
+    asks: new Map(), // what the AI's current_view is waiting on from the book page: ask -> resolve
   };
 
   // ----- The book page -------------------------------------------------------------------------------
@@ -104,6 +105,9 @@ export function createPreviewAi(app) {
       s.focus.found = Boolean(data.found);
       if (!s.focus.found && !s.focus.went) goToChapter();
       render();
+    } else if (data.type === "ab-view-is" && s.asks.has(data.ask)) {
+      s.asks.get(data.ask)(data);
+      s.asks.delete(data.ask);
     } else if (data.type === "ab-ai-written-shown" && Array.isArray(data.keys)) {
       for (const change of s.changes) if (data.keys.includes(change.key)) change.shown = true;
       render();
@@ -359,7 +363,42 @@ export function createPreviewAi(app) {
 
   // ----- From the preview ----------------------------------------------------------------------------
 
+  /** The page the book page answered from, as the preview has it ("full/2.html"), with the chapter it is, if it is one. */
+  function chapterOn(page) {
+    const built = app.built();
+    if (!built || !page) return null;
+    const found = chapterAt(built.texts, page);
+    return found && pageFor(built.texts, found.path, page) === page ? { path: found.path, title: found.title } : null;
+  }
+
   return {
+    /**
+     * What the author sees in the book page, for the AI's current_view: the page and chapter, the paragraphs on screen
+     * and the words selected. { loaded: false } when no page is showing or it doesn't answer.
+     */
+    async view() {
+      const book = bookWindow();
+      if (!book) return { loaded: false };
+      const ask = crypto.randomUUID();
+      const answer = await new Promise((resolve) => {
+        s.asks.set(ask, resolve);
+        book.postMessage({ type: "ab-view", ask }, app.previewOrigin);
+        setTimeout(() => {
+          if (s.asks.delete(ask)) resolve(null);
+        }, 1500);
+      });
+      if (!answer) return { loaded: false };
+      const page = String(answer.page || "").replace(/^\/p\/[^/]+\//, "");
+      const passage = (p) =>
+        p && typeof p.text === "string" ? { text: p.text, ...(typeof p.path === "string" ? { path: p.path, block: String(p.block || "") } : {}) } : null;
+      const chapter = chapterOn(page);
+      return {
+        page,
+        ...(chapter ? { chapter } : {}),
+        visible: (Array.isArray(answer.visible) ? answer.visible : []).map(passage).filter(Boolean).slice(0, 20),
+        ...(passage(answer.selection) ? { selection: passage(answer.selection) } : {}),
+      };
+    },
     /** A preview is being built with the AI's changes (on), or isn't any more (off). */
     building(on) {
       s.building = on;

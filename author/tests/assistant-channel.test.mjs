@@ -3,7 +3,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { answerPreviewRequests, packageIdFor, PACKAGE_ID, readRequest, resultBody, ERROR, REQUEST, RESULT } from "../js/assistant-channel.js";
+import { answerPreviewRequests, packageIdFor, PACKAGE_ID, readRequest, resultBody, viewBody, ERROR, REQUEST, RESULT, VIEW_REQUEST, VIEW_RESULT } from "../js/assistant-channel.js";
 
 function fakeChannel({ installed = true } = {}) {
   const posts = [];
@@ -215,4 +215,38 @@ test("the real site and a PR's preview talk to different packages", () => {
   assert.equal(packageIdFor({ hostname: "pr-29-availabooks-previews.availabooks.workers.dev" }), PACKAGE_ID);
   assert.equal(packageIdFor({ hostname: "evil.example.com" }), PACKAGE_ID);
   assert.equal(packageIdFor({ hostname: "pr-29-availabooks-author.evil.com" }), PACKAGE_ID);
+});
+
+test("view requests are answered at once with what the tab shows, as a reply", async () => {
+  const channel = fakeChannel();
+  let finishBuild;
+  const view = { screen: "book", repo: "alice/book", branch: "draft/x", tab: "preview", preview: { page: "full/2.html", visible: [] } };
+  await answerPreviewRequests({ channel, build: () => new Promise((resolve) => (finishBuild = resolve)), describe: async () => view });
+  assert.ok(channel.options.types.includes(VIEW_REQUEST));
+  // A build is under way: the view doesn't wait for it.
+  await channel.deliver({ id: 1, type: REQUEST, body: { jobId: "b-1", repo: "alice/book", branch: "draft/x" } });
+  await channel.deliver({ id: 2, type: VIEW_REQUEST, body: { jobId: "v-1" } });
+  assert.equal(channel.posts.length, 1);
+  assert.equal(channel.posts[0].type, VIEW_RESULT);
+  assert.deepEqual(channel.posts[0].body, { jobId: "v-1", ...view });
+  assert.equal(channel.posts[0].options.replyTo, 2);
+  finishBuild({ repo: "alice/book", branch: "draft/x", commit: "c", report: { errors: 0, warnings: 0, problems: [] } });
+});
+
+test("view requests without a usable jobId, or without describe, go unanswered", async () => {
+  const channel = fakeChannel();
+  await answerPreviewRequests({ channel, build: async () => assert.fail("no build"), describe: async () => ({ screen: "books" }) });
+  await channel.deliver({ id: 1, type: VIEW_REQUEST, body: { jobId: "not a job id!" } });
+  assert.equal(channel.posts.length, 0);
+  const plain = fakeChannel();
+  await answerPreviewRequests({ channel: plain, build: async () => {} });
+  assert.ok(!plain.options.types.includes(VIEW_REQUEST));
+});
+
+test("viewBody drops paragraphs on screen until the message fits", () => {
+  const visible = [...Array(20)].map((_, i) => ({ path: "chapters/a.md", block: String(i), text: "w".repeat(3000) }));
+  const body = viewBody("v-1", { screen: "book", preview: { visible, selection: { text: "s".repeat(10000) } } });
+  assert.ok(JSON.stringify(body).length <= 48_000);
+  assert.ok(body.preview.visible.length < 20 && body.preview.visible.length > 0);
+  assert.equal(visible.length, 20); // what describe() gave is left as it was
 });

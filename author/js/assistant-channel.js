@@ -1,10 +1,12 @@
 // Builds previews when the author's AI assistant asks, through the Availabooks authoring package
 // (author-hub/) installed in the author's own cloud. The package posts "preview.request" on a
 // useMyCloud channel; this page builds the branch, as Preview does, and posts "preview.result" (or
-// "preview.error") back with the check's results.
+// "preview.error") back with the check's results. When the AI calls current_view, the package posts
+// "view.request" and this page answers "view.result": the book, branch and tab showing, and in the preview
+// the paragraphs on screen and the words selected.
 //
 // Messages come from code in the author's cloud, not from the author, so they are data: a request can
-// only build a preview, which reads the book and changes nothing on GitHub. Merging, staging and
+// only build a preview or read what this tab shows, and changes nothing on GitHub. Merging, staging and
 // publishing stay buttons the author presses.
 
 /** The package's id in CODE; the hub names the channel after it. */
@@ -24,6 +26,10 @@ export function packageIdFor(where) {
 export const REQUEST = "preview.request";
 export const RESULT = "preview.result";
 export const ERROR = "preview.error";
+export const VIEW_REQUEST = "view.request";
+export const VIEW_RESULT = "view.result";
+const VIEW_TTL = 60; // seconds: what the author is viewing is only worth having now
+const MAX_VIEW = 48_000; // characters of a view's message, under the channel's 64 KB
 
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const BRANCH = /^[A-Za-z0-9._/-]{1,200}$/;
@@ -79,6 +85,22 @@ export function resultBody(jobId, outcome) {
 }
 
 /**
+ * A view's message body, made to fit a channel message: passages on screen are dropped from the end until it does.
+ * @param {string} jobId
+ * @param {object} view - what describe() returned
+ */
+export function viewBody(jobId, view) {
+  const body = { jobId, ...view };
+  if (body.preview?.visible) body.preview = { ...body.preview, visible: [...body.preview.visible] };
+  while (JSON.stringify(body).length > MAX_VIEW && body.preview?.visible?.length) body.preview.visible.pop();
+  if (JSON.stringify(body).length > MAX_VIEW) {
+    if (body.preview?.selection) body.preview.selection = { ...body.preview.selection, text: body.preview.selection.text.slice(0, 4000) };
+    if (body.file?.selection) body.file = { ...body.file, selection: { ...body.file.selection, text: body.file.selection.text.slice(0, 4000) } };
+  }
+  return body;
+}
+
+/**
  * Answers the package's preview requests while this page is open, one build at a time.
  *
  * @param {object} options
@@ -90,9 +112,11 @@ export function resultBody(jobId, outcome) {
  *   js/ai-presence.js). One listener serves all of them: each one resumes from a position kept per channel, so two
  *   listeners would lose each other's place.
  * @param {(msg: object) => void} [options.onOther] - called with each of those, without waiting for a build
+ * @param {() => Promise<object> | object} [options.describe] - what this tab shows now, for the AI's current_view; without
+ *   it, view requests go unanswered
  * @returns {Promise<(() => void) | null>} stop, or null when the package isn't installed in this cloud
  */
-export async function answerPreviewRequests({ channel, build, log = () => {}, otherTypes = [], onOther = () => {} }) {
+export async function answerPreviewRequests({ channel, build, log = () => {}, otherTypes = [], onOther = () => {}, describe = null }) {
   if (!(await channel.installed())) return null;
   let queue = Promise.resolve();
 
@@ -113,9 +137,25 @@ export async function answerPreviewRequests({ channel, build, log = () => {}, ot
     }
   }
 
+  // Answered at once, not after a build: the AI is waiting, and a view takes no time to read.
+  async function answerView(msg) {
+    const jobId = typeof msg.body?.jobId === "string" && JOB.test(msg.body.jobId) ? msg.body.jobId : null;
+    if (!jobId) return;
+    try {
+      const view = await describe();
+      await channel.post(VIEW_RESULT, viewBody(jobId, view), { replyTo: msg.id, ttlSeconds: VIEW_TTL });
+    } catch (err) {
+      log(`Couldn't tell your AI what you're viewing: ${err.message}`, "err");
+    }
+  }
+
   // The listener keeps waiting while a build runs, so the package still sees this page as present.
   return channel.listen(
     (msg) => {
+      if (msg.type === VIEW_REQUEST) {
+        answerView(msg);
+        return;
+      }
       if (msg.type !== REQUEST) {
         try {
           onOther(msg);
@@ -126,6 +166,6 @@ export async function answerPreviewRequests({ channel, build, log = () => {}, ot
       }
       queue = queue.then(() => handle(msg)).catch((err) => log(`Couldn't answer your assistant: ${err.message}`, "err"));
     },
-    { types: [REQUEST, ...otherTypes] },
+    { types: [REQUEST, ...(describe ? [VIEW_REQUEST] : []), ...otherTypes] },
   );
 }

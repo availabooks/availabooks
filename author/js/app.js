@@ -1248,6 +1248,25 @@ async function loadAiContact() {
   }
 }
 
+/**
+ * What this tab shows, for the AI's current_view: the screen, book, branch and tab, and on Chapters the file open (with its
+ * selection) or on Preview the paragraphs on screen (with the words selected). It leaves this page only when the AI asks.
+ */
+async function describeView() {
+  const { view, tab } = views.current;
+  const out = { screen: view || "unknown" };
+  if (view !== "book" || !state.repo) return out;
+  Object.assign(out, { repo: state.repo, branch: state.branch, tab });
+  if (tab === "chapters") {
+    const file = chapters.describe();
+    if (file) out.file = file;
+  } else if (tab === "preview") {
+    const shown = await preview.describe();
+    if (shown) out.preview = shown;
+  }
+  return out;
+}
+
 /** Starts answering the assistant when this connection allows it; otherwise offers to allow it. */
 async function startAssistant() {
   if (stopAssistant || assistantStarting || !vault.connected) return renderAssistant();

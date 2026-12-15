@@ -167,6 +167,12 @@ export function createFileEditor(container, { gh, log, validate = () => {}, spel
     get path() {
       return file.path;
     },
+    /** The words selected in the editor and the line they start on, or null when nothing is. */
+    selection() {
+      const { selectionStart: from, selectionEnd: to, value } = textarea;
+      if (!file.path || from === to) return null;
+      return { text: value.slice(from, to), line: value.slice(0, from).split("\n").length };
+    },
     /** Empties the editor (no file). */
     clear() {
       loads++;

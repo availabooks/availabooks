@@ -6,6 +6,9 @@
 // class starting abe-ai- or an element with class ab-ui, which book-editor.js leaves out of what it sends back, so
 // none of it can end up in the author's writing. Typing in progress is finished before anything is clicked.
 //
+// When the author's AI asks what they're viewing (its current_view tool), Author Tools asks this page for the paragraphs on
+// screen and the words selected (ab-view); this page answers with their words and keys, and nothing else.
+//
 // Messages only go to, and are only taken from, the Author Tools this preview site belongs to.
 
 import { appOriginFor } from "/origins.js";
@@ -160,6 +163,48 @@ function written({ blocks, name, scroll }) {
   return found;
 }
 
+/** A block's words as the reader sees them, without anything Author Tools added (tags, carets). */
+function wordsOf(el) {
+  let out = "";
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.parentElement?.closest(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  });
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) out += n.data;
+  return out.replace(/\s+/g, " ").trim();
+}
+
+/** "chapters/03-joins.md:4.1" as { path, block }. */
+function place(key) {
+  const at = String(key || "").lastIndexOf(":");
+  return at > 0 ? { path: key.slice(0, at), block: key.slice(at + 1) } : {};
+}
+
+/**
+ * What the author can see on this page: the blocks on screen (the innermost ones, so a box's paragraphs come one by one),
+ * and the words they've selected with the block they start in.
+ */
+function view() {
+  if (!document.querySelector("[data-ab-key]")) markBlocks();
+  const visible = [];
+  for (const el of document.querySelectorAll("[data-ab-key]")) {
+    if (el.querySelector("[data-ab-key]")) continue;
+    const r = el.getBoundingClientRect();
+    if (r.bottom <= 0 || r.top >= innerHeight || (!r.width && !r.height)) continue;
+    const text = wordsOf(el).slice(0, 600);
+    if (text) visible.push({ ...place(el.dataset.abKey), text });
+    if (visible.length >= 20) break;
+  }
+  let selection = null;
+  const sel = getSelection();
+  if (sel && !sel.isCollapsed && sel.rangeCount) {
+    const text = sel.toString().replace(/\s+/g, " ").trim().slice(0, 4000);
+    const start = sel.getRangeAt(0).startContainer;
+    const block = (start.nodeType === Node.ELEMENT_NODE ? start : start.parentElement)?.closest("[data-ab-key]");
+    if (text) selection = { ...(block ? place(block.dataset.abKey) : {}), text };
+  }
+  return { visible, selection };
+}
+
 function finishTyping() {
   for (const job of [...typing]) job.finish();
 }
@@ -216,6 +261,8 @@ addEventListener("message", (event) => {
         (err) => console.warn(`Couldn't check for your AI's chapter at ${target}: ${err.message}`),
       );
     }
+  } else if (data.type === "ab-view") {
+    tell({ type: "ab-view-is", ask: String(data.ask || "").slice(0, 64), page: location.pathname, ...view() });
   } else if (data.type === "ab-ai-clear") {
     finishTyping();
     clearFocus();

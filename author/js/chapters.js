@@ -123,6 +123,8 @@ export function createChaptersPanel({ gh, log, onSaved = () => {} }) {
       }
     },
     isDirty: () => editor.isDirty(),
+    /** The file open in the editor, with its selection, for the AI's current_view; null when none is. */
+    describe: () => (editor.path ? { path: editor.path, unsaved: editor.isDirty(), ...(editor.selection() ? { selection: editor.selection() } : {}) } : null),
     confirmDiscard,
     clear() {
       Object.assign(shown, { repo: null, branch: null, paths: [] });

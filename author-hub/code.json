@@ -1,8 +1,8 @@
 {
   "id": "thegove/availabooks-author",
   "name": "Availabooks author",
-  "version": "0.5.0",
-  "description": "Lets your AI assistant read and write your Availabooks books on GitHub, on its own branches, start new books, and builds previews of its work in your open Author Tools tab (or hands you a link) so it can fix what the check finds.",
+  "version": "0.6.0",
+  "description": "Lets your AI assistant read and write your Availabooks books on GitHub, on its own branches, start new books, see what you're viewing in Author Tools, and builds previews of its work in your open Author Tools tab (or hands you a link) so it can fix what the check finds.",
   "platform": "usemycloud",
   "permissions": { "network": ["https://api.github.com", "https://author.availabooks.org", "https://github.com"] },
   "funding": [],
@@ -12,7 +12,7 @@
     "schedules": [],
     "mcp": {
       "path": "/mcp",
-      "instructions": "Tools for the owner's Availabooks books on GitHub: list books and create new ones, list branches and files, read files and the book's writing guide, write on working branches, build previews in Author Tools (or get a link to one), and highlight the paragraph being worked on in the author's preview (focus)."
+      "instructions": "Tools for the owner's Availabooks books on GitHub: list books and create new ones, list branches and files, read files and the book's writing guide, write on working branches, build previews in Author Tools (or get a link to one), highlight the paragraph being worked on in the author's preview (focus), and see what the author is viewing in Author Tools (current_view)."
     },
     "settings": [
       {
@@ -26,7 +26,7 @@
     "companions": [
       {
         "origin": "https://author.availabooks.org",
-        "purpose": "Asks your open Author Tools tab to build a preview of a branch and send back what the book check found, and tells it which paragraph your assistant is working on and which files it saved, so you can watch. It can't merge, stage or publish."
+        "purpose": "Asks your open Author Tools tab to build a preview of a branch and send back what the book check found, tells it which paragraph your assistant is working on and which files it saved, so you can watch, and asks it what you're viewing (the book, tab, paragraphs on screen and words selected) when your assistant calls current_view. It can't merge, stage or publish."
       }
     ]
   }

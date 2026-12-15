@@ -25,6 +25,7 @@ The hub lists them as `availabooks-author__<tool>` (the prefix is the app's name
 | `write_file`, `delete_file` | One file, one commit, on a working branch. The sha the assistant read must still be current, so nobody's edit is lost. Each announces the save to the author's open Author Tools |
 | `preview` | Builds the branch in an open Author Tools tab over a useMyCloud channel and returns the check's results (`built`, `build_failed`, `failed`, or `pending` with a `jobId`). With no tab listening, or a hub before 0.27.0, returns `link`: `https://author.availabooks.org/?repo=…&branch=…&step=preview&build=1` (see `author/js/deep-link.js`) |
 | `focus` | Highlights a paragraph in the author's open Author Tools preview, with a short note, so they can see what the assistant is reading or about to change; `done: true` clears it. Announces over the channel and changes nothing in the book. With no tab open it says `no_tab` |
+| `current_view` | What the author is viewing in an open Author Tools tab: the book, branch and tab; on Preview the page, chapter, paragraphs on screen (with chapter file and block) and selected words; on Chapters the file open, whether it has unsaved changes, and its selection. `no_tab` when none is listening, `no_answer` when the tab doesn't reply within 8 seconds |
 | `preview_result` | The result of a `pending` preview, by `jobId` (the hub keeps results for an hour) |
 
 **Never written** (except when `create_book` starts a new book's `manuscript`): `manuscript`, `site`, `published`, `audio`, `gh-pages`, `.github/` and
@@ -120,6 +121,12 @@ Author Tools shows them in the preview and in its header (`author/js/ai-presence
 `ai` is the name the AI gives itself ("Claude", "ChatGPT"): the three tools take it as an optional argument because the
 hub doesn't tell an app which AI is calling. It is cleaned to letters, digits, spaces and a few marks, up to 40, here
 and again by the page; without it, Author Tools says "Your AI".
+
+`current_view` posts `view.request` `{ jobId }` (it lives 30 seconds) and waits up to 8 seconds for `view.result`
+(kept a minute). Author Tools answers at once, not behind a build: `{ screen, repo, branch, tab, file?, preview? }`, where
+`preview` is `{ page, branch, editing, chapter?, visible: [{ text, path, block }], selection? }` from the book page
+(`ab-view` in `author/preview-host/public/book-ai.js`). The view leaves the page only when the AI asks, and Author Tools
+logs each time it does. `readView` keeps only those fields, capped (20 passages of 600 characters, selections of 4,000).
 
 What the page sends is data from a web page: `readReply` keeps only the expected fields, capped, and the tools
 return it as data. A request can only build a preview, which changes nothing on GitHub.

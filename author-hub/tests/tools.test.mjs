@@ -327,11 +327,11 @@ function fakeChannelHub({ companions = ["https://author.availabooks.org"] } = {}
   };
 }
 
-function setupWithAuthorTools(build, options) {
+function setupWithAuthorTools(build, options = {}) {
   const hub = fakeChannelHub(options);
   const { env, call } = setup();
   env.CLOUD.channels = hub.channels;
-  return { hub, env, call, open: () => answerPreviewRequests({ channel: hub.page, build }) };
+  return { hub, env, call, open: () => answerPreviewRequests({ channel: hub.page, build, describe: options.describe }) };
 }
 
 const builtReport = (repo, branch) => ({
@@ -601,4 +601,74 @@ test("the app notes when a tool last got through to an open Author Tools tab", a
   await call("preview", { repo: "alice/book", branch: "draft/x" });
   assert.equal(contact().tool, "preview");
   assert.equal(contact().repo, "alice/book");
+});
+
+test("current_view returns what the author is viewing in an open Author Tools tab", async () => {
+  const view = {
+    screen: "book",
+    repo: "alice/book",
+    branch: "draft/x",
+    tab: "preview",
+    preview: {
+      page: "full/3.html",
+      branch: "draft/x",
+      editing: false,
+      chapter: { path: "chapters/03-joins.md", title: "Joins" },
+      visible: [
+        { path: "chapters/03-joins.md", block: "4", text: "A join matches rows." },
+        { path: "chapters/03-joins.md", block: "5.1", text: "Inside a box." },
+      ],
+      selection: { path: "chapters/03-joins.md", block: "4", text: "matches rows" },
+    },
+  };
+  const { call, open, hub, env } = setupWithAuthorTools(async () => assert.fail("no build"), { describe: async () => view });
+  await open();
+  const result = await call("current_view");
+  assert.deepEqual(result, { status: "ok", ...view });
+  assert.equal(hub.messages[0].type, "view.request");
+  assert.equal(hub.messages[1].type, "view.result");
+  assert.equal(hub.messages[1].replyTo, hub.messages[0].id);
+  assert.equal((await env.CLOUD.data.get("status", "author-tools-contact"))?.tool, "current_view");
+});
+
+test("current_view keeps only what a view may say, capped", async () => {
+  const long = "x".repeat(5000);
+  const { call, open } = setupWithAuthorTools(async () => {}, {
+    describe: async () => ({
+      screen: "book",
+      repo: "not a repo",
+      branch: "draft/x",
+      tab: "secrets",
+      token: "ghp_should_not_pass",
+      file: { path: "../etc/passwd", unsaved: true },
+      preview: {
+        page: "full/1.html",
+        visible: [...Array(30)].map((_, i) => ({ path: "chapters/a.md", block: i % 2 ? "bad block" : String(i), text: long })),
+        selection: { text: long, path: "chapters/a.md", block: "1", extra: "dropped" },
+        script: "<script>",
+      },
+    }),
+  });
+  await open();
+  const result = await call("current_view");
+  assert.equal(result.repo, undefined);
+  assert.equal(result.tab, undefined);
+  assert.equal(result.token, undefined);
+  assert.equal(result.file, undefined);
+  assert.equal(result.preview.script, undefined);
+  assert.equal(result.preview.visible.length <= 20, true);
+  assert.equal(result.preview.visible[0].text.length, 600);
+  assert.equal(result.preview.visible[1].block, undefined);
+  assert.equal(result.preview.selection.text.length, 4000);
+  assert.equal(result.preview.selection.extra, undefined);
+});
+
+test("current_view says no_tab with no tab listening, and no_answer from a tab that doesn't answer views", async () => {
+  const closed = setupWithAuthorTools(async () => {}, { describe: async () => ({ screen: "books" }) });
+  assert.equal((await closed.call("current_view")).status, "no_tab");
+  const old = setupWithAuthorTools(async () => {}); // an Author Tools from before current_view
+  await old.open();
+  assert.equal((await old.call("current_view")).status, "no_answer");
+  const { call } = setup(); // a hub without channels
+  assert.equal((await call("current_view")).status, "no_tab");
 });
