@@ -1,7 +1,7 @@
 // Tests js/ai-presence.js: reading the AI's announcements, finding the paragraph it names, and working out what it changed.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { changesBetween, diffBlocks, findPassage, pageFor, readEdited, readFocus } from "../js/ai-presence.js";
+import { changesBetween, cleanAiName, diffBlocks, findPassage, pageFor, readEdited, readFocus } from "../js/ai-presence.js";
 
 const chapter = (...blocks) => `---\ntitle: Joins\n---\n\n${blocks.join("\n\n")}\n`;
 
@@ -19,7 +19,7 @@ test("readFocus keeps the fields the package sends, trimmed and capped, and refu
 
 test("readEdited reads a save or a delete", () => {
   const body = { repo: "alice/book", branch: "draft/x", path: "chapters/01.md", commit: "abc123", action: "delete" };
-  assert.deepEqual(readEdited(body), { ...body });
+  assert.deepEqual(readEdited(body), { ...body, ai: undefined });
   assert.equal(readEdited({ ...body, action: "nonsense" }).action, "write");
   assert.equal(readEdited({ ...body, branch: "a..b" }), null);
 });
@@ -79,4 +79,13 @@ test("pageFor finds the page a chapter is built into, in the version the author 
   assert.equal(pageFor(texts, "chapters/05-other.md"), null);
   assert.equal(pageFor(texts, "config.json"), null);
   assert.equal(pageFor({ "config.json": "not json" }, "chapters/04-joins.md"), null);
+});
+
+test("the name an AI gives itself is cleaned, and absent when it gives none", () => {
+  const body = { repo: "alice/book", branch: "draft/x", path: "chapters/01.md" };
+  assert.equal(readFocus({ ...body, ai: " Claude " }).ai, "Claude");
+  assert.equal(readEdited({ ...body, ai: "Chat<b>GPT</b>" }).ai, "ChatbGPTb");
+  assert.equal(readFocus(body).ai, undefined);
+  assert.equal(cleanAiName("<<>>"), undefined);
+  assert.equal(cleanAiName("a".repeat(100)).length, 40);
 });

@@ -17,6 +17,12 @@ export const bus = new EventTarget();
 
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const BRANCH = /^[A-Za-z0-9._/-]{1,200}$/;
+/** The name an AI gave itself (the package cleans it too): letters, digits, spaces and a few marks, up to 40. */
+export function cleanAiName(value) {
+  if (typeof value !== "string") return undefined;
+  return value.replace(/[^\p{L}\p{N} .+_-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 40) || undefined;
+}
+
 const text = (value, max) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : undefined);
 
 function place(body) {
@@ -32,14 +38,14 @@ function place(body) {
 export function readFocus(body) {
   const where = place(body);
   if (!where) return null;
-  return { ...where, text: text(body.text, 600), note: text(body.note, 160), done: body.done === true };
+  return { ...where, text: text(body.text, 600), note: text(body.note, 160), done: body.done === true, ai: cleanAiName(body.ai) };
 }
 
 /** What an ai.edited message says, or null when it isn't one. */
 export function readEdited(body) {
   const where = place(body);
   if (!where) return null;
-  return { ...where, commit: text(body.commit, 40) || null, action: body.action === "delete" ? "delete" : "write" };
+  return { ...where, commit: text(body.commit, 40) || null, action: body.action === "delete" ? "delete" : "write", ai: cleanAiName(body.ai) };
 }
 
 const squash = (s) => String(s).replace(/\s+/g, " ").trim();

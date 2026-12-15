@@ -167,7 +167,6 @@ export function createPreviewView(app) {
     frame: () => $("preview-frame"),
     previewOrigin: previewOriginFor(location),
     built: () => (showingNow() ? built : null),
-    name: () => (chosenAi().id === "other" ? "Your AI" : chosenAi().name),
     refresh: () => refresh(),
     // The draft the AI is working on, when the author asks to see it.
     showBranch(branch) {

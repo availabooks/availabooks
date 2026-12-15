@@ -20,7 +20,6 @@ const LIST_MAX = 12;
  *   frame: () => HTMLIFrameElement,
  *   previewOrigin: string,
  *   built: () => ({ repo: string, branch: string, texts: Record<string, string> } | null),
- *   name: () => string,
  *   refresh: () => Promise<void>,
  *   showBranch: (branch: string) => void,
  *   revert: (change: { path: string, before: string, after: string }) => Promise<boolean>,
@@ -38,6 +37,7 @@ export function createPreviewAi(app) {
     opened: false, // the connect steps have been opened for the author once
     lastActive: 0,
     focusTimer: 0,
+    aiName: "", // what the AI called itself in its last announcement; "Your AI" until it says
     page: "", // the book page the author is on: /p/<preview>/<version>/<file>
     elsewhere: null, // { repo, branch, path, note, saved }: what the AI is on, when it isn't the book and branch shown
     waiting: null, // a focus that came while the preview was still being built
@@ -55,7 +55,8 @@ export function createPreviewAi(app) {
     }
   }
 
-  const tell = (message) => bookWindow()?.postMessage({ ...message, name: app.name() }, app.previewOrigin);
+  const aiName = () => s.aiName || "Your AI";
+  const tell = (message) => bookWindow()?.postMessage({ ...message, name: aiName() }, app.previewOrigin);
 
   function sendPending() {
     if (s.focus?.key) tell({ type: "ab-ai-focus", key: s.focus.key, note: s.focus.note || "", scroll: !s.focus.found });
@@ -156,6 +157,7 @@ export function createPreviewAi(app) {
   bus.addEventListener("focus", (event) => {
     const d = event.detail;
     s.lastActive = Date.now();
+    if (d.ai) s.aiName = d.ai;
     const built = app.built();
     console.info(`Your AI ${d.done ? "is done with" : "is on"} ${d.repo} ${d.branch} ${d.path}${d.note ? ` (${d.note})` : ""}.`);
     if (d.done) {
@@ -179,6 +181,7 @@ export function createPreviewAi(app) {
   bus.addEventListener("edited", (event) => {
     const d = event.detail;
     s.lastActive = Date.now();
+    if (d.ai) s.aiName = d.ai;
     console.info(`Your AI saved ${d.path} on ${d.repo} ${d.branch}.`);
     if (!here(d)) {
       // Saved to another branch (or book) than the one shown: the card says so, with a way to see it.
@@ -208,12 +211,12 @@ export function createPreviewAi(app) {
 
   function render() {
     const card = $("watch-card");
-    const name = app.name();
+    const name = aiName();
     const show = s.connection !== "unknown" || s.changes.length || s.focus;
     card.hidden = !show;
     if (!show) return;
     $("watch-title").textContent = name;
-    $("watch-avatar").textContent = name.charAt(0).toUpperCase();
+    $("watch-avatar").textContent = s.aiName ? s.aiName.charAt(0).toUpperCase() : "AI";
     const active = s.connection === "ready" && Date.now() - s.lastActive < 120_000;
     card.classList.toggle("active", active);
     $("watch-sub").textContent =
@@ -376,6 +379,7 @@ export function createPreviewAi(app) {
       s.deferred = false;
       s.elsewhere = null;
       s.waiting = null;
+      s.aiName = "";
       render();
     },
   };

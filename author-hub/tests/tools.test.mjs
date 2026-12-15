@@ -3,7 +3,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { githubFetch, isBookConfig, makeTools, previewLink, readReply } from "../server/tools.js";
+import { cleanAiName, githubFetch, isBookConfig, makeTools, previewLink, readReply } from "../server/tools.js";
 import { isBookConfig as authorIsBookConfig } from "../../author/js/book-config.js";
 import { readDeepLink } from "../../author/js/deep-link.js";
 import { answerPreviewRequests, PACKAGE_ID } from "../../author/js/assistant-channel.js";
@@ -451,4 +451,20 @@ test("write_file and delete_file tell an open Author Tools tab what changed, and
   const sent = hub.messages.at(-1);
   assert.equal(sent.type, "ai.edited");
   assert.deepEqual(sent.body, { repo: "alice/book", branch: "draft/x", path: "chapters/01.md", commit: written.commit, action: "write" });
+});
+
+test("the AI can name itself, cleaned, and the name goes with what it shows", async () => {
+  assert.equal(cleanAiName("  Claude "), "Claude");
+  assert.equal(cleanAiName("Chat<script>GPT</script> 5"), "ChatscriptGPTscript 5");
+  assert.equal(cleanAiName("x".repeat(80)).length, 40);
+  assert.equal(cleanAiName("<>"), undefined);
+  assert.equal(cleanAiName(42), undefined);
+  const { call, open, hub } = setupWithAuthorTools(async (repo, branch) => builtReport(repo, branch));
+  await open();
+  await call("focus", { repo: "alice/book", branch: "draft/x", path: "chapters/01.md", note: "reading", ai: "ChatGPT" });
+  assert.equal(hub.messages.at(-1).body.ai, "ChatGPT");
+  await call("write_file", { repo: "alice/book", branch: "draft/x", path: "chapters/02.md", text: "# Two", ai: "Claude" });
+  assert.equal(hub.messages.at(-1).body.ai, "Claude");
+  await call("focus", { repo: "alice/book", branch: "draft/x", path: "chapters/01.md" });
+  assert.equal("ai" in hub.messages.at(-1).body, false, "no name, none sent");
 });

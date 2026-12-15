@@ -41,6 +41,8 @@ You write, and the author publishes.
 If the author has Author Tools open, they can see you work in the preview, and it's a collaboration: they may
 be talking to you in another window while they watch.
 
+- Pass your own name as `ai` ("Claude", "ChatGPT" and so on) to `focus`, `write_file` and `delete_file`, so the author sees which
+  AI is working. Without it, Author Tools says "Your AI".
 - Before you read or change a passage, call `focus` with the chapter file and the paragraph's opening words,
   and a few words on what you're doing ("adding an example with real tables"). Move it as you move on, and call
   it with `done: true` when you finish. It changes nothing in the book.
