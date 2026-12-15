@@ -12,7 +12,7 @@
 // refuse a scope they don't know, so the first connection asks only for "data"; once connected, the
 // page asks the hub whether it has channels (supportsChannels) and offers to connect again with them.
 
-import { UseMyCloud } from "./vendor/usemycloud.js";
+import { UseMyCloud, normalizeHubUrl } from "./vendor/usemycloud.js";
 
 const COLLECTION = "author-tools";
 const KEY = "github-token";
@@ -49,6 +49,21 @@ export function createVault(cloud = new UseMyCloud({ scopes: ["data"], encrypt: 
     },
     get lastHub() {
       return cloud.lastHub || "";
+    },
+    /**
+     * The address an AI adds as a connector: the connected cloud's, or the one remembered from the last connection,
+     * followed by /mcp. "" when this browser knows no cloud yet.
+     */
+    get mcpUrl() {
+      let hub = cloud.hub || "";
+      if (!hub && cloud.lastHub) {
+        try {
+          hub = normalizeHubUrl(cloud.lastHub);
+        } catch (err) {
+          console.warn(`Couldn't read the remembered cloud address "${cloud.lastHub}": ${err.message}`);
+        }
+      }
+      return hub ? `${hub.replace(/\/+$/, "")}/mcp` : "";
     },
     /** Whether this connection lets the page answer apps in the cloud (connected after channels came in). */
     get canUseChannels() {

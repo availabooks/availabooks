@@ -1228,10 +1228,17 @@ function renderAiPill() {
 aiBus.addEventListener("name", renderAiPill);
 aiBus.addEventListener("heard", renderAiPill);
 
+/** The address to give the AI in the connect window: this cloud's once the browser knows it, else the pattern it follows. */
+function showMcpUrl() {
+  $("aic-url").textContent = vault.mcpUrl || "https://cloud-hub.<account-name>.workers.dev/mcp";
+}
+$("watch-connect-open").addEventListener("click", showMcpUrl);
+
 let channelsChecked = null; // the hub whose channel support was checked, and the answer
 async function renderAssistant() {
   $("assistant-status").hidden = !stopAssistant;
   renderAiPill();
+  showMcpUrl();
   // The Preview tab's card says whether the AI can show its work there, and how to connect it if not.
   preview.setAiConnection(stopAssistant ? "ready" : !vault.connected ? "connect" : !vault.canUseChannels ? "allow" : "install");
   if (!vault.connected && !$("watch-hub").value) $("watch-hub").value = vault.lastHub || "";
