@@ -26,6 +26,14 @@ export const PROTECTED_BRANCHES = new Set([MANUSCRIPT, "site", "published", "aud
 /** Folders Author Tools keeps current; a change here would be overwritten. */
 export const PROTECTED_FOLDERS = [".github/", ".claude/skills/availabooks/"];
 const SKILL_DIR = ".claude/skills/availabooks/";
+/** The starter book, AI instructions and workflows Author Tools' New book uses (made by author/scripts/bundle.mjs). */
+export const BUNDLE_URL = `${AUTHOR_TOOLS}gen/instructions.json`;
+const REPO_NAME = /^[A-Za-z0-9_.-]{1,100}$/;
+const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+const START_TRIES = 4; // GitHub may take a moment before a brand-new repository accepts commits
+const TOKEN_CANT_CREATE =
+  "A fine-grained token can only make repositories for the owner it was made for (its Resource owner), only with access to " +
+  "All repositories, and needs Administration: Read and write. A classic token needs the repo scope.";
 
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const BRANCH = /^[A-Za-z0-9._/-]{1,200}$/;
@@ -33,6 +41,8 @@ const MAX_TEXT = 400_000; // characters returned by read_file
 const MAX_LIST = 1000; // paths returned by list_files
 const GRAPHQL = "https://api.github.com/graphql";
 const REPO_PAGES = 20; // 100 repositories a page: list_books reads up to 2,000 in as many requests
+const PRIVATE_WAIT_MS = 10_000; // the longest list_books waits for that check
+const PRIVATE_CHECKS = 25; // private repositories GraphQL missed whose config.json list_books reads, one request each
 
 // Each page lists 100 repositories the token can reach, with each one's config.json on its default branch, so a
 // book check costs one request per 100 repositories (a Worker may make 50 requests per call).
@@ -185,11 +195,28 @@ export function githubFetch(fetchImpl = (...args) => fetch(...args)) {
 }
 
 /**
- * @param {{ createGitHub: Function, fetch?: typeof fetch }} deps
+ * @param {{ createGitHub: Function, newBookFiles: Function, slugify: Function, fetch?: typeof fetch, sleep?: (ms: number) => Promise<void> }} deps
+ *   newBookFiles and slugify are author/js/instructions.js's, copied in by scripts/build.mjs.
  * @returns {object[]} Tools for env.CLOUD.mcp.serve.
  */
-export function makeTools({ createGitHub, fetch: fetchImpl }) {
+export function makeTools({ createGitHub, newBookFiles, slugify, fetch: fetchImpl, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const http = githubFetch(fetchImpl);
+  const plainFetch = fetchImpl || ((...args) => fetch(...args));
+
+  /** Author Tools' current starter bundle, so a new book here matches one made with New book. */
+  async function loadBundle() {
+    let bundle = null;
+    try {
+      const response = await plainFetch(BUNDLE_URL);
+      if (response.ok) bundle = await response.json();
+    } catch {
+      // reported below
+    }
+    if (!bundle?.newBook || !bundle.skill || !bundle.workflows || typeof bundle.agentsBlock !== "string") {
+      throw new ToolError("Couldn't load the starter book from Author Tools (author.availabooks.org). Try again in a minute.");
+    }
+    return bundle;
+  }
 
   function github(env) {
     if (!env.GITHUB_TOKEN) {
@@ -202,9 +229,11 @@ export function makeTools({ createGitHub, fetch: fetchImpl }) {
 
   /** Every repository the token can push to that is a book, most recently pushed first. */
   async function listBooks(env) {
-    github(env); // says so when there is no token
+    const gh = github(env); // says so when there is no token
     const books = [];
+    const seen = new Set();
     let after = null;
+    let capped = true;
     for (let page = 0; page < REPO_PAGES; page++) {
       const response = await http(GRAPHQL, {
         method: "POST",
@@ -218,13 +247,53 @@ export function makeTools({ createGitHub, fetch: fetchImpl }) {
         throw new ToolError(`GitHub couldn't list the repositories: ${body?.errors?.[0]?.message || body?.message || `HTTP ${response.status}`}`);
       }
       for (const repo of repos.nodes || []) {
-        if (!repo || repo.isArchived || !CAN_PUSH.has(repo.viewerPermission) || !isBookConfig(repo.config?.text ?? "")) continue;
+        if (!repo) continue;
+        seen.add(repo.nameWithOwner.toLowerCase());
+        if (repo.isArchived || !CAN_PUSH.has(repo.viewerPermission) || !isBookConfig(repo.config?.text ?? "")) continue;
         books.push({ repo: repo.nameWithOwner, description: repo.description || "", private: repo.isPrivate, changed: repo.pushedAt });
       }
-      if (!repos.pageInfo?.hasNextPage) return { books, note: BOOKS_NOTE };
+      if (!repos.pageInfo?.hasNextPage) {
+        capped = false;
+        break;
+      }
       after = repos.pageInfo.endCursor;
     }
-    return { books, note: `${BOOKS_NOTE} Only the ${REPO_PAGES * 100} most recently changed repositories were checked.` };
+    // A slow GitHub mustn't hold the whole list past the hub's 25 seconds.
+    let timer;
+    const late = new Promise((resolve) => (timer = setTimeout(() => resolve(null), PRIVATE_WAIT_MS)));
+    const extra = await Promise.race([privateBooksGraphQLMissed(env, gh, seen).catch(() => null), late]);
+    clearTimeout(timer);
+    if (extra) books.push(...extra);
+    books.sort((a, b) => String(b.changed).localeCompare(String(a.changed)));
+    let note = capped ? `${BOOKS_NOTE} Only the ${REPO_PAGES * 100} most recently changed repositories were checked.` : BOOKS_NOTE;
+    if (!extra) note += " GitHub was slow to list private repositories, so private books may be missing; ask again in a moment.";
+    return { books, note };
+  }
+
+  /**
+   * GitHub's GraphQL viewer.repositories leaves out private repositories a fine-grained token can reach, so the
+   * REST list fills them in: up to 100 private repositories, most recently pushed first, each one's config.json
+   * read with one request (at most PRIVATE_CHECKS of them, to stay under a Worker's 50 requests).
+   */
+  async function privateBooksGraphQLMissed(env, gh, seen) {
+    const response = await http(
+      `https://api.github.com/user/repos?visibility=private&per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member`,
+      { headers: { Authorization: `Bearer ${env.GITHUB_TOKEN}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" } },
+    );
+    const repos = response.ok ? await response.json().catch(() => null) : null;
+    if (!Array.isArray(repos)) return [];
+    const missed = repos
+      .filter((r) => r && !r.archived && r.permissions?.push && !seen.has(String(r.full_name).toLowerCase()))
+      .slice(0, PRIVATE_CHECKS);
+    const found = await Promise.all(
+      missed.map(async (r) => {
+        const config = await gh.fileAt(r.full_name, "config.json", r.default_branch).catch(() => null);
+        return config && isBookConfig(config.text)
+          ? { repo: r.full_name, description: r.description || "", private: true, changed: r.pushed_at }
+          : null;
+      }),
+    );
+    return found.filter(Boolean);
   }
 
   async function logActivity(env, entry) {
@@ -278,6 +347,104 @@ export function makeTools({ createGitHub, fetch: fetchImpl }) {
       annotations: { readOnlyHint: true },
       async handler(_args, { env }) {
         return listBooks(env);
+      },
+    },
+    {
+      name: "create_book",
+      title: "Create a book",
+      description:
+        "Creates a new Availabooks book, as Author Tools' New book does: a GitHub repository whose manuscript branch holds the " +
+        "starter book (config.json, AGENTS.md, a first chapter), the AI writing guide and the publishing workflow, with " +
+        "manuscript as its main branch and GitHub Pages turned on. Needs a token that may create repositories.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          title: { type: "string", description: "The book's title." },
+          author: { type: "string", description: "The author's name as the book shows it." },
+          name: { type: "string", description: "The repository's name. Defaults to the title in lowercase with dashes, such as \"my-book\"." },
+          owner: { type: "string", description: "The GitHub account or organization to own it. Defaults to the token's own account." },
+          private: { type: "boolean", description: "Make the repository private. Defaults to false (public)." },
+        },
+        required: ["title"],
+      },
+      async handler({ title, author = "", name, owner, private: isPrivate = false }, { env }) {
+        const gh = github(env);
+        title = typeof title === "string" ? title.trim() : "";
+        if (!title || title.length > 200) throw new ToolError("title is required: the book's title, up to 200 characters.");
+        if (typeof author !== "string" || author.length > 200) throw new ToolError("author is the author's name, up to 200 characters.");
+        const repoName = name == null || name === "" ? slugify(title) : String(name).trim();
+        if (!REPO_NAME.test(repoName) || /^\.+$/.test(repoName)) {
+          throw new ToolError(`"${repoName}" isn't a usable repository name: use letters, numbers, dashes, dots and underscores.`);
+        }
+        if (owner != null && owner !== "" && (typeof owner !== "string" || !OWNER.test(owner))) {
+          throw new ToolError(`"${owner}" isn't a GitHub account or organization name.`);
+        }
+        const bundle = await loadBundle();
+
+        let org = null;
+        if (owner) {
+          const me = (await gh.user()).login;
+          if (owner.toLowerCase() !== String(me).toLowerCase()) org = owner;
+        }
+        let made;
+        try {
+          made = await gh.createRepo({ name: repoName, description: title, isPrivate: Boolean(isPrivate), org });
+        } catch (err) {
+          const where = org || "the token's account";
+          if (err.status === 422) throw new ToolError(`${where} already has a repository named ${repoName}. Choose another name.`);
+          if (err.status === 403 || err.status === 404) {
+            throw new ToolError(`GitHub didn't let the app's token make a repository for ${where}. ${TOKEN_CANT_CREATE} (GitHub said: ${err.message})`);
+          }
+          throw err;
+        }
+        const repo = made.full_name;
+
+        // From here the repository exists: say so in any error.
+        const files = newBookFiles(bundle, { title, slug: slugify(repoName), author: author.trim() });
+        try {
+          for (let attempt = 1; ; attempt++) {
+            try {
+              await gh.startBranch(repo, MANUSCRIPT, files, `Start “${title}” (Availabooks author app)`);
+              break;
+            } catch (err) {
+              if (attempt >= START_TRIES) throw err;
+              await sleep(1000 * attempt);
+            }
+          }
+          await gh.setDefaultBranch(repo, MANUSCRIPT);
+          const first = made.default_branch || "main";
+          if (first !== MANUSCRIPT) await gh.deleteBranch(repo, first).catch(() => {});
+        } catch (err) {
+          await logActivity(env, { tool: "create_book", repo, error: String(err.message).slice(0, 300) });
+          // A fine-grained token limited to selected repositories may create a repository it then can't see.
+          const why =
+            err.status === 404
+              ? "the token can't reach the repository it just made. A fine-grained token set to Only select repositories " +
+                "doesn't get repositories made after it; give it access to All repositories."
+              : String(err.message).replace(/\.+$/, "") + ".";
+          throw new ToolError(
+            `Made the repository ${repo}, but couldn't finish setting it up as a book: ${why} ` +
+              "The author can delete it on GitHub and try again, or make the book in Author Tools with New book.",
+          );
+        }
+
+        let pages = "on";
+        try {
+          await gh.enablePages(repo);
+        } catch (err) {
+          pages = `not yet (${err.message}); Author Tools turns it on when the author stages the book`;
+        }
+        await logActivity(env, { tool: "create_book", repo, branch: MANUSCRIPT });
+        return {
+          repo,
+          url: made.html_url,
+          private: Boolean(made.private),
+          branch: MANUSCRIPT,
+          instructionsVersion: bundle.version,
+          files: Object.keys(files).length,
+          pages,
+          authorTools: `${AUTHOR_TOOLS}?repo=${encodeURIComponent(repo)}`,
+        };
       },
     },
     {

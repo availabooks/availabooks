@@ -1,0 +1,79 @@
+# Builds the authoring package (author-hub/) and commits the result to the branch author-hub-app, which holds
+# exactly the app's files and nothing else. The owner's useMyCloud hub has that branch as the app's home
+# (availabooks/availabooks, branch author-hub-app, folder empty) and deploys it when pulled: pull_app, or the
+# dashboard. Edit author-hub/ on main, never author-hub-app: each run replaces the branch's files with a fresh build.
+# Runs when the package changes, or the Author Tools files it copies in or tests against.
+name: Build the authoring package
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - author-hub/**
+      - "!author-hub/README.md"
+      - "!author-hub/AGENTS.md"
+      - author/js/github.js
+      - author/js/instructions.js
+      - author/js/book-config.js
+      - author/js/deep-link.js
+      - author/js/assistant-channel.js
+      - author/scripts/bundle.mjs
+      - instructions/**
+      - package-lock.json
+      - .github/workflows/deploy-author-hub.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: author-hub-app
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Test
+        run: npm test -w author-hub
+
+      - name: Build
+        run: npm run build -w author-hub
+
+      - name: Commit the build to author-hub-app
+        env:
+          SOURCE: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/app"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin author-hub-app > /dev/null; then
+            git fetch --depth=1 origin author-hub-app
+            git worktree add --detach "$app" FETCH_HEAD
+          else
+            git worktree add --detach "$app"
+            git -C "$app" checkout --orphan author-hub-app
+          fi
+          # Exactly the built files (files.json is only deploy_app's list of them).
+          find "$app" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          rsync -a --exclude files.json author-hub/dist/ "$app/"
+          git -C "$app" add -A
+          if git -C "$app" diff --cached --quiet; then
+            echo "The build is unchanged; nothing to commit."
+            exit 0
+          fi
+          version=$(node -p "require('./author-hub/code.json').version")
+          git -C "$app" commit -q -m "Authoring package $version, built from $SOURCE"
+          git -C "$app" push origin HEAD:refs/heads/author-hub-app
+          echo "Committed $version to author-hub-app. Pull it in the hub to deploy."

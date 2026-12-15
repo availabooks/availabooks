@@ -34,6 +34,10 @@ test("a copy for a pull request has its own id and version, and talks to that PR
   assert.equal(manifest.version, "0.3.9");
   assert.match(manifest.name, /pr-7/);
   assert.equal(manifest.usemycloud.companions[0].origin, copy.origin);
+  const withNetwork = JSON.parse(
+    forCopy("code.json", '{"id":"thegove/availabooks-author","name":"A","version":"1","description":"d","permissions":{"network":["https://api.github.com","https://author.availabooks.org"]},"usemycloud":{"companions":[{"origin":"https://author.availabooks.org","purpose":"p"}]}}', copy),
+  );
+  assert.deepEqual(withNetwork.permissions.network, ["https://api.github.com", copy.origin], "create_book's bundle comes from the copy's Author Tools");
   const tools = forCopy("server/tools.js", 'export const AUTHOR_TOOLS = "https://author.availabooks.org/";\nexport const AUTHOR_TOOLS_ORIGIN = "https://author.availabooks.org";', copy);
   assert.ok(!tools.includes("author.availabooks.org"));
   assert.throws(() => forCopy("server/tools.js", "nothing to change", copy), /expected to find/);

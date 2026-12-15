@@ -1,18 +1,19 @@
 // The Availabooks authoring package's server. /mcp answers the owner's AI assistant through their
 // hub (tools in tools.js); /api/activity gives the app's page what those tools changed.
-// github.js is author/js/github.js, copied in by scripts/build.mjs.
+// github.js and instructions.js are author/js/github.js and author/js/instructions.js, copied in by scripts/build.mjs.
 
 import { createGitHub } from "./github.js";
+import { newBookFiles, slugify } from "./instructions.js";
 import { makeTools } from "./tools.js";
 import { zip } from "./zip.js";
 import SKILL from "./skill/SKILL.md"; // skill/availabooks-author/SKILL.md, copied in by the build; the hub imports it as text
 
 const NAME = "availabooks-author";
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
 const INSTRUCTIONS =
-  "Tools for reading and writing the owner's Availabooks books on GitHub: list books, branches and files, read files and the book's writing guide, write on working branches, and build previews in Author Tools (or get a link to one).";
+  "Tools for the owner's Availabooks books on GitHub: list books and create new ones, list branches and files, read files and the book's writing guide, write on working branches, build previews in Author Tools (or get a link to one), and highlight the paragraph being worked on in the author's preview (focus).";
 
-const tools = makeTools({ createGitHub });
+const tools = makeTools({ createGitHub, newBookFiles, slugify });
 
 export default {
   async fetch(request, env, ctx) {

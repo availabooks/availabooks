@@ -1,10 +1,10 @@
 {
   "id": "thegove/availabooks-author",
   "name": "Availabooks author",
-  "version": "0.3.0",
-  "description": "Lets your AI assistant read and write your Availabooks books on GitHub, on its own branches, and builds previews of its work in your open Author Tools tab (or hands you a link) so it can fix what the check finds.",
+  "version": "0.4.0",
+  "description": "Lets your AI assistant read and write your Availabooks books on GitHub, on its own branches, start new books, and builds previews of its work in your open Author Tools tab (or hands you a link) so it can fix what the check finds.",
   "platform": "usemycloud",
-  "permissions": { "network": ["https://api.github.com"] },
+  "permissions": { "network": ["https://api.github.com", "https://author.availabooks.org", "https://github.com"] },
   "funding": [],
   "usemycloud": {
     "scopes": ["data"],
@@ -12,13 +12,13 @@
     "schedules": [],
     "mcp": {
       "path": "/mcp",
-      "instructions": "Tools for reading and writing the owner's Availabooks books on GitHub: list books, branches and files, read files and the book's writing guide, write on working branches, and build previews in Author Tools (or get a link to one), and show the author which paragraph you are working on with focus."
+      "instructions": "Tools for the owner's Availabooks books on GitHub: list books and create new ones, list branches and files, read files and the book's writing guide, write on working branches, build previews in Author Tools (or get a link to one), and highlight the paragraph being worked on in the author's preview (focus)."
     },
     "settings": [
       {
         "key": "GITHUB_TOKEN",
         "label": "GitHub token",
-        "help": "A fine-grained token with Contents: Read and write on your book repositories (github.com/settings/personal-access-tokens). It is sent only to api.github.com.",
+        "help": "A fine-grained token with Contents: Read and write on your book repositories (github.com/settings/personal-access-tokens). To let your assistant start new books, give it All repositories and Administration: Read and write too. It is sent only to api.github.com.",
         "secret": true,
         "optional": false
       }

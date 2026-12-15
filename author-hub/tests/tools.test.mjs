@@ -7,6 +7,8 @@ import { cleanAiName, githubFetch, isBookConfig, makeTools, previewLink, readRep
 import { isBookConfig as authorIsBookConfig } from "../../author/js/book-config.js";
 import { readDeepLink } from "../../author/js/deep-link.js";
 import { answerPreviewRequests, PACKAGE_ID } from "../../author/js/assistant-channel.js";
+import { newBookFiles, slugify } from "../../author/js/instructions.js";
+import { instructionsBundle } from "../../author/scripts/bundle.mjs";
 import { zip } from "../server/zip.js";
 
 /** One repository, "alice/book", with branches of files: branch -> path -> { sha, text }. */
@@ -74,9 +76,13 @@ function fakeCloud() {
  * GitHub's GraphQL endpoint for list_books: `repos` served 100 a page.
  * Each repo: { name, config?: string | null, permission?, archived? }.
  */
-function fakeGraphQL(repos) {
+function fakeGraphQL(repos, restPrivate = []) {
   const calls = [];
   async function fetch(url, init) {
+    if (url.startsWith("https://api.github.com/user/repos?")) {
+      assert.match(url, /visibility=private/);
+      return Response.json(restPrivate);
+    }
     assert.equal(url, "https://api.github.com/graphql");
     const { variables } = JSON.parse(init.body);
     calls.push({ variables, headers: init.headers });
@@ -99,7 +105,7 @@ function fakeGraphQL(repos) {
 
 function setup({ token = "t", fetch } = {}) {
   const gh = fakeGitHub();
-  const tools = makeTools({ createGitHub: () => gh, fetch });
+  const tools = makeTools({ createGitHub: () => gh, newBookFiles, slugify, fetch, sleep: async () => {} });
   const env = { GITHUB_TOKEN: token, CLOUD: fakeCloud() };
   const call = (name, args = {}) => tools.find((t) => t.name === name).handler(args, { env });
   return { gh, env, call, tools };
@@ -139,6 +145,22 @@ test("list_books checks 100 repositories a request and lists only books", async 
   assert.equal(github.calls.length, 3, "250 repositories take three requests");
   assert.equal(github.calls[0].headers.Authorization, "Bearer t");
   assert.equal(github.calls[0].headers["User-Agent"], "availabooks-author-package");
+});
+
+test("list_books finds private books GitHub's GraphQL leaves out for fine-grained tokens", async () => {
+  const github = fakeGraphQL(
+    [{ name: "alice/public-book", config: '{"availabooksVersion":1}' }],
+    [
+      { full_name: "alice/book", private: true, archived: false, permissions: { push: true }, default_branch: "manuscript", pushed_at: "2026-12-15T00:00:00Z", description: "Hidden" },
+      { full_name: "alice/public-book", private: true, archived: false, permissions: { push: true }, default_branch: "manuscript", pushed_at: "2026-12-01T00:00:00Z" },
+      { full_name: "alice/read-only", private: true, archived: false, permissions: { push: false }, default_branch: "main", pushed_at: "2026-12-01T00:00:00Z" },
+    ],
+  );
+  const { call } = setup({ fetch: github.fetch });
+  const { books } = await call("list_books");
+  // alice/book is the stand-in GitHub's repository, whose manuscript config.json is a book's; newest first.
+  assert.deepEqual(books.map((b) => [b.repo, b.private]), [["alice/book", true], ["alice/public-book", false]]);
+  assert.equal(books[0].description, "Hidden");
 });
 
 test("list_books says when GitHub refuses the token", async () => {
@@ -415,6 +437,103 @@ test("preview_result needs the jobId preview gave", async () => {
   await assert.rejects(call("preview_result", { jobId: "../x" }), /jobId/);
   delete env.CLOUD.channels;
   await assert.rejects(call("preview_result", { jobId: "abc" }), /0\.27\.0/);
+});
+
+// ----- create_book ---------------------------------------------------------------------------
+
+/** A GitHub that makes repositories for alice (and org "press"), and Author Tools serving the bundle. */
+function bookSetup({ existing = [], refuse = false, startFailures = 0, startStatus = 409, bundleOk = true } = {}) {
+  const bundle = instructionsBundle();
+  const made = [];
+  const log = [];
+  let startCalls = 0;
+  const gh = {
+    async user() {
+      return { login: "alice" };
+    },
+    async createRepo({ name, description, isPrivate, org }) {
+      log.push(["createRepo", { name, description, isPrivate, org }]);
+      const owner = org || "alice";
+      if (refuse) throw Object.assign(new Error("Resource not accessible by personal access token"), { status: 403 });
+      if (existing.includes(`${owner}/${name}`)) throw Object.assign(new Error("name already exists"), { status: 422 });
+      const repo = { full_name: `${owner}/${name}`, html_url: `https://github.com/${owner}/${name}`, private: isPrivate, default_branch: "main" };
+      made.push(repo);
+      return repo;
+    },
+    async startBranch(repo, branch, files, message) {
+      startCalls++;
+      if (startCalls <= startFailures) throw Object.assign(new Error("Git Repository is empty."), { status: startStatus });
+      log.push(["startBranch", { repo, branch, files, message }]);
+      return { commitSha: "c0" };
+    },
+    async setDefaultBranch(repo, branch) {
+      log.push(["setDefaultBranch", { repo, branch }]);
+    },
+    async deleteBranch(repo, branch) {
+      log.push(["deleteBranch", { repo, branch }]);
+    },
+    async enablePages(repo) {
+      log.push(["enablePages", { repo }]);
+    },
+  };
+  const fetch = async (url) => {
+    assert.equal(url, "https://author.availabooks.org/gen/instructions.json");
+    return bundleOk ? Response.json(bundle) : new Response("nope", { status: 503 });
+  };
+  const tools = makeTools({ createGitHub: () => gh, newBookFiles, slugify, fetch, sleep: async () => {} });
+  const env = { GITHUB_TOKEN: "t", CLOUD: fakeCloud() };
+  const call = (args) => tools.find((t) => t.name === "create_book").handler(args, { env });
+  return { call, log, made, bundle, env };
+}
+
+test("create_book lays out a new book as Author Tools' New book does", async () => {
+  const { call, log, bundle, env } = bookSetup();
+  const result = await call({ title: "My First Book!", author: "Alice Ames" });
+  assert.equal(result.repo, "alice/my-first-book");
+  assert.equal(result.branch, "manuscript");
+  assert.equal(result.pages, "on");
+  assert.equal(result.instructionsVersion, bundle.version);
+  const steps = log.map(([name]) => name);
+  assert.deepEqual(steps, ["createRepo", "startBranch", "setDefaultBranch", "deleteBranch", "enablePages"]);
+  assert.deepEqual(log[0][1], { name: "my-first-book", description: "My First Book!", isPrivate: false, org: null });
+  const { branch, files } = log[1][1];
+  assert.equal(branch, "manuscript");
+  assert.deepEqual(files, newBookFiles(bundle, { title: "My First Book!", slug: "my-first-book", author: "Alice Ames" }));
+  assert.ok(isBookConfig(files["config.json"]), "config.json marks it as a book");
+  assert.deepEqual(log[2][1], { repo: "alice/my-first-book", branch: "manuscript" });
+  assert.deepEqual(log[3][1], { repo: "alice/my-first-book", branch: "main" });
+  assert.ok([...env.CLOUD.store.values()].some((e) => e.tool === "create_book" && e.repo === "alice/my-first-book"));
+});
+
+test("create_book makes it under an organization, privately, with the name given", async () => {
+  const { call, log } = bookSetup();
+  const result = await call({ title: "Ledger", name: "ledger-2027", owner: "press", private: true });
+  assert.equal(result.repo, "press/ledger-2027");
+  assert.equal(result.private, true);
+  assert.deepEqual(log[0][1], { name: "ledger-2027", description: "Ledger", isPrivate: true, org: "press" });
+  // The token's own account, named, isn't an organization.
+  const own = bookSetup();
+  await own.call({ title: "Mine", owner: "Alice" });
+  assert.equal(own.log[0][1].org, null);
+});
+
+test("create_book retries while GitHub readies a new repository", async () => {
+  const { call, log } = bookSetup({ startFailures: 2 });
+  await call({ title: "Slow" });
+  assert.equal(log.filter(([name]) => name === "startBranch").length, 1);
+});
+
+test("create_book says what went wrong", async () => {
+  await assert.rejects(bookSetup().call({}), /title is required/);
+  await assert.rejects(bookSetup().call({ title: "x", name: "bad name" }), /isn't a usable repository name/);
+  await assert.rejects(bookSetup().call({ title: "x", owner: "-bad-" }), /isn't a GitHub account/);
+  await assert.rejects(bookSetup({ existing: ["alice/taken"] }).call({ title: "Taken" }), /already has a repository named taken/);
+  await assert.rejects(bookSetup({ refuse: true }).call({ title: "x" }), /Administration: Read and write/);
+  await assert.rejects(bookSetup({ bundleOk: false }).call({ title: "x" }), /Couldn't load the starter book/);
+  const late = bookSetup({ startFailures: 9 });
+  await assert.rejects(late.call({ title: "Late" }), /Made the repository alice\/late, but couldn't finish/);
+  const unseen = bookSetup({ startFailures: 9, startStatus: 404 });
+  await assert.rejects(unseen.call({ title: "Unseen" }), /can't reach the repository it just made.*All repositories/);
 });
 
 test("focus shows the author which paragraph the AI is on, and done clears it", async () => {

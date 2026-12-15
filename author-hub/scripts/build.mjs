@@ -2,7 +2,8 @@
 //   node scripts/build.mjs
 //
 // - server/github.js is author/js/github.js, copied so the package and Author Tools share one
-//   GitHub client.
+//   GitHub client; server/instructions.js is author/js/instructions.js, so create_book lays out a
+//   new book exactly as Author Tools' New book does.
 // - server/skill/SKILL.md is skill/availabooks-author/SKILL.md; the server zips it on request
 //   (/availabooks-author-skill.zip), so the package holds no binary files.
 // - dist/files.json lists every file as { path, content }, the shape deploy_app takes.
@@ -23,7 +24,7 @@ import { hashBundle, makeBundle } from "./bundle.mjs";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 const COPY = ["code.json", "index.html", "app.js", "style.css", "server/index.js", "server/tools.js", "server/zip.js"];
-const SHARED = { "server/github.js": "../author/js/github.js" };
+const SHARED = { "server/github.js": "../author/js/github.js", "server/instructions.js": "../author/js/instructions.js" };
 const SKILL = { "server/skill/SKILL.md": "skill/availabooks-author/SKILL.md" };
 
 const REAL_ORIGIN = "https://author.availabooks.org";
@@ -43,6 +44,9 @@ export function forCopy(path, text, { id, version, origin }) {
     const companion = manifest.usemycloud.companions.find((c) => c.origin === REAL_ORIGIN);
     if (!companion) throw new Error("code.json: no companion for Author Tools to change for the copy.");
     companion.origin = origin;
+    // create_book reads the starter bundle from the Author Tools it talks to.
+    const network = manifest.permissions?.network || [];
+    if (network.includes(REAL_ORIGIN)) manifest.permissions.network = network.map((o) => (o === REAL_ORIGIN ? origin : o));
     return `${JSON.stringify(manifest, null, 2)}\n`;
   }
   if (path === "server/tools.js") {

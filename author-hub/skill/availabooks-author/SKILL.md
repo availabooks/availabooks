@@ -1,6 +1,6 @@
 ---
 name: availabooks-author
-description: How to work on the author's Availabooks books through the availabooks-author tools in their personal cloud (list_books, read_file, write_file, focus, preview and the rest). Use whenever the author asks you to write, edit, review or plan a chapter or any other part of one of their Availabooks books and those tools are connected.
+description: How to work on the author's Availabooks books through the availabooks-author tools in their personal cloud (list_books, create_book, read_file, write_file, focus, preview and the rest). Use whenever the author asks you to start a new book, or to write, edit, review or plan a chapter or any other part of one of their Availabooks books, and those tools are connected.
 ---
 
 # Working on an Availabooks book through the author's cloud
@@ -9,6 +9,21 @@ The author keeps each book in its own GitHub repository. Their personal cloud gi
 (named `availabooks-author__…` in most assistants) to read those repositories and write to working
 branches. The author previews, merges and publishes in **Author Tools** (https://author.availabooks.org).
 You write, and the author publishes.
+
+## Starting a new book
+
+Call `create_book` only when the author asks for a new book. First agree with them on:
+
+- the **title**, and the **author name** the book should show;
+- the **owner**: their own GitHub account (the default) or one of their organizations;
+- **public or private** (public is the default, and GitHub Pages needs a public repository on free plans);
+- the **repository name**, if they don't want the title in lowercase with dashes.
+
+`create_book` makes the repository with the starter book, the writing guide and the publishing workflow on
+`manuscript`, exactly as Author Tools' New book does. Then carry on as below: `writing_guide`, then
+`create_branch` for the first chapters. If GitHub refuses ("didn't let the app's token make a repository"),
+the token can't create repositories: tell the author what the error says it needs, or suggest New book in
+Author Tools. If a repository of that name exists, ask for another name rather than picking one yourself.
 
 ## Before you write
 
