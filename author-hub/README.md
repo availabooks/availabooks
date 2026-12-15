@@ -53,6 +53,20 @@ npm run build -w author-hub     # dist/
 To try it, deploy `dist/files.json` to your own cloud with the hub's `deploy_app` (name `availabooks-author`).
 Then call the tools with `list_app_tools` and `call_app_tool`, or reconnect your assistant.
 
+## The owner's app: the `author-hub-app` branch
+
+The owner's own copy (thegove's cloud, the app `availabooks-author`) deploys from this repository. On every push to
+`main` that changes the package or the Author Tools files it copies in, `.github/workflows/deploy-author-hub.yml`
+runs the tests, builds `dist/`, and commits exactly the built files to the branch **`author-hub-app`** (one commit
+per build that changed something, naming the source commit). The app's home in the hub is
+`availabooks/availabooks`, branch `author-hub-app`, folder empty; pulling it (the hub's `pull_app`, or the
+dashboard) deploys the newest build.
+
+- Edit `author-hub/` on `main` through pull requests, never `author-hub-app`: each build replaces its files.
+- Don't use the hub's `deploy_app` or `update_app` on that app: they commit to `author-hub-app` too, and the next
+  build overwrites them.
+- Run the workflow by hand (Actions, "Build the authoring package", Run workflow) to rebuild without a change.
+
 **The token.** The hub asks for `GITHUB_TOKEN` when the owner installs the package from CODE. For any app, including
 one deployed with `deploy_app`, the owner can set or replace it in the dashboard, in the app's settings under Apps.
 Until it's set, the GitHub tools answer that the token is missing. Older hubs (0.26.0) only asked at install.
@@ -82,7 +96,7 @@ installs by itself. The link stops working when the PR closes (the preview is de
 ## Publishing a version
 
 1. Raise `version` in `code.json` and `VERSION` in `server/index.js`. Published versions never change.
-2. Build and deploy, then run `check_publish` in the hub.
+2. Merge to `main`; the workflow commits the build to `author-hub-app`. Pull it in the hub, then run `check_publish`.
 3. The owner chooses **Publish** next to the app in the dashboard, with their Cloud Key, and optionally
    **List in CODE**.
 

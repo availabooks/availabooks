@@ -137,7 +137,8 @@ what is still open. Status as of December 2026.
   `preview` tool builds the branch in an open Author Tools tab (below), or returns a deep link (`js/deep-link.js`)
   that opens the branch here and builds it. The package has its
   own GitHub token, as a setting in the author's cloud: hub apps can't read this page's encrypted copy, which is by
-  design. It reuses `js/github.js`, copied in at build time. A skill (`author-hub/skill/`) tells assistants how to use
+  design. It reuses `js/github.js` and `js/instructions.js`, copied in at build time. The owner's copy deploys from the
+  branch `author-hub-app`, where `.github/workflows/deploy-author-hub.yml` commits each build from `main`. A skill (`author-hub/skill/`) tells assistants how to use
   the tools.
 - **Live preview.** The package names https://author.availabooks.org as a companion in its `code.json`, and Author
   Tools answers it over a useMyCloud channel (hub 0.27.0 or later). When the assistant calls `preview`, the package
