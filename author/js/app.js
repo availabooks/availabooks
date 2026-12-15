@@ -32,7 +32,7 @@ import { requestDeploy, watchLive } from "./live-watch.js";
 import { readDeepLink, withoutDeepLink } from "./deep-link.js";
 import { answerPreviewRequests, packageIdFor } from "./assistant-channel.js";
 import { renderAiPill as renderPill } from "./views/ai-pill.js";
-import { AI_EDITED, AI_FOCUS, announce as announceAi, aiHeardAt, bus as aiBus, connectedAiName } from "./ai-presence.js";
+import { AI_EDITED, AI_FOCUS, announce as announceAi, aiHeardAt, bus as aiBus, cleanAiName, connectedAiName } from "./ai-presence.js";
 import { PAGES_WORKFLOW, installedVersion, managedBlock, newBookFiles, slugify } from "./instructions.js";
 
 const TOKEN_KEY = "author-tools.token";
@@ -462,6 +462,7 @@ async function signIn(token, { store }) {
   renderSignOutMenu();
   renderHubPill();
   log(`Signed in to GitHub as ${user.login} (${SOURCE_LABELS[store]}).`, "ok");
+  loadAiContact();
   const reposLoaded = loadRepos();
   // A link that names a book (js/deep-link.js) opens it; otherwise the screen the address or the last visit names.
   const link = deepLink;
@@ -552,6 +553,8 @@ async function signOut({ forget = false } = {}) {
   if (vault.connected) await vault.disconnect();
   clearStoredToken();
   Object.assign(state, { gh: null, user: null, token: null, tokenSource: null, repo: null, branch: null, repos: [] });
+  aiContact = null;
+  home.setAiContact(null);
   state.access.clear();
   state.shelf.clear();
   state.loaded.clear();
@@ -1208,6 +1211,43 @@ async function buildForAssistant(repo, branch) {
   return outcome;
 }
 
+// When the author's AI last reached this page through the authoring package (a preview it asked for, a paragraph it
+// focused on, a file it saved). It's kept in the author's cloud, beside the token, so the overview can say so on any
+// browser and any later visit; the package's channel messages last an hour at most. Saved at most once a minute.
+let aiContact = null; // { at, ai }
+let aiContactSaved = 0;
+let aiContactTimer = null;
+const AI_CONTACT_SAVE_MS = 60_000;
+
+/** The AI just reached this page; sentAt is when its message was sent, if known (seconds, ms or a date string). */
+function noteAiContact(ai, sentAt) {
+  const sent = typeof sentAt === "number" ? sentAt * (sentAt < 1e12 ? 1000 : 1) : Date.parse(sentAt);
+  const at = Number.isFinite(sent) ? Math.min(sent, Date.now()) : Date.now();
+  if (aiContact && Date.parse(aiContact.at) >= at) return; // a message a reconnect replayed
+  aiContact = { at: new Date(at).toISOString(), ai: cleanAiName(ai) || aiContact?.ai || null };
+  home.setAiContact(aiContact);
+  if (aiContactTimer) return; // the save already waiting takes the newest
+  aiContactTimer = setTimeout(() => {
+    aiContactTimer = null;
+    aiContactSaved = Date.now();
+    if (!vault.connected) return;
+    vault.saveAiContact(aiContact).catch((err) => console.warn(`Couldn't save when your AI last reached this page: ${vaultMessage(err)}`));
+  }, Math.max(0, aiContactSaved + AI_CONTACT_SAVE_MS - Date.now()));
+}
+
+/** Reads when the AI last reached this page from the author's cloud, for the overview. */
+async function loadAiContact() {
+  try {
+    const saved = await vault.loadAiContact();
+    if (saved && !(aiContact && Date.parse(aiContact.at) >= Date.parse(saved.at))) {
+      aiContact = saved;
+      home.setAiContact(aiContact);
+    }
+  } catch (err) {
+    console.warn(`Couldn't read when your AI last reached this page: ${vaultMessage(err)}`);
+  }
+}
+
 /** Starts answering the assistant when this connection allows it; otherwise offers to allow it. */
 async function startAssistant() {
   if (stopAssistant || assistantStarting || !vault.connected) return renderAssistant();
@@ -1216,11 +1256,17 @@ async function startAssistant() {
   try {
     stopAssistant = await answerPreviewRequests({
       channel: vault.channel(packageIdFor(location)),
-      build: buildForAssistant,
+      build: (repo, branch) => {
+        noteAiContact();
+        return buildForAssistant(repo, branch);
+      },
       log,
       // What the assistant is looking at and has saved (its focus tool, write_file): shown in the preview.
       otherTypes: [AI_FOCUS, AI_EDITED],
-      onOther: (msg) => announceAi(msg, log),
+      onOther: (msg) => {
+        noteAiContact(msg.body?.ai, msg.createdAt);
+        announceAi(msg, log);
+      },
     });
     if (stopAssistant) log("Your AI assistant can build previews in this tab (the Availabooks author app in your cloud).", "ok");
   } catch (err) {

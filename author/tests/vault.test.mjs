@@ -158,3 +158,13 @@ test("the vault names its hub only while connected", () => {
   cloud.connected = false;
   assert.equal(vault.hubName, "");
 });
+
+test("the vault keeps when the AI last reached the page", async () => {
+  const { cloud, data } = fakeCloud();
+  const vault = createVault(cloud);
+  assert.equal(await vault.loadAiContact(), null);
+  await vault.saveAiContact({ at: "2026-12-15T20:42:00.000Z", ai: "Claude" });
+  assert.deepEqual(await vault.loadAiContact(), { at: "2026-12-15T20:42:00.000Z", ai: "Claude" });
+  data.set("author-tools/ai-contact", { at: "not a date" });
+  assert.equal(await vault.loadAiContact(), null);
+});

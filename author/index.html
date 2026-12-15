@@ -311,6 +311,13 @@
             <aside class="home-side">
               <section id="ai-card" class="card" aria-labelledby="ai-title">
                 <h2 id="ai-title">Write with your own AI</h2>
+                <!-- Once the author's AI has reached this page through their cloud (js/views/book-home.js setAiContact):
+                     when, with the getting-started steps below folded away. -->
+                <div id="ai-last" class="ai-last" hidden>
+                  <p id="ai-last-text"></p>
+                  <button type="button" id="ai-reconnect" class="link-button" aria-controls="ai-start" aria-expanded="false">Show how to reconnect</button>
+                </div>
+                <div id="ai-start" class="ai-start">
                 <p>Use whichever AI you like. Your book carries the Availabooks house style, so any assistant that can open it knows how to write it.</p>
                 <label class="field">Your AI
                   <select id="ai-choice"></select>
@@ -320,6 +327,7 @@
                 <h3 class="eyebrow">Things you can say</h3>
                 <div id="ai-prompts" class="prompts"></div>
                 <p id="ai-copied" class="hint" role="status"></p>
+                </div>
               </section>
 
               <section id="listen-card" class="card" aria-labelledby="listen-title">

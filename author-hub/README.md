@@ -29,7 +29,9 @@ The hub lists them as `availabooks-author__<tool>` (the prefix is the app's name
 
 **Never written** (except when `create_book` starts a new book's `manuscript`): `manuscript`, `site`, `published`, `audio`, `gh-pages`, `.github/` and
 `.claude/skills/availabooks/`. Writes are logged to the app's data (`activity`), and the app's page shows the log
-to the owner.
+to the owner. The app also keeps the last time a tool got through to an open Author Tools tab (an announcement a
+listening tab took, or a preview it answered) in `status/author-tools-contact` (`at`, `tool`, and the `repo`,
+`branch` and `ai` name the tool was given, never anything from the page's reply), and the page shows it.
 
 ## What's here
 

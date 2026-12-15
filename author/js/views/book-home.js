@@ -96,6 +96,27 @@ export function createBookHome(app) {
     $("ai-prompts").appendChild(button);
   }
 
+  // When the author's AI last reached this page through their cloud, or null: then the card shows that, and keeps the
+  // getting-started steps folded away until "Show how to reconnect".
+  let contact = null;
+  let startShown = false;
+  $("ai-reconnect").addEventListener("click", () => {
+    startShown = !startShown;
+    renderContact();
+  });
+
+  function renderContact() {
+    const known = Boolean(contact);
+    $("ai-last").hidden = !known;
+    $("ai-start").hidden = known && !startShown;
+    $("ai-title").textContent = known ? "Your AI" : "Write with your own AI";
+    $("ai-reconnect").textContent = startShown ? "Hide how to reconnect" : "Show how to reconnect";
+    $("ai-reconnect").setAttribute("aria-expanded", String(!known || startShown));
+    if (!known) return;
+    const when = new Date(contact.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    $("ai-last-text").textContent = `${contact.ai || "Your AI"} last reached this page through your cloud on ${when}.`;
+  }
+
   function currentAi() {
     return AIS.find((ai) => ai.id === choice.value) || AIS[0];
   }
@@ -342,6 +363,14 @@ export function createBookHome(app) {
   $("listen-go").href = "#";
 
   return {
+    /**
+     * When the author's AI last reached this page through their cloud.
+     * @param {{ at: string, ai?: string | null } | null} value
+     */
+    setAiContact(value) {
+      contact = value && Number.isFinite(Date.parse(value.at)) ? value : null;
+      renderContact();
+    },
     /** Shows a book's overview, loading it again (it's cheap, and the AI may have saved since). */
     async show(repo) {
       shown = repo;

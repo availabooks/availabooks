@@ -17,6 +17,8 @@ export const PREVIEW_REPLIES = ["preview.result", "preview.error"];
 // are announcements: nothing waits for a reply, and a tab that isn't open just misses them.
 export const AI_FOCUS = "ai.focus";
 export const AI_EDITED = "ai.edited";
+/** Where the app keeps the last time a tool got through to an open Author Tools tab (app data: collection, key). */
+export const CONTACT = ["status", "author-tools-contact"];
 const PRESENCE_TTL = 120; // seconds an announcement waits for a tab to pick it up
 const WAIT_MS = 25_000; // the longest the hub waits for one reply
 const REQUEST_TTL = 600; // seconds a request waits for a tab to pick it up
@@ -307,6 +309,24 @@ export function makeTools({ createGitHub, newBookFiles, slugify, fetch: fetchImp
   }
 
   /**
+   * Notes that a tool just got through to an open Author Tools tab: an announcement a listening tab took, or a preview
+   * it answered. Best effort, like the activity log. The app's page shows it (/api/activity).
+   */
+  async function noteContact(env, tool, { repo, branch, ai } = {}) {
+    try {
+      await env.CLOUD.data.put(CONTACT[0], CONTACT[1], {
+        at: new Date().toISOString(),
+        tool,
+        repo,
+        branch,
+        ...(cleanAiName(ai) ? { ai: cleanAiName(ai) } : {}),
+      });
+    } catch (err) {
+      console.error("contact:", err?.message || err);
+    }
+  }
+
+  /**
    * Tells the author's open Author Tools tab something the AI did, so they can see it. Best effort: the work is already
    * done, so a failure here is logged, never thrown. Returns whether a tab was listening and took the message.
    */
@@ -317,6 +337,7 @@ export function makeTools({ createGitHub, newBookFiles, slugify, fetch: fetchImp
       const presence = await channel.presence();
       if (!presence?.listening) return false;
       await channel.post(type, body, { ttlSeconds: PRESENCE_TTL });
+      await noteContact(env, type, body);
       return true;
     } catch (err) {
       console.error(`${type} announcement for ${body.repo} ${body.branch}:`, err?.message || err);
@@ -716,6 +737,7 @@ export function makeTools({ createGitHub, newBookFiles, slugify, fetch: fetchImp
         if (!reply) {
           return { status: "pending", jobId, repo, branch, link, note: "Author Tools is building it. Call preview_result with this jobId for what the check found." };
         }
+        await noteContact(env, "preview", { repo, branch });
         return { jobId, repo, branch, ...readReply(reply), link };
       },
     },
@@ -733,7 +755,10 @@ export function makeTools({ createGitHub, newBookFiles, slugify, fetch: fetchImp
         for (let page = 0; page < 5; page++) {
           const { messages, next } = await channel.list({ after, types: PREVIEW_REPLIES, limit: 50 });
           const reply = messages.find((msg) => msg.body?.jobId === jobId);
-          if (reply) return { jobId, ...readReply(reply) };
+          if (reply) {
+            await noteContact(env, "preview_result"); // the reply came from a web page: nothing from it is kept
+            return { jobId, ...readReply(reply) };
+          }
           if (!next) break;
           after = next;
         }

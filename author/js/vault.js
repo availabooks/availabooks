@@ -16,6 +16,8 @@ import { UseMyCloud, normalizeHubUrl } from "./vendor/usemycloud.js";
 
 const COLLECTION = "author-tools";
 const KEY = "github-token";
+/** When the author's AI last reached this page through the authoring package: { at, ai }. */
+const CONTACT_KEY = "ai-contact";
 
 const MESSAGES = {
   popup_blocked: "Your browser blocked the sign-in window. Allow pop-ups for this page and try again.",
@@ -120,6 +122,17 @@ export function createVault(cloud = new UseMyCloud({ scopes: ["data"], encrypt: 
 
     async saveToken(token, login) {
       await store().put(KEY, { token, login: login || null, savedAt: new Date().toISOString() });
+    },
+
+    /** @returns {Promise<{ at: string, ai: string | null } | null>} */
+    async loadAiContact() {
+      const value = await store().get(CONTACT_KEY);
+      if (!value || typeof value.at !== "string" || !Number.isFinite(Date.parse(value.at))) return null;
+      return { at: value.at, ai: typeof value.ai === "string" ? value.ai : null };
+    },
+
+    async saveAiContact({ at, ai }) {
+      await store().put(CONTACT_KEY, { at, ai: ai || null });
     },
 
     /** Deletes the saved token; nothing saved is not an error. */

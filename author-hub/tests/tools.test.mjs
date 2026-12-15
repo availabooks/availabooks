@@ -587,3 +587,18 @@ test("the AI can name itself, cleaned, and the name goes with what it shows", as
   await call("focus", { repo: "alice/book", branch: "draft/x", path: "chapters/01.md" });
   assert.equal("ai" in hub.messages.at(-1).body, false, "no name, none sent");
 });
+
+test("the app notes when a tool last got through to an open Author Tools tab", async () => {
+  const { call, open, env } = setupWithAuthorTools(async (repo, branch) => builtReport(repo, branch));
+  const contact = () => env.CLOUD.store.get("status/author-tools-contact");
+  await call("focus", { repo: "alice/book", branch: "draft/x", path: "chapters/01.md", note: "reading" });
+  assert.equal(contact(), undefined, "no tab was listening");
+  await open();
+  await call("focus", { repo: "alice/book", branch: "draft/x", path: "chapters/01.md", note: "reading", ai: "Claude" });
+  assert.equal(contact().tool, "ai.focus");
+  assert.equal(contact().ai, "Claude");
+  assert.ok(Date.parse(contact().at) > 0);
+  await call("preview", { repo: "alice/book", branch: "draft/x" });
+  assert.equal(contact().tool, "preview");
+  assert.equal(contact().repo, "alice/book");
+});
