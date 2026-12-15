@@ -17,7 +17,8 @@ The hub lists them as `availabooks-author__<tool>` (the prefix is the app's name
 
 | Tool | Does |
 | --- | --- |
-| `list_books` | Repositories the token can read and the owner can push to, whose `config.json` has a numeric `availabooksVersion` (the rule in `author/js/book-config.js`). One GraphQL request reads 100 repositories with their `config.json`, so a call stays well under a Worker's 50 subrequests (up to 2,000 repositories). GitHub lets any token read public repositories and reports the owner's role, not the token's, so a fine-grained token may still be refused writes to some listed books; the result says so |
+| `list_books` | Repositories the token can read and the owner can push to, whose `config.json` has a numeric `availabooksVersion` (the rule in `author/js/book-config.js`). One GraphQL request reads 100 repositories with their `config.json`, so a call stays well under a Worker's 50 subrequests (up to 2,000 repositories). GraphQL's `viewer.repositories` leaves out private repositories for a fine-grained token, so the REST list of private repositories (100 most recent) fills them in, reading `config.json` for up to 25 that GraphQL missed. GitHub lets any token read public repositories and reports the owner's role, not the token's, so a fine-grained token may still be refused writes to some listed books; the result says so |
+| `create_book` | A new book, as Author Tools' **New book** does: a repository (under the token's account or an organization, public or private) whose `manuscript` branch holds the starter book, the AI instructions and the Pages workflow, from Author Tools' live bundle (`https://author.availabooks.org/gen/instructions.json`, laid out by `author/js/instructions.js`'s `newBookFiles`). `manuscript` becomes the default branch, GitHub's first branch is deleted, and Pages is turned on (or left for staging). The files go in one tree request (`startBranch` in `author/js/github.js`), so it stays well under a Worker's 50 subrequests. Needs a token that can create repositories |
 | `list_branches`, `list_files`, `read_file` | Browse a branch; `read_file` returns the blob sha |
 | `writing_guide` | The book's `.claude/skills/availabooks/SKILL.md` (or one of its `references/`) and `AGENTS.md` |
 | `create_branch` | A working branch from `manuscript` or another branch |
@@ -25,7 +26,7 @@ The hub lists them as `availabooks-author__<tool>` (the prefix is the app's name
 | `preview` | Builds the branch in an open Author Tools tab over a useMyCloud channel and returns the check's results (`built`, `build_failed`, `failed`, or `pending` with a `jobId`). With no tab listening, or a hub before 0.27.0, returns `link`: `https://author.availabooks.org/?repo=…&branch=…&step=preview&build=1` (see `author/js/deep-link.js`) |
 | `preview_result` | The result of a `pending` preview, by `jobId` (the hub keeps results for an hour) |
 
-**Never written:** `manuscript`, `site`, `published`, `audio`, `gh-pages`, `.github/` and
+**Never written** (except when `create_book` starts a new book's `manuscript`): `manuscript`, `site`, `published`, `audio`, `gh-pages`, `.github/` and
 `.claude/skills/availabooks/`. Writes are logged to the app's data (`activity`), and the app's page shows the log
 to the owner.
 
@@ -33,12 +34,12 @@ to the owner.
 
 | Path | What it is |
 | --- | --- |
-| `code.json` | The package manifest: scopes `data`, network `api.github.com`, the MCP path, the `GITHUB_TOKEN` setting, and Author Tools as a companion site (for the preview channel) |
+| `code.json` | The package manifest: scopes `data`, network `api.github.com` and `author.availabooks.org` (the starter bundle), the MCP path, the `GITHUB_TOKEN` setting, and Author Tools as a companion site (for the preview channel) |
 | `server/index.js` | `/mcp` through `env.CLOUD.mcp.serve`, and `/api/activity` for the page |
 | `server/tools.js` | The tools. They take `createGitHub` as an argument, so tests pass a stand-in |
 | `index.html`, `app.js`, `style.css` | The app's page: setup, the skill download, the activity log |
 | `skill/availabooks-author/SKILL.md` | The skill, zipped by the build |
-| `scripts/build.mjs` | Writes `dist/`, the exact files deployed and published. It copies `author/js/github.js` to `server/github.js` (one GitHub client for both apps) and zips the skill. `dist/files.json` is the file list in `deploy_app`'s shape |
+| `scripts/build.mjs` | Writes `dist/`, the exact files deployed and published. It copies `author/js/github.js` to `server/github.js` (one GitHub client for both apps) and `author/js/instructions.js` to `server/instructions.js` (one new-book layout) and zips the skill. `dist/files.json` is the file list in `deploy_app`'s shape |
 | `tests/` | `npm test -w author-hub` |
 
 ## Working on it
@@ -54,6 +55,9 @@ Then call the tools with `list_app_tools` and `call_app_tool`, or reconnect your
 **The token.** The hub asks for `GITHUB_TOKEN` when the owner installs the package from CODE. For any app, including
 one deployed with `deploy_app`, the owner can set or replace it in the dashboard, in the app's settings under Apps.
 Until it's set, the GitHub tools answer that the token is missing. Older hubs (0.26.0) only asked at install.
+`create_book` needs more than the other tools: a fine-grained token with access to **All repositories** and
+**Administration: Read and write** (and it can only make repositories for its own resource owner), or a classic
+token with `repo`.
 
 ## Publishing a version
 

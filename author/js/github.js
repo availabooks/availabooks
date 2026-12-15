@@ -395,6 +395,22 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
     return call("PATCH", `/repos/${fullName}`, { default_branch: branch });
   }
 
+  /**
+   * Makes a new branch holding exactly these text files, as one commit with no parent, in three
+   * requests (the texts go inline in the tree, with no request per blob): for a new book from a
+   * Worker, which may make only 50 requests per call.
+   * @param {Record<string, string>} texts - path -> text.
+   * @returns {Promise<{ commitSha: string }>}
+   */
+  async function startBranch(fullName, branch, texts, message) {
+    const tree = await call("POST", `/repos/${fullName}/git/trees`, {
+      tree: Object.entries(texts).map(([path, content]) => ({ path, mode: "100644", type: "blob", content })),
+    });
+    const made = await call("POST", `/repos/${fullName}/git/commits`, { message, tree: tree.sha, parents: [] });
+    await call("POST", `/repos/${fullName}/git/refs`, { ref: `refs/heads/${branch}`, sha: made.sha });
+    return { commitSha: made.sha };
+  }
+
   // ----- GitHub Pages and Actions ------------------------------------------------
 
   /** The repository's Pages settings, or null when Pages is off. */
@@ -564,6 +580,7 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
     deleteBranch,
     createRepo,
     setDefaultBranch,
+    startBranch,
     pages,
     enablePages,
     allowPagesBranch,

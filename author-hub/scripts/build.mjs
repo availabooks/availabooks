@@ -2,7 +2,8 @@
 //   node scripts/build.mjs
 //
 // - server/github.js is author/js/github.js, copied so the package and Author Tools share one
-//   GitHub client.
+//   GitHub client; server/instructions.js is author/js/instructions.js, so create_book lays out a
+//   new book exactly as Author Tools' New book does.
 // - server/skill/SKILL.md is skill/availabooks-author/SKILL.md; the server zips it on request
 //   (/availabooks-author-skill.zip), so the package holds no binary files.
 // - dist/files.json lists every file as { path, content }, the shape deploy_app takes.
@@ -15,7 +16,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
 
 const COPY = ["code.json", "index.html", "app.js", "style.css", "server/index.js", "server/tools.js", "server/zip.js"];
-const SHARED = { "server/github.js": "../author/js/github.js" };
+const SHARED = { "server/github.js": "../author/js/github.js", "server/instructions.js": "../author/js/instructions.js" };
 const SKILL = { "server/skill/SKILL.md": "skill/availabooks-author/SKILL.md" };
 
 async function build() {
