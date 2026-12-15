@@ -388,7 +388,7 @@ function renderLogSummary() {
 // call goes through that app (vault.githubFetch), which adds the token. Nothing is stored here.
 // ---------------------------------------------------------------------------
 
-const vault = createVault();
+const vault = createVault(packageIdFor(location));
 
 /** Rejects with message if the promise hasn't settled within ms. */
 function withTimeout(promise, ms, message) {

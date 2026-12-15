@@ -14,15 +14,13 @@
 
 import { UseMyCloud } from "./vendor/usemycloud.js";
 
-/** The authoring app's id in CODE; the hub names the app, and its channel, after it. */
-const APP_ID = "thegove/availabooks-author";
 
 // ASSUMPTION (useMyCloud's side isn't built yet; confirm it when it is): the hub passes the signed-in
 // owner's requests to the app's own routes under this prefix, and answers 404 with code "not_found"
 // / "not_installed" when the app isn't in the cloud. These two paths are the only place the page
 // depends on that: GET <base>/github/status -> { tokenSet: boolean }, and POST <base>/github, the
 // proxy (author-hub/server/index.js).
-const APP_BASE = `/api/v1/apps/${encodeURIComponent(APP_ID)}`;
+const appBase = (appId) => `/api/v1/apps/${encodeURIComponent(appId)}`;
 
 const MESSAGES = {
   popup_blocked: "Your browser blocked the sign-in window. Allow pop-ups for this page and try again.",
@@ -42,9 +40,11 @@ export function vaultMessage(err) {
 }
 
 /**
+ * @param {string} appId - The authoring app's id in CODE (assistant-channel.js packageIdFor: a PR's preview uses that PR's copy).
  * @param {object} [cloud] - A UseMyCloud instance (tests pass a stand-in).
  */
-export function createVault(cloud = new UseMyCloud({ scopes: ["data"], encrypt: true })) {
+export function createVault(appId, cloud = new UseMyCloud({ scopes: ["data"], encrypt: true })) {
+  const APP_BASE = appBase(appId);
   const store = () => cloud.db.collection(COLLECTION);
 
   return {

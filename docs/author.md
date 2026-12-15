@@ -123,7 +123,7 @@ what is still open. Status as of December 2026.
   only calls https://api.github.com. If the app is missing or has no token, Connect says how to add one. The grant
   is tied to the origin https://author.availabooks.org, which serves nothing else. *Assumed, to confirm with
   useMyCloud:* the hub passes the page's requests to the app's routes at `/api/v1/apps/<id>/github` and
-  `/github/status` (`APP_BASE` in `js/vault.js`).
+  `/github/status` (`appBase` in `js/vault.js`).
 - **The authoring package** (`author-hub/`, CODE id `thegove/availabooks-author`) is a useMyCloud app the author
   installs in their own cloud. Its tools, listed in the hub's MCP server, let any assistant connected to the hub work
   on a book, including assistants that can't run git. The tools list books, read files and the book's writing guide,
