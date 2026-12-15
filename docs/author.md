@@ -8,7 +8,7 @@ In Author Tools the author previews any branch, merges, stages and publishes, ed
 keeps the book's AI instructions current, and records narration. It replaces the VS Code extension (`book-tools/author/vscode`) and the audio manager.
 
 Code: `author/` in availabooks/availabooks (see [design.md](design.md) for the whole repo). Its [README](https://github.com/availabooks/availabooks/blob/main/author/README.md)
-covers the publish flow step by step, the files, the AI instructions and how to work on it; `build/index.js` describes
+covers the publish flow, the files, the AI instructions and how to work on it; `build/index.js` describes
 the build library. This doc covers what the app is for, the choices behind it, how it fits the other projects, and
 what is still open. Status as of December 2026.
 
@@ -23,10 +23,14 @@ what is still open. Status as of December 2026.
 
 | Piece | What it does |
 | --- | --- |
-| The app (`index.html`, `js/app.js`) | Eight numbered steps that open and close: Connect, Choose the book, Configure, Chapters, Preview, Publish, Audio and the activity log; New book |
+| The app (`index.html`, `js/app.js`, `js/views.js`) | Screens chosen by the address: Sign in, Your books (a shelf with each book's status, and Start a new book), and one book's tabs: Overview (the one next step), Chapters, Preview and publish, Narration, Settings (with Book details). Every screen that waits for data shows glowing placeholder shapes |
 | `js/file-editor.js`, `js/chapters.js` | Editing `config.json`, `AGENTS.md` and chapter markdown on a branch, one commit per save |
+| Settings and Book details (`js/views/settings.js`, `js/views/book-details.js`) | The book's details as a form over `config.json` that saves as the author types, each save changing only the fields they changed so an AI's edits made meanwhile survive; the AI's house style, updated only when the author clicks; notes for the AI kept in an "Always remember" section of `AGENTS.md`; everything GitHub-shaped under Advanced, closed by default |
+| Editing in the preview (`js/views/preview-edit.js`, `js/edit-blocks.js`, `preview-host/public/book-editor.js`) | Edit on the Preview tab: the author clicks a paragraph, heading, list or caption in the built book and types. Previews are built with a hidden comment before each block of a chapter's markdown, which pandoc passes through, so each block on the page names where it came from; inside boxes of writing (learning objectives, callouts) each block is marked too, so their lists and paragraphs edit like any other. Heading numbers stay the build's; arrows move a heading up or down a level, and the page renumbers. A link's card opens, changes or removes it, or makes a QR code of it in Availabooks' colours (navy squares touching at rounded corners, so scanners still read it). Tab moves between the things that can be edited in place. The basics of a document editor: tables cell by cell with rows and columns, Enter for a new paragraph, and pictures inserted from a file (committed to `images/` with their figure). Blocks added this way are tracked until the next build, so they save in the right place and stay editable. The bar above the preview (Edit only) adds any kind of block after the selected one, or at the end of the chapter: it saves the block's starter markdown at once (`STARTERS` in `js/views/preview-edit.js`) and the page shows it ready to type in. Delete takes a block out of the markdown (Undo, in the panel, puts it back after the block before it); Up, Down and dragging a block's grip move it as one change (`moveBlock`), before or after another block, inside a callout or out of it. The page changes at once and puts things back if the save fails. A picture added while the caret is in a list's item goes inside that item, indented under its words (`withBlockInItem`), so a step can have its screenshot and the numbering carries on; the list becomes a loose one, which pandoc needs for a figure in an item. A chapter's title is edited by clicking the page's heading: only the title part is editable (the "Chapter 1:" label is the build's), and it saves to `config.json` in every version that lists the chapter, changing nothing else in the file (`withChapterTitle`). Grips for dragging appear only beside a block that has been clicked, and beside the callouts around it. ⌘/Ctrl-click adds blocks to the selection: Up, Down, Delete and a grip's drag then move or delete them all together, keeping their order (`moveBlocks`, `removeBlocks`). A callout is a box around a blockquote (`::: {.tip}` then `> words`), which is what the page's styles are on; the bar's Kind menu changes the selected callout's first line only (`withCalloutKind`). With the chapter's title chosen, a new block goes under it, before the chapter's first block. Undo and redo (⌘Z, ⇧⌘Z, or the bar's buttons) keep each saved change's file text before and after, and make the change the other way round on the file as it is now, found by the text around it, so an AI's edits elsewhere survive (`retarget`); typing in one block, a pause after a pause, is one step. While a block is being typed in, ⌘Z is the browser's own undo of that typing. After an undo the preview is built again from what's saved and opens on the same page and scroll position. Pictures from the bar are chosen in Author Tools, because a page in the preview can't open a file chooser for a click made outside it. While Edit is on, the page carries `data-reader-tools="off"` on `<html>`: the reader's own tools (notes and highlights, feedback, the learner profile's marker, narration's click-to-play) check it in `runtime/system` and stand down, and the editor's styles hide them for older readers, so the two sets of tools never compete. Read puts them back. An edit goes back as markdown (pandoc, with raw HTML left out) only when it turns back into the same thing; otherwise, and for callouts, quizzes and the like, the block opens as text. Each change is one commit to the draft, changing only that block as it is on GitHub now, so an AI's edits elsewhere survive; when the AI changed the same block, the author chooses. Client-only: an AI's saves show within the usual 30 seconds |
+| Trying the cloud app from a pull request (`author-hub/scripts/build.mjs`, `scripts/bundle.mjs`, `.github/workflows/preview-author.yml`) | A PR's Author Tools preview also serves a copy of the authoring package as a bundle, under its own package id and naming that preview as its companion, so the owner can install it from a link (with its fingerprint) in their own cloud and try the PR with a real AI, beside the real app and without deploying over it. The PR's preview talks to that copy (`packageIdFor`), never to the real package. The owner approves the install with their Cloud Key; the workflow has no access to anyone's cloud |
+| Watching the AI work (`js/ai-presence.js`, `js/views/preview-ai.js`, `js/views/ai-pill.js`, `preview-host/public/book-ai.js`) | The AI is the author's own (Claude, ChatGPT and so on), connected through their cloud and the authoring package; nothing about it is built into Availabooks. The package's `focus` tool names a paragraph and a note, and `write_file` and `delete_file` announce each save. Each can carry `ai`, the name the AI gives itself, because the hub doesn't say which AI is calling; the page says "Your AI" until it has one. A pill in the middle of the header, on every screen, says only what is known: "Ready for your AI" while this tab is listening (the hub can't say whether an AI is attached), and "<name> is connected" once the AI has actually been heard (a `focus` or a save), with when on hover. In the preview, the paragraph glows with "<name> is thinking about this" and its note, the preview opens the chapter the AI is on, and the card beside it says what the AI is on, a Connect your AI button (a window with two steps: connect your AI via UseMyCloud (MCP), which also lets this page hear it if it can't yet; then a prompt to paste into the AI that names the book, the draft shown and the chapter in view, and asks it to select that chapter's title with `focus`, which turns the window's status to "connected"), and, when the AI is working on another draft than the one shown, says so with a button to show it. When it saves, the preview is built again quietly (the one on screen stays, the card says "Building the preview", the new one replaces it on the same page and scroll), and the paragraphs that changed (found by comparing the chapter's blocks with what the preview showed) are typed out with a mark that stays until clicked, and listed with Undo. A page is addressed by where the build put it: at the top for a one-version book, under a version folder otherwise, and only when the page exists (a missing page would replace the book with "This preview isn't here any more"). The preview also checks the branch every 10 seconds, for assistants that push straight to GitHub. New writing waits while the author types; if both changed a paragraph the existing Keep mine / Keep the AI's choice applies. One channel listener serves builds and these announcements, because each listener resumes from a position kept per channel. Announcements are data: they can highlight or refresh a preview, never change the book |
 | `build/` | **The book build library**: book files in, site files out, with pandoc.wasm. Runs unchanged in a browser (a Web Worker here) and in Node (tests, `scripts/build-local.mjs`) |
-| `sw.js` | A service worker that serves built previews from Cache Storage to an iframe |
+| `preview-host/` | preview.availabooks.org: where previews run, on an origin of their own so a previewed book's scripts can't reach Author Tools or the author's GitHub token. Static files on Cloudflare: a page that takes builds only from Author Tools, and a service worker that serves them from Cache Storage. Images and narration are still downloaded by Author Tools, which passes them on |
 | `js/publish.js`, `js/github.js`, `js/live-watch.js` | Merge into `manuscript`; Stage (build, replace the `site` branch in one commit, start the book's `pages.yml`); Publish (point `published` at the staged commit, ask publish.availabooks.org to deploy, watch for it going live) |
 | `instructions/` | What AI assistants follow: the house writing guide (`skill/`, installed in each book as `.claude/skills/availabooks/`), the managed block of each book's `AGENTS.md`, and a new book's starter files |
 | `instructions/workflows/` | `pages.yml`, the workflow Stage installs in book repos: puts the `site` branch on the book's GitHub Pages with a search index |
@@ -39,13 +43,18 @@ what is still open. Status as of December 2026.
 ## How it works
 
 1. The author's AI assistant pushes its work to a branch of the book repo.
-2. **Preview** downloads that branch, builds the whole book in a Web Worker, and shows it; a check panel lists broken
-   links, figure references and missing images, linked to their lines.
-3. **Merge into manuscript** is a separate action in the Publish step.
+2. **Preview** picks the newest draft, builds the whole book in a Web Worker, and shows it, building again whenever the
+   AI saves to that branch. The check's problems (broken links, figure references, missing images) are listed in plain
+   words, each with a fix request the author copies into their AI.
+   The preview's Publish button opens **Publish**: a timeline of steps 3 to 5, each unlocking the next. Making the review
+   copy (merge, stage, and GitHub Pages putting it up) comes first and must succeed before Publish to availabooks.org
+   unlocks, so readers only ever get a copy the author could read first. The check's problems stop the review copy
+   unless the author goes ahead anyway. Each step is still there on its own under Technical details.
+3. **Merge into manuscript** merges the draft into `manuscript`.
 4. **Stage** builds `manuscript` the same way, replaces the `site` branch with the result (one commit, no history;
    unchanged files reuse their blobs), then starts the book's `pages.yml`, which deploys it to the book's GitHub Pages
    with a search index. For a book availabooks.org doesn't list, that is the book. For a listed one it's a staged copy
-   to review and share, and the Publish step shows its address.
+   to review and share, and the Publish screen shows its address.
 5. **Publish** (listed books only) points the book's `published` branch at the staged commit and asks
    publish.availabooks.org to deploy it. availabooks.org copies `published`, so readers get exactly the staged copy,
    usually 2 to 3 minutes later; the page says when it's live.
@@ -67,14 +76,29 @@ what is still open. Status as of December 2026.
   assistant wrote. For small fixes the author can edit `config.json`, `AGENTS.md` (outside the managed block) and
   chapter markdown directly. Each save is one commit to the chosen branch, refused if the file changed on GitHub since
   it was opened, so an assistant's pushes are never overwritten.
-- **One book at a time.** An author picks a book and works on it for a long time, so the page is a column of numbered
-  steps rather than a book list beside tabs. Connect and Choose fold away once a book is open, and the branch picker
-  stays at the top.
+- **Screens for a subject-matter author, not steps for a developer.** The first version was eight numbered steps that
+  opened and closed. Authors don't think in steps: they want to know where their book stands and what to do next. So the
+  page is a shelf of books, each with a status (new writing, up to date, review copy shared), and a book's home that shows
+  the one next step (the AI wrote something, so preview it; it looks right, so publish it). Preview and Publish follow
+  the newest draft without asking which branch; branches, the separate merge, stage and publish buttons, and the raw
+  files are under Settings, Advanced. Nothing is committed because a page was opened: the AI's instructions stay a
+  one-click update, and every save is the author's.
+- **Waiting is shown, not hidden.** Every screen that loads data shows faint, glowing placeholder shapes where the
+  content will go (`js/skeleton.js`), never a bare spinner or "Loading…", so the page keeps its shape as it fills in.
+- **Previews run apart from Author Tools.** A book is code: chapters can carry raw HTML and books load their own
+  scripts, often written by an AI and not yet read by anyone. So previews run on preview.availabooks.org, not on
+  author.availabooks.org where the GitHub token is, and its frame is sandboxed so a book can't move Author Tools to
+  another page. It's static files, with no server of ours: the build still happens in the author's browser, which
+  hands the pages over with `postMessage`, and Author Tools still downloads images and narration (it has the token)
+  when the preview asks. The preview site is a subdomain, the same site as Author Tools, so browsers treat it as
+  first-party and its service worker and storage work in the frame, Safari included. Browsers keep a frame's storage
+  apart from a tab's (Safari even on the same site), so "Open in a new tab" sends the tab its own copy, with a
+  MessagePort, and the tab drops its link to Author Tools before the book loads.
 - **A book says it's a book.** A repository is listed when its `config.json` has a numeric top-level
   `"availabooksVersion"` (now `1`), not merely a `config.json`. The number leaves room to change the format later.
 - **The clip list comes from the build.** Clip ids are hashes of the words, so only the build knows which clips a
   book has and in what order. It writes `clip-order.json` (each chapter's clips in reading order, with the start of
-  their words) into the site, and the Audio step reads the staged copy's. Nothing extra is committed to the `audio`
+  their words) into the site, and the Narration tab reads the staged copy's. Nothing extra is committed to the `audio`
   branch, and the list always matches the book as staged; stage again after changing the book.
 - **The voices travel with the book.** The VoiceWave voices a book is narrated with are in its `config.json`
   (`"narration"`), not in the browser that made the clips, so anyone narrating the book uses the same ones. Page
@@ -118,9 +142,9 @@ what is still open. Status as of December 2026.
   time, and replies with the check's counts and up to 100 problems. A build that takes over 25 seconds comes back
   `pending`, for `preview_result`. With no tab listening, the tool returns the link. A request can only build: it
   changes nothing on GitHub, and Merge, Stage and Publish stay the author's buttons. The page shows the build in
-  Preview when it's the open book and branch, and otherwise only logs it.
+  the Preview tab when it's the open book and branch (js/views/preview.js `buildNow`), and otherwise only logs it (`checkQuietly`).
   Hubs before 0.27.0 refuse a connection that asks for a scope they don't know, so the page first connects with
-  `data` only. Once connected, it checks `features.channel` in `/api/v1/me` and offers **Allow previews**, which
+  `data` only. Once connected, it checks `features.channel` in `/api/v1/me` and offers **Allow previews** (in the account menu, under the avatar), which
   connects again with `channel`. It remembers that hub and keeps asking for `channel` there, because connecting
   without it closes the page's channels.
 - **The runtime** (`runtime/` in this repo, formerly availabooks/book-tools, now archived) provides the reader's
@@ -137,6 +161,7 @@ what is still open. Status as of December 2026.
 | 7 Dec | Joined the project family; deploys skip doc-only changes. Decided: the `site` branch is what every host publishes. Moved into availabooks/availabooks as `author/`. Publish split into Stage (the book's GitHub Pages, a staged copy for a listed book) and Publish (a listed book's `published` branch, deployed to availabooks.org at once through publish.availabooks.org). The page became numbered, collapsible steps, with direct editing of `config.json`, `AGENTS.md` and chapters; books are marked by `"availabooksVersion": 1` in `config.json`, added to all 18 existing books (and those repos made public) |
 | 8 Dec | The Audio step lists clips in book order (from the staged build's `clip-order.json`), each with its own Upload button. A second extension, Page Narration (`page-narration/`), works on the staged book's own pages: each paragraph is marked with whether its clip exists, hovering one plays or makes it, and each chapter and the table of contents show counts with buttons to make the missing clips. Books name their narration voices in `config.json` (`"narration": { "voices": { "heading", "body" }, "speed" }`), which the build and Configure check; Page Narration's voice chooser plays VoiceWave's samples and saves the choice there (on `manuscript`, through Author Tools). Its toolbar button shows or hides its tools, and it opens Author Tools and VoiceWave in background tabs when they're needed |
 | 11 Dec | The authoring package (`author-hub/`): MCP tools in the author's own cloud for any AI assistant (read books, write on its own branches, never merge), a skill, and an owner-only activity log. Deep links open a book and branch here and build the preview. Proposed to useMyCloud: channels between hub apps and sites, for a live preview hand-off. Then built on them (hub 0.27.0, SDK 0.8.0): the package's `preview` asks an open Author Tools tab to build the branch and returns the check's problems, with the link as the fallback (package 0.2.0) |
+| 14 Dec | Redesign (branch `author-redesign`): the numbered steps became screens (Sign in, Your books, and a book's Overview, Chapters, Preview and publish, Narration, Settings), with a next step on each book and glowing placeholders while data loads. Editing in the preview. The AI is watched at work: a header pill says it's connected, the preview glows on what it's thinking about, opens its chapter and types out what it writes, and rebuilds quietly. The authoring package 0.3.0 added `focus`, announcements of each save, and an optional `ai` name; a PR's preview also serves a copy of the package to install and try |
 
 ## Open questions
 

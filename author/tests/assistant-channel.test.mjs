@@ -3,7 +3,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { answerPreviewRequests, readRequest, resultBody, ERROR, REQUEST, RESULT } from "../js/assistant-channel.js";
+import { answerPreviewRequests, packageIdFor, PACKAGE_ID, readRequest, resultBody, ERROR, REQUEST, RESULT } from "../js/assistant-channel.js";
 
 function fakeChannel({ installed = true } = {}) {
   const posts = [];
@@ -168,4 +168,51 @@ test("requests build one at a time, in order", async () => {
   for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(events, ["start one", "end one", "start two", "end two"]);
   assert.deepEqual(channel.posts.map((p) => p.body.jobId), ["a", "b"]);
+});
+
+test("one listener serves the AI's announcements too, without waiting for a build", async () => {
+  const channel = fakeChannel();
+  const others = [];
+  let release;
+  await answerPreviewRequests({
+    channel,
+    build: () => new Promise((resolve) => (release = () => resolve({ repo: "alice/book", branch: "draft", commit: "abc", report: { errors: 0, warnings: 0, problems: [] } }))),
+    otherTypes: ["ai.focus", "ai.edited"],
+    onOther: (msg) => others.push(msg.type),
+  });
+  assert.deepEqual(channel.options.types, [REQUEST, "ai.focus", "ai.edited"]);
+  channel.deliver({ id: 1, type: REQUEST, body: { jobId: "j-9", repo: "alice/book", branch: "draft" } });
+  await channel.deliver({ id: 2, type: "ai.focus", body: {} });
+  await channel.deliver({ id: 3, type: "ai.edited", body: {} });
+  assert.deepEqual(others, ["ai.focus", "ai.edited"], "shown while the build is still running");
+  release();
+  await channel.deliver({ id: 4, type: "ai.focus", body: {} });
+  assert.equal(channel.posts[0].type, RESULT);
+});
+
+test("an announcement that can't be handled is logged and doesn't stop the listener", async () => {
+  const channel = fakeChannel();
+  const logged = [];
+  await answerPreviewRequests({
+    channel,
+    build: async () => assert.fail("no build"),
+    otherTypes: ["ai.focus"],
+    onOther: () => {
+      throw new Error("boom");
+    },
+    log: (text, kind) => logged.push([text, kind]),
+  });
+  await channel.deliver({ id: 5, type: "ai.focus", body: {} });
+  assert.match(logged[0][0], /boom/);
+  assert.equal(logged[0][1], "err");
+});
+
+test("the real site and a PR's preview talk to different packages", () => {
+  assert.equal(packageIdFor({ hostname: "author.availabooks.org" }), PACKAGE_ID);
+  assert.equal(packageIdFor({ hostname: "localhost" }), PACKAGE_ID);
+  assert.equal(packageIdFor({ hostname: "pr-29-availabooks-author.availabooks.workers.dev" }), `${PACKAGE_ID}-pr-29`);
+  // Not a preview of this app: the real package.
+  assert.equal(packageIdFor({ hostname: "pr-29-availabooks-previews.availabooks.workers.dev" }), PACKAGE_ID);
+  assert.equal(packageIdFor({ hostname: "evil.example.com" }), PACKAGE_ID);
+  assert.equal(packageIdFor({ hostname: "pr-29-availabooks-author.evil.com" }), PACKAGE_ID);
 });

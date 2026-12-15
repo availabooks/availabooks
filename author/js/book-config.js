@@ -68,3 +68,40 @@ export function withNarrationVoice(text, role, voice) {
   const out = JSON.stringify(config, null, indent).replace(/\n/g, newline);
   return /\r?\n$/.test(text) ? `${out}${newline}` : out;
 }
+
+/**
+ * config.json's text with a chapter's title changed, in every version that lists the chapter, keeping the file's
+ * formatting (only the title's text changes).
+ * @param {string} text - config.json as it is.
+ * @param {string} version - The version the page is from ("full").
+ * @param {string} filename - The page's file in that version ("1.html").
+ * @param {string} title - The new title.
+ * @returns {string | null} null when the version doesn't list that page.
+ */
+export function withChapterTitle(text, version, filename, title) {
+  const clean = String(title).replace(/\s+/g, " ").trim();
+  if (!clean) throw new Error("A chapter needs a title.");
+  let config;
+  try {
+    config = JSON.parse(text);
+  } catch (err) {
+    throw new Error(`config.json isn't valid JSON (${err.message}), so the title wasn't saved.`);
+  }
+  const id = config?.versions?.[version]?.chapters?.find((chapter) => chapter.filename === filename)?.id;
+  if (typeof id !== "string") return null;
+  let changed = false;
+  const out = text.replace(/\{[^{}]*\}/g, (object) => {
+    let parsed;
+    try {
+      parsed = JSON.parse(object);
+    } catch {
+      return object;
+    }
+    if (parsed.id !== id || typeof parsed.title !== "string") return object;
+    changed = true;
+    return object.replace(/("title"\s*:\s*)"(?:[^"\\]|\\.)*"/, (_, key) => `${key}${JSON.stringify(clean)}`);
+  });
+  if (!changed) return null;
+  JSON.parse(out);
+  return out;
+}

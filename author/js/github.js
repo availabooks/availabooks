@@ -49,6 +49,18 @@ export function branchRuleMatches(rule, branch) {
  * @param {string} token
  * @param {{ fetch?: typeof fetch }} [options] - fetch: a stand-in, for tests.
  */
+/**
+ * The fine-grained token permission a repository API path needs, so a refusal can name it.
+ * @returns {{ permission: string, what: string } | null}
+ */
+export function permissionFor(path) {
+  if (/\/repos\/[^/]+\/[^/]+\/pages\b/.test(path)) return { permission: "Pages: Read and write", what: "turn on or read GitHub Pages" };
+  if (/\/repos\/[^/]+\/[^/]+\/actions\//.test(path)) return { permission: "Actions: Read and write", what: "start or read the GitHub Pages workflow" };
+  if (/\/repos\/[^/]+\/[^/]+\/environments\//.test(path)) return { permission: "Administration: Read and write", what: "change the github-pages environment" };
+  if (/\/repos\/[^/]+\/[^/]+\/(git|merges|contents)\b/.test(path)) return { permission: "Contents: Read and write", what: "change the book's files" };
+  return null;
+}
+
 export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...args) } = {}) {
   async function call(method, path, body, { accept, allow404 = false, allow = [] } = {}) {
     const request = () =>
@@ -100,7 +112,11 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
       return `GitHub refused to change a workflow file (${detail}). The token needs Workflows: Read and write.`;
     }
     if (status === 403 || (status === 404 && /\/git\/(refs|blobs|trees|commits)/.test(path))) {
-      return `This token can't do that in this repository (${detail || `HTTP ${status}`}). Check the token's permissions.`;
+      const need = permissionFor(path);
+      return need
+        ? `This token can't ${need.what} in this repository (${detail || `HTTP ${status}`}). It needs ${need.permission}: edit the token on GitHub ` +
+            "(Settings > Developer settings > Fine-grained tokens), give it that permission, and try again."
+        : `This token can't do that in this repository (${detail || `HTTP ${status}`}). Check the token's permissions.`;
     }
     return `GitHub: ${detail || `HTTP ${status}`} (${path.replace(API, "")})`;
   }
@@ -191,10 +207,10 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
 
   /**
    * Every file in a commit's tree, by path: { sha, size, mode }.
-   * @returns {Promise<{ commitSha: string | null, treeSha: string | null, files: Record<string, { sha: string, size: number, mode: string }> }>}
+   * @returns {Promise<{ commitSha: string | null, treeSha: string | null, savedAt: string | null, files: Record<string, { sha: string, size: number, mode: string }> }>}
    */
   async function treeFiles(fullName, commitSha) {
-    if (!commitSha) return { commitSha: null, treeSha: null, files: {} };
+    if (!commitSha) return { commitSha: null, treeSha: null, savedAt: null, files: {} };
     const info = await commit(fullName, commitSha);
     const tree = await call("GET", `/repos/${fullName}/git/trees/${info.tree.sha}?recursive=1`);
     if (tree.truncated) throw new GitHubError("This branch has too many files for GitHub to list in one go.", 0);
@@ -202,7 +218,9 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
     for (const entry of tree.tree) {
       if (entry.type === "blob") files[entry.path] = { sha: entry.sha, size: entry.size, mode: entry.mode };
     }
-    return { commitSha, treeSha: info.tree.sha, files };
+    // When the commit was made: the time the author's AI (or the author) saved this writing.
+    const savedAt = info.committer?.date || info.author?.date || null;
+    return { commitSha, treeSha: info.tree.sha, savedAt, files };
   }
 
   /** A branch's files (see treeFiles); empty when there is no branch. */
@@ -257,7 +275,8 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
    * else's push.
    * @param {string} fullName
    * @param {string} branch
-   * @param {(current: { files: Record<string, { sha: string, size: number }>, readText: (path: string) => Promise<string | null> }) =>
+   * @param {(current: { files: Record<string, { sha: string, size: number }>, readText: (path: string) => Promise<string | null>,
+ *   commitSha: string | null }) =>
    *   Promise<{ message: string, put?: Record<string, string>, putText?: Record<string, string>, remove?: string[] } | null>} plan
    *   put: path -> blob sha already created; putText: path -> text; remove: paths.
    * @returns {Promise<{ commitSha: string, files: Record<string, string> } | null>} The new commit and
@@ -267,7 +286,7 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
     for (let attempt = 1; ; attempt++) {
       const current = await branchFiles(fullName, branch);
       const readText = async (path) => (current.files[path] ? blobText(fullName, current.files[path].sha) : null);
-      const changes = await plan({ files: current.files, readText });
+      const changes = await plan({ files: current.files, readText, commitSha: current.commitSha });
       if (!changes) return null;
 
       const entries = [];

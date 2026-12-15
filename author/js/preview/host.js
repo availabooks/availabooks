@@ -1,12 +1,12 @@
 // The page's side of building and previewing: runs the build worker, fetches
-// the page template, works out where a book publishes, and shows a build in an
-// iframe through the service worker (sw.js).
+// the page template, works out where a book publishes, and shows a build in the
+// preview frame (frame.js), on the preview site.
 
 import { AUDIO_BRANCH, CLIPS_FILE, parseClips } from "../github.js";
 import { bookSlug } from "../book-source.js";
 import { cachedBlob } from "../blob-cache.js";
+import { createPreviewFrame } from "./frame.js";
 
-const PREVIEW_CACHE = "author-tools-preview";
 const SYSTEM_ORIGIN = "https://availabooks.org";
 // The catalog availabooks.org is assembled from: which repositories publish there.
 const SOURCE_CATALOG = "https://raw.githubusercontent.com/availabooks/availabooks/main/site/catalog.json";
@@ -49,7 +49,7 @@ function buildWorker() {
  * @returns {Promise<{ site: object | null, report: object, buildError: string | null }>}
  *   site.files etc. are [key, value] lists, as the worker sends them.
  */
-export function runBuild({ source, template, slug, target, clips }, progress = () => {}) {
+export function runBuild({ source, template, slug, target, clips, buildTexts }, progress = () => {}) {
   const id = nextId++;
   return new Promise((resolve, reject) => {
     calls.set(id, { resolve, reject, progress });
@@ -63,7 +63,21 @@ export function runBuild({ source, template, slug, target, clips }, progress = (
       target,
       clips: clips || {},
       source: { repository: source.repo, commit: source.commitSha },
+      ...(buildTexts ? { buildTexts } : {}),
     });
+  });
+}
+
+/**
+ * One pandoc conversion in the worker, for editing in the preview: edited HTML to markdown (to: "markdown"),
+ * or markdown to HTML (to: "html").
+ * @returns {Promise<string>}
+ */
+export function convertText(to, text) {
+  const id = nextId++;
+  return new Promise((resolve, reject) => {
+    calls.set(id, { resolve: (data) => resolve(data.text), reject, progress: () => {} });
+    buildWorker().postMessage({ type: "convert", id, from: to === "markdown" ? "html" : "markdown", to, text });
   });
 }
 
@@ -155,68 +169,51 @@ export async function loadAudio(gh, repo) {
 
 // ----- Showing a preview ----------------------------------------------------------
 
-let serviceWorkerReady = null;
-
-/** Registers sw.js; resolves once it controls new frames. */
-export function startServiceWorker() {
-  if (!("serviceWorker" in navigator)) return Promise.reject(new Error("This browser can't show previews (no service workers)."));
-  serviceWorkerReady ??= navigator.serviceWorker.register(new URL("sw.js", appBase), { scope: appBase.pathname }).then(() => navigator.serviceWorker.ready);
-  return serviceWorkerReady;
-}
-
 /**
- * Previews, by id, and how to fetch the files each one didn't store up front.
+ * Previews, by id, and how to fetch the files each one didn't send up front.
  * Only the latest few are kept.
  * @type {Map<string, (path: string) => Promise<Uint8Array | null>>}
  */
 const lazyFiles = new Map();
 const KEEP_PREVIEWS = 2;
 
-if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.addEventListener("message", async (event) => {
-    if (event.data?.type !== "preview-miss" || !event.ports[0]) return;
-    const fetchFile = lazyFiles.get(event.data.previewId);
-    let bytes = null;
-    try {
-      bytes = fetchFile ? await fetchFile(event.data.path) : null;
-    } catch {
-      bytes = null;
-    }
-    event.ports[0].postMessage(bytes ? { bytes } : { notFound: true });
+let frame = null;
+
+/** The preview frame (js/preview/frame.js), made the first time a preview shows. */
+function previewFrame(iframe) {
+  frame ??= createPreviewFrame(iframe, async (previewId, path) => {
+    const fetchFile = lazyFiles.get(previewId);
+    return fetchFile ? fetchFile(path) : null;
   });
-  // Messages from the service worker otherwise wait until the page has loaded.
-  navigator.serviceWorker.startMessages();
+  return frame;
+}
+
+/** A new preview's id: when it was made (base 36 milliseconds, 8 letters until 2059), then 4 random letters. */
+export function newPreviewId(now = Date.now()) {
+  return `${now.toString(36).padStart(8, "0")}${Math.random().toString(36).slice(2, 6).padEnd(4, "0")}`;
+}
+
+/** When a preview was made, from its id: later previews have larger numbers. NaN for an id that isn't one. */
+export function previewMadeAt(id) {
+  return /^[0-9a-z]{12}$/.test(String(id)) ? parseInt(id.slice(0, 8), 36) : NaN;
 }
 
 /**
- * Stores a build for the service worker to serve, and returns its address.
- * Images and clips are fetched from GitHub when a page first asks for them.
+ * Shows a build in the preview frame, on the preview site (preview-host/). Images and clips are
+ * fetched from GitHub, here, when a page first asks for them.
  * @param {object} options
+ * @param {HTMLIFrameElement} options.iframe
  * @param {ReturnType<import("../github.js").createGitHub>} options.gh
  * @param {import("../book-source.js").BookSource} options.source
  * @param {object} options.site - The worker's site (lists of [key, value]).
  * @param {{ files: Record<string, { sha: string }> }} [options.audio]
- * @returns {Promise<string>} The preview's index.html address.
+ * @param {string | null} [options.open] - The page to open on, such as "full/1.html" (else the first page).
+ * @returns {Promise<string>} The preview's address, to open in a new tab.
  */
-export async function storePreview({ gh, source, site, audio }) {
-  await startServiceWorker();
-  const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const root = new URL(`preview/${id}/`, appBase);
-  const cache = await caches.open(PREVIEW_CACHE);
-
-  // Drop old previews.
+export async function showPreview({ iframe, gh, source, site, audio, open = null }) {
+  const id = newPreviewId();
   const keep = [...lazyFiles.keys()].slice(-(KEEP_PREVIEWS - 1));
   for (const old of [...lazyFiles.keys()]) if (!keep.includes(old)) lazyFiles.delete(old);
-  for (const request of await cache.keys()) {
-    const previewId = new URL(request.url).pathname.slice(new URL("preview/", appBase).pathname.length).split("/")[0];
-    if (!keep.includes(previewId)) await cache.delete(request);
-  }
-
-  await Promise.all(
-    site.files.map(([path, data]) =>
-      cache.put(new URL(path, root).href, new Response(data, { headers: { "Content-Type": contentType(path) } })),
-    ),
-  );
 
   const copies = new Map(site.copies);
   const clips = new Map(site.clips);
@@ -232,13 +229,33 @@ export async function storePreview({ gh, source, site, audio }) {
     }
     return null;
   });
-  return new URL("index.html", root).href;
+  return previewFrame(iframe).show({ id, files: site.files.map(withEditor), keep, open });
 }
 
-function contentType(path) {
-  if (path.endsWith(".html")) return "text/html; charset=utf-8";
-  if (path.endsWith(".json")) return "application/json; charset=utf-8";
-  if (path.endsWith(".js")) return "text/javascript; charset=utf-8";
-  if (path.endsWith(".css")) return "text/css; charset=utf-8";
-  return "application/octet-stream";
+// Every page of a preview gets the preview site's editor, which does nothing until Edit is turned on
+// (preview-host/public/book-editor.js), and with it book-ai.js, which shows the author's AI at work. Pages
+// without marked blocks (the front page, the contents) have nothing to edit, but they still say hello, so
+// Author Tools can take the author from them to the chapter the AI is on.
+const EDITOR_TAG = '<script type="module" src="/book-editor.js"></script>';
+
+function withEditor([path, data]) {
+  if (typeof data !== "string" || !path.endsWith(".html")) return [path, data];
+  const at = data.lastIndexOf("</body>");
+  return [path, at < 0 ? data + EDITOR_TAG : `${data.slice(0, at)}${EDITOR_TAG}\n${data.slice(at)}`];
+}
+
+/** Opens the last preview in a tab of its own; call it straight from a click. */
+export function openPreviewTab() {
+  if (!frame) return Promise.reject(new Error("Build a preview first."));
+  return frame.openTab();
+}
+
+/**
+ * Previews used to be served from this origin by a service worker (sw.js) and Cache Storage; they now
+ * run on the preview site. Removes what an earlier version of Author Tools left in this browser.
+ */
+export async function forgetOldPreviews() {
+  const registrations = (await navigator.serviceWorker?.getRegistrations()) || [];
+  await Promise.all(registrations.filter((r) => /\/sw\.js$/.test(r.active?.scriptURL || r.installing?.scriptURL || "")).map((r) => r.unregister()));
+  if ("caches" in window) await caches.delete("author-tools-preview");
 }

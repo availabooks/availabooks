@@ -5,6 +5,10 @@
 (function () {
     const FORM_ACTION = "https://docs.google.com/forms/d/e/1FAIpQLSehFhjiFMB8d7Bm7etikzGBkN5p8823b1RFALZgIINwCRYB5g/formResponse"
     const REVIEWER_NAME_KEY = "feedback-reviewer-name"
+    // A page being edited (Author Tools' Edit in the preview) sets data-reader-tools="off" on <html>: this tool
+    // stands down until it goes, so it doesn't compete with the editor. css.css hides what's already showing.
+    const readerToolsOff = () => document.documentElement.dataset.readerTools === "off"
+
     const ENTRY = {
         reviewer: "entry.379090831",
         bookSlug: "entry.1196448967",
@@ -355,6 +359,7 @@
     // context menu untouched, so feedback is always anchored to a specific
     // highlighted phrase rather than an entire paragraph.
     document.addEventListener("contextmenu", (event) => {
+        if (readerToolsOff()) { return }
         const context = selectionContext(event.target)
         if (!context) { return }
         event.preventDefault()

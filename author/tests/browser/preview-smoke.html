@@ -1,9 +1,12 @@
 <!doctype html>
 <!--
-  Checks previews end to end in a real browser: storePreview puts a small
-  build in Cache Storage, sw.js serves it to an iframe, and an image the
-  build didn't store is fetched on demand from a stand-in for GitHub.
+  Checks previews end to end in a real browser: showPreview sends a small build to the preview site
+  (preview-host/, the next port locally), which serves it to its frame, and an image the build didn't
+  send is fetched on demand from a stand-in for GitHub, here.
     npm run serve, then open http://localhost:8080/tests/browser/preview-smoke.html
+  The book is on another origin, so this page can only see what it says: #result shows the preview's
+  address and what was fetched. Open the frame's book to see the heading and image, and "Open in a new
+  tab" to check the tab gets its own copy.
 -->
 <html lang="en">
   <head>
@@ -12,46 +15,51 @@
   </head>
   <body>
     <pre id="result">running</pre>
-    <iframe id="frame" title="preview"></iframe>
+    <button id="open-tab" type="button">Open in a new tab</button>
+    <iframe
+      id="frame"
+      title="preview"
+      width="600"
+      height="400"
+      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
+    ></iframe>
     <script type="module">
-      import { storePreview } from "../../js/preview/host.js";
+      import { openPreviewTab, showPreview } from "../../js/preview/host.js";
+
+      document.getElementById("open-tab").addEventListener("click", () => {
+        openPreviewTab().then(
+          () => (document.getElementById("open-tab").dataset.result = "shown"),
+          (err) => (document.getElementById("open-tab").dataset.result = err.message),
+        );
+      });
 
       const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+      const mp3 = new Uint8Array(4096).map((_, i) => i % 251);
       const asked = [];
       const gh = {
         async blobBytes(repo, sha) {
           asked.push(sha);
-          return png;
+          return sha === "sha-clip" ? mp3 : png;
         },
       };
       const out = {};
       try {
-        const url = await storePreview({
+        const url = await showPreview({
+          iframe: document.getElementById("frame"),
           gh,
           source: { repo: "o/r", images: { "images/a.png": "sha-a" } },
           site: {
             files: [["index.html", '<!doctype html><title>Book</title><h1 id="t">Preview works</h1><img id="i" src="images/a.png">']],
             copies: [["images/a.png", "images/a.png"]],
-            clips: [],
+            clips: [["audio/c1.mp3", "c1"]],
           },
-          audio: { files: {} },
+          audio: { files: { "c1.mp3": { sha: "sha-clip" } } },
         });
-        out.url = url.replace(location.origin, "");
-        const frame = document.getElementById("frame");
-        await new Promise((resolve) => {
-          frame.onload = resolve;
-          frame.src = url;
-        });
-        const doc = frame.contentDocument;
-        out.heading = doc.getElementById("t")?.textContent;
-        const img = doc.getElementById("i");
-        if (!img.complete) await new Promise((resolve) => img.addEventListener("load", resolve, { once: true }));
-        out.imageWidth = img.naturalWidth;
-        out.askedGitHubFor = asked;
-        out.missing = (await fetch(url.replace("index.html", "nope.html"))).status;
+        out.url = url;
       } catch (err) {
         out.error = err.message;
       }
+      window.asked = asked;
       document.getElementById("result").textContent = JSON.stringify(out);
     </script>
   </body>

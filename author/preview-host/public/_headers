@@ -1,0 +1,6 @@
+# Only Author Tools (and its PR previews) may show this site in a frame; the book frame inside it is
+# this site itself ('self'). A preview opened in its own tab has no frame to check.
+/*
+  Content-Security-Policy: frame-ancestors 'self' https://author.availabooks.org https://*.availabooks.workers.dev
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer

@@ -134,3 +134,11 @@ test("channels: granted scope, hub support and the channel itself come from the 
   assert.equal(await vault.supportsChannels(), false);
   assert.deepEqual(vault.channel("thegove/availabooks-author"), { app: "thegove/availabooks-author" });
 });
+
+test("mcpUrl is the connected cloud's address, else the remembered one, plus /mcp", () => {
+  assert.equal(createVault({ hub: "https://cloud-hub.cotc.workers.dev" }).mcpUrl, "https://cloud-hub.cotc.workers.dev/mcp");
+  assert.equal(createVault({ hub: "https://cloud-hub.cotc.workers.dev/" }).mcpUrl, "https://cloud-hub.cotc.workers.dev/mcp");
+  assert.equal(createVault({ hub: null, lastHub: "cotc" }).mcpUrl, "https://cloud-hub.cotc.workers.dev/mcp");
+  assert.equal(createVault({ hub: null, lastHub: "https://usemycloud-hub.old.workers.dev" }).mcpUrl, "https://usemycloud-hub.old.workers.dev/mcp");
+  assert.equal(createVault({ hub: null, lastHub: "" }).mcpUrl, "");
+});

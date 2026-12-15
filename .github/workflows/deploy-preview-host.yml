@@ -1,0 +1,65 @@
+name: Deploy preview.availabooks.org
+
+# Where Author Tools shows book previews (author/preview-host/): static files on Cloudflare, like
+# availabooks.org, on an origin of their own so a previewed book's scripts can't reach Author Tools or
+# the author's GitHub token. Deploys on a push to main that changes it, or by hand. The first deploy
+# makes the custom domain preview.availabooks.org (the zone is on Cloudflare). Needs the repository
+# secret CLOUDFLARE_API_TOKEN the other deploys use (Workers Scripts: Edit, and Workers Routes / DNS on
+# availabooks.org for the custom domain, as publish.availabooks.org needed).
+on:
+  push:
+    branches: [main]
+    paths:
+      - author/preview-host/**
+      - .github/workflows/deploy-preview-host.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-preview-host
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: author/preview-host
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install
+        run: npm ci
+        working-directory: .
+
+      - name: Test
+        run: npm test -w author
+        working-directory: .
+
+      # npx runs from the npm package folder (author/): name this folder's config by its full path, or
+      # wrangler uses Author Tools' (author/wrangler.jsonc).
+      - name: Deploy
+        run: npx wrangler deploy --config "$PWD/wrangler.jsonc" --domain preview.availabooks.org
+
+      - name: Check it answers
+        run: |
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' https://preview.availabooks.org/sw.js || true)
+            [ "$code" = 200 ] && exit 0
+            sleep 10
+          done
+          echo "::error::https://preview.availabooks.org/sw.js answered HTTP $code: previews in Author Tools won't show until it loads."
+          exit 1

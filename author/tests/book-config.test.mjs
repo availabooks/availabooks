@@ -75,3 +75,25 @@ test("Set as heading / body voice changes only that voice, keeping the file's la
   assert.throws(() => withNarrationVoice(text, "body", "bad voice!"), /voice id/);
   assert.throws(() => withNarrationVoice("{ oops", "body", "x"), /valid JSON/);
 });
+
+test("a chapter's title changes in every version, and nothing else does", async () => {
+  const { withChapterTitle } = await import("../js/book-config.js");
+  const text = `{
+  "title": "Book",
+  "authors": ["A", "B"],
+  "versions": {
+    "full": { "chapters": [
+      { "id": "welcome", "title": "Welcome", "filename": "1.html" },
+      { "id": "figures", "title": "Figures", "filename": "2.html" }
+    ] },
+    "short": { "chapters": [ { "id": "welcome", "title": "Welcome", "filename": "1.html" } ] }
+  }
+}
+`;
+  const out = withChapterTitle(text, "full", "1.html", 'A "new" title');
+  assert.equal(out, text.replaceAll('"Welcome"', '"A \\"new\\" title"'));
+  assert.equal(JSON.parse(out).versions.short.chapters[0].title, 'A "new" title');
+  assert.equal(JSON.parse(out).versions.full.chapters[1].title, "Figures");
+  assert.equal(withChapterTitle(text, "full", "9.html", "X"), null);
+  assert.throws(() => withChapterTitle(text, "full", "1.html", "  "), /needs a title/);
+});

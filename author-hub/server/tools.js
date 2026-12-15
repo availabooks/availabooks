@@ -13,6 +13,11 @@ export const AUTHOR_TOOLS_ORIGIN = "https://author.availabooks.org";
 // The messages Author Tools answers (author/js/assistant-channel.js).
 export const PREVIEW_REQUEST = "preview.request";
 export const PREVIEW_REPLIES = ["preview.result", "preview.error"];
+// What the package tells an open Author Tools tab so the author can watch the AI work (author/js/ai-presence.js). They
+// are announcements: nothing waits for a reply, and a tab that isn't open just misses them.
+export const AI_FOCUS = "ai.focus";
+export const AI_EDITED = "ai.edited";
+const PRESENCE_TTL = 120; // seconds an announcement waits for a tab to pick it up
 const WAIT_MS = 25_000; // the longest the hub waits for one reply
 const REQUEST_TTL = 600; // seconds a request waits for a tab to pick it up
 export const MANUSCRIPT = "manuscript";
@@ -80,6 +85,16 @@ export function authorToolsChannel(env) {
   } catch {
     return null; // not_companion: deployed without code.json's companions
   }
+}
+
+/**
+ * The name the AI gives itself, for Author Tools to show ("Claude", "ChatGPT"): the hub doesn't say which AI is calling.
+ * Letters, digits, spaces and a few marks, up to 40; anything else leaves it out and Author Tools says "Your AI".
+ */
+export function cleanAiName(value) {
+  if (typeof value !== "string") return undefined;
+  const name = value.replace(/[^\p{L}\p{N} .+_-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 40);
+  return name || undefined;
 }
 
 const text = (value, max) => (typeof value === "string" ? value.slice(0, max) : undefined);
@@ -222,12 +237,34 @@ export function makeTools({ createGitHub, fetch: fetchImpl }) {
     }
   }
 
+  /**
+   * Tells the author's open Author Tools tab something the AI did, so they can see it. Best effort: the work is already
+   * done, so a failure here is logged, never thrown. Returns whether a tab was listening and took the message.
+   */
+  async function announce(env, type, body) {
+    const channel = authorToolsChannel(env);
+    if (!channel) return false;
+    try {
+      const presence = await channel.presence();
+      if (!presence?.listening) return false;
+      await channel.post(type, body, { ttlSeconds: PRESENCE_TTL });
+      return true;
+    } catch (err) {
+      console.error(`${type} announcement for ${body.repo} ${body.branch}:`, err?.message || err);
+      return false;
+    }
+  }
+
   async function requireBranch(gh, repo, branch) {
     const head = await gh.headSha(repo, branch);
     if (!head) throw new ToolError(`${repo} has no branch ${branch}. list_branches shows its branches; create_branch makes one.`);
     return head;
   }
 
+  const AI_ARG = {
+    type: "string",
+    description: 'Your own name, such as "Claude" or "ChatGPT", so the author sees which AI is working in Author Tools. Optional.',
+  };
   const repoArg = { type: "string", description: 'The book\'s repository, "owner/name".' };
   const branchArg = (what) => ({ type: "string", description: `${what} Defaults to ${MANUSCRIPT}.` });
 
@@ -380,10 +417,11 @@ export function makeTools({ createGitHub, fetch: fetchImpl }) {
           text: { type: "string", description: "The file's whole new text." },
           sha: { type: "string", description: "The sha read_file returned. Leave out to create a new file." },
           message: { type: "string", description: "The commit message." },
+          ai: AI_ARG,
         },
         required: ["repo", "branch", "path", "text"],
       },
-      async handler({ repo, branch, path, text, sha, message }, { env }) {
+      async handler({ repo, branch, path, text, sha, message, ai }, { env }) {
         const gh = github(env);
         checkRepo(repo);
         checkWorkingBranch(branch);
@@ -405,6 +443,7 @@ export function makeTools({ createGitHub, fetch: fetchImpl }) {
         });
         if (!result) return { repo, branch, path, unchanged: true, sha: sha || null };
         await logActivity(env, { tool: "write_file", repo, branch, path, commit: result.commitSha });
+        await announce(env, AI_EDITED, { repo, branch, path, commit: result.commitSha, action: "write", ...(cleanAiName(ai) ? { ai: cleanAiName(ai) } : {}) });
         return { repo, branch, path, commit: result.commitSha, sha: result.files[path], preview: previewLink(repo, branch) };
       },
     },
@@ -420,10 +459,11 @@ export function makeTools({ createGitHub, fetch: fetchImpl }) {
           path: { type: "string", description: "The file's path." },
           sha: { type: "string", description: "The sha read_file returned." },
           message: { type: "string", description: "The commit message." },
+          ai: AI_ARG,
         },
         required: ["repo", "branch", "path", "sha"],
       },
-      async handler({ repo, branch, path, sha, message }, { env }) {
+      async handler({ repo, branch, path, sha, message, ai }, { env }) {
         const gh = github(env);
         checkRepo(repo);
         checkWorkingBranch(branch);
@@ -436,7 +476,50 @@ export function makeTools({ createGitHub, fetch: fetchImpl }) {
           return { message: message || `Delete ${path}`, remove: [path] };
         });
         await logActivity(env, { tool: "delete_file", repo, branch, path, commit: result?.commitSha || null });
+        await announce(env, AI_EDITED, { repo, branch, path, commit: result?.commitSha || null, action: "delete", ...(cleanAiName(ai) ? { ai: cleanAiName(ai) } : {}) });
         return { repo, branch, path, deleted: true, commit: result?.commitSha || null };
+      },
+    },
+    {
+      name: "focus",
+      title: "Show the author what you're thinking about",
+      description:
+        "Highlights a paragraph in the author's open Author Tools preview, with a short note, so they can see what you're reading or about to " +
+        "change and join in. Call it before you work on a passage (with the chapter file, and the paragraph's opening words or the whole " +
+        "paragraph in `text`), and again when you move on. Call it with done: true when you're finished, so the highlight goes away. " +
+        "It changes nothing in the book, and does nothing if the author doesn't have Author Tools open and connected; write_file and " +
+        "delete_file show your edits there by themselves.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          repo: repoArg,
+          branch: { type: "string", description: "The branch you're working on." },
+          path: { type: "string", description: "The chapter file, such as chapters/03-joins.md." },
+          text: { type: "string", description: "The paragraph, or its first sentence or so: Author Tools finds it by its words." },
+          note: { type: "string", description: 'A few words on what you\'re doing, such as "adding an example with real tables".' },
+          ai: AI_ARG,
+          done: { type: "boolean", description: "True when you're finished with this passage or the whole job, to clear the highlight." },
+        },
+        required: ["repo", "branch", "path"],
+      },
+      annotations: { readOnlyHint: true },
+      async handler({ repo, branch, path, text: passage, note, done, ai }, { env }) {
+        checkRepo(repo);
+        checkBranchName(branch);
+        if (typeof path !== "string" || !path || path.length > 300 || path.includes("..")) throw new ToolError("path is the chapter file, such as chapters/03-joins.md.");
+        const body = {
+          repo,
+          branch,
+          path,
+          ...(done === true ? { done: true } : {}),
+          ...(cleanAiName(ai) ? { ai: cleanAiName(ai) } : {}),
+          ...(typeof passage === "string" && passage.trim() ? { text: passage.trim().slice(0, 600) } : {}),
+          ...(typeof note === "string" && note.trim() ? { note: note.trim().slice(0, 160) } : {}),
+        };
+        const shown = await announce(env, AI_FOCUS, body);
+        return shown
+          ? { status: done === true ? "cleared" : "shown" }
+          : { status: "no_tab", note: "Author Tools isn't open and connected to the author's cloud, so nothing was shown. Carry on: it changes nothing in the book." };
       },
     },
     {

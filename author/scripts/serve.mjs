@@ -1,6 +1,8 @@
 // Serves the app from this folder for local work, laid out as on GitHub Pages:
 // build/ is the repository's build library, and vendor/pandoc/ is build/vendor/pandoc/.
-//   npm run serve          (bundles first; then open http://localhost:8080/)
+// The preview site (preview-host/public/, preview.availabooks.org) is served on the next port, its own
+// origin as in production (preview-host/public/origins.js pairs the two).
+//   npm run serve          (bundles first; then open http://localhost:8080/; previews on :8081)
 //   node scripts/serve.mjs [port]
 // Service workers need a secure origin; localhost counts as one.
 
@@ -19,6 +21,7 @@ const MOUNTS = [
   ["/", root],
 ];
 const port = Number(process.argv[2] || process.env.PORT || 8080);
+const previewDir = join(root, "preview-host", "public");
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -34,25 +37,35 @@ const TYPES = {
   ".ico": "image/x-icon",
 };
 
-createServer(async (request, response) => {
-  const url = new URL(request.url, "http://localhost");
-  const pathname = decodeURIComponent(url.pathname);
-  const [prefix, base] = MOUNTS.find(([prefix]) => pathname.startsWith(prefix));
-  if (!base || pathname.includes("/node_modules/")) {
-    response.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
-    return;
-  }
-  let path = normalize(join(base, pathname.slice(prefix.length)));
-  if (!path.startsWith(base + sep) && path !== base) {
-    response.writeHead(403).end();
-    return;
-  }
-  try {
-    if ((await stat(path)).isDirectory()) path = join(path, "index.html");
-    const body = await readFile(path);
-    response.writeHead(200, { "Content-Type": TYPES[extname(path)] || "application/octet-stream", "Cache-Control": "no-store" });
-    response.end(body);
-  } catch {
-    response.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
-  }
-}).listen(port, () => console.log(`Author Tools at http://localhost:${port}/`));
+function serve(mounts) {
+  return async (request, response) => {
+    const url = new URL(request.url, "http://localhost");
+    const pathname = decodeURIComponent(url.pathname);
+    const [prefix, base] = mounts.find(([prefix]) => pathname.startsWith(prefix));
+    if (!base || pathname.includes("/node_modules/")) {
+      response.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
+      return;
+    }
+    let path = normalize(join(base, pathname.slice(prefix.length)));
+    if (!path.startsWith(base + sep) && path !== base) {
+      response.writeHead(403).end();
+      return;
+    }
+    try {
+      if ((await stat(path)).isDirectory()) path = join(path, "index.html");
+      const body = await readFile(path);
+      response.writeHead(200, {
+        "Content-Type": TYPES[extname(path)] || "application/octet-stream",
+        "Cache-Control": "no-store",
+      });
+      response.end(body);
+    } catch {
+      response.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
+    }
+  };
+}
+
+createServer(serve(MOUNTS)).listen(port, () => console.log(`Author Tools at http://localhost:${port}/`));
+createServer(serve([["/", previewDir]])).listen(port + 1, () =>
+  console.log(`Book previews at http://localhost:${port + 1}/`),
+);
