@@ -1,7 +1,7 @@
 // Tests js/ai-presence.js: reading the AI's announcements, finding the paragraph it names, and working out what it changed.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { changesBetween, cleanAiName, diffBlocks, findPassage, pageFor, readEdited, readFocus } from "../js/ai-presence.js";
+import { changesBetween, chapterAt, cleanAiName, connectPrompt, diffBlocks, findPassage, pageFor, readEdited, readFocus } from "../js/ai-presence.js";
 
 const chapter = (...blocks) => `---\ntitle: Joins\n---\n\n${blocks.join("\n\n")}\n`;
 
@@ -98,4 +98,31 @@ test("pageFor gives a one-version book's pages without a version folder, as the 
   };
   assert.equal(pageFor(texts, "chapters/02-joins.md", "1.html"), "2.html");
   assert.equal(pageFor(texts, "chapters/01-welcome.md"), "1.html");
+});
+
+test("chapterAt finds the chapter in view, or the first one from the contents", () => {
+  const texts = {
+    "config.json": JSON.stringify({ versions: { full: { chapters: [
+      { id: "welcome", title: "Welcome", filename: "1.html" },
+      { id: "joins", title: "Joining tables", filename: "2.html" },
+      { id: "extras", title: "Extras", filename: "Appendix C.html", appendix: true },
+    ] } } }),
+    "chapters/01-welcome.md": "## Welcome {#welcome}\n\nHi.",
+    "chapters/02-joins.md": "## Joining *tables*\n\nText.",
+    "chapters/03-extras.md": "No heading here",
+  };
+  assert.deepEqual(chapterAt(texts, "2.html"), { path: "chapters/02-joins.md", title: "Joining tables", heading: "Joining tables" });
+  assert.equal(chapterAt(texts, "index.html").path, "chapters/01-welcome.md");
+  assert.equal(chapterAt(texts, "").heading, "Welcome");
+  assert.deepEqual(chapterAt(texts, "Appendix%20C.html"), { path: "chapters/03-extras.md", title: "Extras", heading: "Extras" });
+  assert.equal(chapterAt({ "config.json": "nope" }, "1.html"), null);
+});
+
+test("connectPrompt names the book, the draft and the chapter, and asks for a focus", () => {
+  const chapter = { path: "chapters/02-joins.md", title: "Joining tables", heading: "Joining tables" };
+  const text = connectPrompt({ repo: "me/sql", branch: "claude/x", chapter });
+  for (const part of ['"me/sql"', '"claude/x"', 'viewing the chapter "Joining tables"', "focus tool", "- path: chapters/02-joins.md", "- text: Joining tables", "- ai: your own name", "Don't change anything"]) {
+    assert.ok(text.includes(part), part);
+  }
+  assert.ok(!connectPrompt({ repo: "me/sql", branch: "b", chapter: null }).includes("- path:"), "no chapter, no path");
 });

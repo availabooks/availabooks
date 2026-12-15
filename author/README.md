@@ -5,12 +5,13 @@ writes with their own AI assistant (such as Claude Code on the web), which edits
 app the author previews any branch, publishes, keeps the book's AI instructions current, and manages narration. It
 replaces the VS Code extension (`book-tools/author/vscode`) and the audio manager.
 
-The page is eight numbered steps that open and close: **1 Connect** (the author connects their UseMyCloud cloud, which
-makes the GitHub calls for the page), **2 Choose the book**, then for that book **3 Configure** (`config.json`, `AGENTS.md` and the AI
-instructions), **4 Chapters** (edit the chapter markdown directly), **5 Preview**, **6 Publish** (merge, stage and
-publish), **7 Audio**, and **8 Activity log**. Once a book is open, Connect and Choose fold away, and a bar at the top
-holds the book's links and the branch that Configure, Chapters, Preview and Merge work on. Which steps are open is
-remembered between visits.
+The page is a few screens, chosen by the address's hash so Back and reload work (`js/views.js`): **Sign in** (the author connects their
+UseMyCloud cloud, which holds their GitHub token and makes the GitHub calls for the page), **Your books** (a shelf with each
+book's status, and Start a new book), and, for one book, tabs for its **Overview** (the one next step, the chapters,
+the author's AI, narration), **Chapters** (edit chapter markdown directly), **Preview and publish** (the book as readers
+see it, editable in place; then Publish), **Narration**, and **Settings** (the book in brief, Your AI, Advanced, and
+Book details). A header pill on every screen says "Ready for your AI" while this tab is listening, and "<the AI's name> is connected" once the AI has been heard.
+Screens that wait for data show glowing placeholder shapes (`js/skeleton.js`), never a bare spinner.
 
 A repository is a book when its `config.json` has a numeric top-level `"availabooksVersion"` (now `1`). Choose the
 book lists only those; New book adds it, and the build's check warns when it's missing.
@@ -63,8 +64,11 @@ be published.
 
 | Path | What it is |
 | --- | --- |
-| `index.html`, `js/app.js`, `css/app.css` | The app: the eight steps above, and New book |
-| `js/steps-ui.js` | Opens, closes, disables and remembers the numbered steps |
+| `index.html`, `js/app.js`, `css/app.css` | The app: the screens above, signing in, the book's header and branch, and Start a new book |
+| `js/views.js` | The router: `#/sign-in`, `#/books`, `#/book/<owner>/<repo>/<tab>`; one screen shown at a time |
+| `js/views/book-home.js`, `js/book-home.js`, `js/book-status.js` | The Overview tab and the Your books shelf: a book's status and its one next step (written, preview, publish), worked out from its branches in code with no DOM (tested in Node) and drawn with placeholders while the facts load |
+| `js/skeleton.js` | The glowing placeholder shapes every screen shows while its data loads |
+| `js/steps-ui.js`, `js/steps.js` | The progress list a build or publish shows as it runs |
 | `js/deep-link.js` | Links that open one book on one branch (`?repo=owner/book&branch=…&step=preview&build=1`), read once at sign-in. The authoring package's `preview` tool (`../author-hub/`) makes them |
 | `js/assistant-channel.js` | Builds previews the AI assistant asks for over a useMyCloud channel from the authoring package (`../author-hub/`), and replies with the check's results. Needs the `channel` scope, which the page asks for only after the hub says it has channels (0.27.0 or later) and the author chooses Allow previews |
 | `js/vendor/usemycloud.js` | The useMyCloud client SDK (0.8.0), copied from `useMyCloud/packages/client-sdk/src/usemycloud.js` |
@@ -80,7 +84,7 @@ be published.
 | `js/publish-plan.js` | Where a book stands on the way out: each timeline step done, next, in progress or locked |
 | `js/views/settings.js` | Settings: the book in brief, Your AI (the house style, updated in one click, and "always remember" notes saved into `AGENTS.md`), and Advanced (branch, separate publish steps, the raw `config.json` and `AGENTS.md` editors, sign out) |
 | `js/views/preview-edit.js` | Editing in the preview: Read and Edit on the Preview tab. A paragraph, heading, list or caption (including those inside learning objectives and callouts) is edited in place; a heading's number stays the build's, and the toolbar moves a heading up or down a level; a link opens a card to open, change or remove it, or make a QR code of it (in Availabooks' colours, copied or downloaded as a PNG); Tab moves to the next thing to edit. Tables edit cell by cell, with rows and columns added and deleted from the toolbar (saved as pipe tables); Enter starts a new paragraph; Picture adds an image file to `images/` and a figure after the block, in one commit when its HTML turns back into the same markdown (checked with pandoc in the build worker); anything else opens as text beside the preview. Each change saves a moment later as one commit to the draft previewed, changing only that block, so an AI's edits elsewhere are kept; if the AI changed the same block, the author picks which to keep. Previewing the book itself, Edit starts a draft, `draft-<login>` |
-| `js/ai-presence.js`, `js/views/preview-ai.js`, `preview-host/public/book-ai.js` | Watching the AI work in the preview. The authoring package announces over the channel which paragraph the assistant is thinking about (`focus`) and which file it saved (`write_file`); Author Tools shows the paragraph glowing with the assistant's note, shows what the assistant saved typed out where it went (found by diffing the chapter's blocks, `diffBlocks`), and lists each change with Undo in a card beside the preview. An assistant that pushes straight to GitHub still shows up: the preview checks for new writing every 10 seconds. While the author types, new writing waits. `book-keys.js` puts each block's key on its element for both the editor and this |
+| `js/ai-presence.js`, `js/views/preview-ai.js`, `js/views/ai-pill.js`, `preview-host/public/book-ai.js` | Watching the AI work. The authoring package announces over the channel which paragraph the assistant is thinking about (`focus`) and what it saved (`write_file`, `delete_file`), each with the name the AI gave itself (`ai`; the hub doesn't say which AI is calling, so Author Tools says "Your AI" until it has one). A pill in the header says "Ready for your AI" while this tab is listening and "<AI> is connected" once the AI has been heard (the hub can't say whether an AI is attached, so only a message from it proves that). In the preview, the paragraph glows with the assistant's note, and the preview opens the chapter the AI is on (`pageFor`: pages are at the top of a one-version book, under a version folder otherwise). What it saved is typed out where it went (found by diffing the chapter's blocks, `diffBlocks`) and listed with Undo in a card beside the preview, which also has a Connect your AI window (`setAiConnection`, `connectPrompt`, `chapterAt`: connect your AI via UseMyCloud, then a prompt to paste into the AI that names the book, the draft and the chapter in view and asks it to select that chapter's title) and, when the AI is on another draft, offers "Show <draft>". When the AI saves, the new preview is built quietly: the one on screen stays, the card says "Building the preview", and the new one replaces it. An assistant that pushes straight to GitHub still shows up: the preview checks for new writing every 10 seconds. While the author types, new writing waits. `book-keys.js` puts each block's key on its element for both the editor and this |
 | `js/edit-blocks.js` | A chapter's top-level blocks (`splitBlocks`), the hidden `<!--ab-src:path:n-->` marks a preview is built with so each block on the page names its markdown (`markBlocks`), the blocks inside boxes of writing such as learning objectives and callouts (`allBlocks`, ids like `0.1`; tutor lessons and other boxes of settings stay whole), putting an edited block back where it is now (`replaceBlock`), figures, and footnotes and the build's links kept whole through an edit |
 | `js/views/book-details.js` | Book details: a form over `config.json` on `manuscript` (title, authors, subject, chapter word, description, cover picture, chapter order and titles, reader features, web address, reader version) that saves itself, with Undo and a card showing the book as readers see it |
 | `js/book-details.js` | The form's fields from `config.json`, and a save that changes only what the author changed (`applyDetails`), so an AI's edits made meanwhile are kept; the "Always remember" section of `AGENTS.md` |
@@ -93,7 +97,7 @@ be published.
 | `js/audio/` | Narration (moved from the audio manager): the book's clips in book order, each line with its words and an Upload button; the commit queue; the bridge both narration extensions call (`listClips`, `queueClip`, `readJson`/`writeJson` for `narration.json` and `pronunciations.json`, and for Page Narration `readConfigNarration` and `setNarrationVoice`, which read and commit `config.json`'s voices on `manuscript`). The order comes from `clip-order.json`, which the build writes and Stage saves on the `site` branch, so it matches the staged book |
 | `../build/` | **The book build library** (package `availabooks-build`): book files in, site files out. Runs in browsers and Node. `build/index.js` describes it. The page loads it at `build/` through an import map |
 | `../instructions/` | What AI assistants follow: `skill/` (installed as `.claude/skills/availabooks/`), `agents-block.md` (the managed part of each book's `AGENTS.md`), `new-book/` (a new book's starter files), `workflows/` (the workflows Author Tools installs in book repositories) |
-| `../extension/` | The VoiceWave Narration Chrome extension, which sends clips to the Audio step |
+| `../extension/` | The VoiceWave Narration Chrome extension, which sends clips to the Narration tab |
 | `../page-narration/` | The Page Narration Chrome extension: narration marks, clip counts and one-click clips on the staged book's pages, and the voice chooser that saves the book's voices in `config.json` |
 | `scripts/` | `bundle` (makes `gen/`) and `serve`. The build's own scripts are in `../build/scripts/` |
 | `tests/` | `npm test`; `tests/browser/*.html` are smoke tests to open in a browser |

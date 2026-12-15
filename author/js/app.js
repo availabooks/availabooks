@@ -32,7 +32,7 @@ import { requestDeploy, watchLive } from "./live-watch.js";
 import { readDeepLink, withoutDeepLink } from "./deep-link.js";
 import { answerPreviewRequests, packageIdFor } from "./assistant-channel.js";
 import { renderAiPill as renderPill } from "./views/ai-pill.js";
-import { AI_EDITED, AI_FOCUS, announce as announceAi, bus as aiBus, connectedAiName } from "./ai-presence.js";
+import { AI_EDITED, AI_FOCUS, announce as announceAi, aiHeardAt, bus as aiBus, connectedAiName } from "./ai-presence.js";
 import { PAGES_WORKFLOW, installedVersion, managedBlock, newBookFiles, slugify } from "./instructions.js";
 
 // JSON: repo -> { pushedAt, isBook }. Checked again when the repository is pushed to.
@@ -1123,9 +1123,10 @@ function stopAssistantNow() {
 }
 
 function renderAiPill() {
-  renderPill(Boolean(stopAssistant), connectedAiName());
+  renderPill(Boolean(stopAssistant), connectedAiName(), aiHeardAt());
 }
 aiBus.addEventListener("name", renderAiPill);
+aiBus.addEventListener("heard", renderAiPill);
 
 let channelsChecked = null; // the hub whose channel support was checked, and the answer
 async function renderAssistant() {

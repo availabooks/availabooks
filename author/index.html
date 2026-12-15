@@ -197,6 +197,47 @@
         </div>
       </dialog>
 
+      <dialog id="ai-connect" class="dialog" aria-labelledby="aic-heading">
+        <div class="dialog-head">
+          <div>
+            <h2 id="aic-heading" class="display">Connect your AI</h2>
+          </div>
+          <button type="button" id="aic-close" class="icon-btn close-btn" aria-label="Close">×</button>
+        </div>
+        <ol class="connect-steps">
+          <li>
+            <b>Connect your AI via UseMyCloud.</b> Add your cloud to your AI as a connector (your cloud's address plus
+            <code>/mcp</code>) and install the Availabooks author app. Skip this if it's done.
+            <div id="watch-connect-page" hidden>
+              <form id="watch-connect-form" hidden>
+                <p>This page isn't connected to your cloud yet.</p>
+                <input id="watch-hub" placeholder="Your cloud name" autocomplete="off" aria-label="Your cloud name" />
+                <button type="submit" class="primary">Connect and allow</button>
+                <p id="watch-connect-error" class="error"></p>
+              </form>
+              <div id="watch-connect-allow" hidden>
+                <p>Allow your AI to show its work on this page.</p>
+                <button id="watch-allow" type="button" class="primary">Allow</button>
+                <p id="watch-allow-error" class="error"></p>
+              </div>
+              <p id="watch-connect-install" hidden>
+                Update your cloud to 0.27.0 or later, install the Availabooks author app
+                (<code>code:@thegove/availabooks-author</code>) with your GitHub token, then reopen this window.
+              </p>
+            </div>
+          </li>
+          <li>
+            <b>Paste this into your AI.</b> It asks your AI to select the chapter you're viewing.
+            <textarea id="aic-prompt" readonly rows="13" aria-label="What to paste into your AI"></textarea>
+            <div class="button-row">
+              <button id="aic-copy" type="button" class="primary">Copy</button>
+              <span id="aic-copied" class="hint" role="status"></span>
+            </div>
+          </li>
+        </ol>
+        <p id="aic-status" class="ai-now" role="status"><span class="ai-dot" aria-hidden="true"></span><span id="aic-status-text">Waiting for your AI…</span></p>
+      </dialog>
+
       <!-- One book. Its sections below are still the numbered steps; later rounds turn them into the book's own screens. -->
       <section class="view" data-view="book" hidden>
         <header class="book-head">
@@ -419,34 +460,9 @@
                 <ul id="watch-changes" class="ai-changes" hidden></ul>
                 <button id="watch-clear" type="button" class="link-button" hidden>Clear the marks in the preview</button>
                 <p id="watch-hint" class="hint">
-                  Ask your AI for changes in its own window and watch them appear here. You can keep editing anywhere else; if you
-                  both change the same paragraph, you choose which version to keep.
+                  Ask your AI for changes and watch them appear here.
                 </p>
-                <details id="watch-connect" class="ai-connect" hidden>
-                  <summary>Connect your AI so you can watch it work here</summary>
-                  <form id="watch-connect-form" hidden>
-                    <p>
-                      This page isn't connected to your cloud yet (you signed in with a GitHub token). Connect it, and allow your AI to show its
-                      work here, in one step.
-                    </p>
-                    <input id="watch-hub" placeholder="Your cloud name" autocomplete="off" aria-label="Your cloud name" />
-                    <button type="submit" class="primary">Connect my cloud and allow my AI</button>
-                    <p id="watch-connect-error" class="error"></p>
-                  </form>
-                  <div id="watch-connect-allow" hidden>
-                    <p>
-                      Your cloud is connected, and the Availabooks author app can pass messages to this page once you allow it. Then your AI
-                      can show which paragraph it's thinking about and type its changes out here.
-                    </p>
-                    <button id="watch-allow" type="button" class="primary">Allow your AI to show its work here</button>
-                    <p id="watch-allow-error" class="error"></p>
-                  </div>
-                  <ol id="watch-connect-install" hidden>
-                    <li>Your cloud needs to be version 0.27.0 or later. In it, install the Availabooks author app (<code>code:@thegove/availabooks-author</code>) and paste your GitHub token into its settings.</li>
-                    <li>Add your cloud's address followed by <code>/mcp</code> to your AI as a connector, as your cloud's dashboard shows under AI assistants.</li>
-                    <li>Come back to this page. It says "Connected through your cloud" when your AI can reach it.</li>
-                  </ol>
-                </details>
+                <button id="watch-connect-open" type="button" class="primary" hidden>Connect your AI</button>
               </section>
               <section id="edit-card" class="card edit-card" aria-labelledby="edit-title" hidden>
                 <h3 id="edit-title">Editing</h3>

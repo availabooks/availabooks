@@ -33,7 +33,7 @@ keeps none of it.
 | --- | --- |
 | `runtime/` | What every book page loads: the template, styles, `system.js`, the reader store, notes, narration and the practice components. `system/` is served as `/dev/`; `stable/` is a frozen copy of the last stable files from availabooks/book-tools; `modules/` holds the sources Vite bundles into `system/` |
 | `build/` | The book build library: book files in, site files out, with pandoc.wasm. Runs in the author's browser and in Node |
-| `author/` | The author app: preview any branch, merge into `manuscript`, stage and publish, keep the book's AI instructions current, narrate ([author.md](author.md)) |
+| `author/` | The author app: preview any branch and edit it in place, watch the author's own AI work in the preview, merge into `manuscript`, stage and publish, keep the book's AI instructions current, narrate ([author.md](author.md)) |
 | `site/` | Assembles and deploys availabooks.org from the listed books' `published` branches ([site.md](site.md)) |
 | `publisher/` | publish.availabooks.org: starts that deploy when an author publishes |
 | `instructions/` | What AI assistants follow when writing a book, installed into book repos, and the workflows Publish installs |

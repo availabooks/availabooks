@@ -186,6 +186,10 @@ input:not([type]) {
 .ai-pill[hidden] { display: none; }
 .ai-pill .ai-avatar { width: 28px; height: 28px; font-size: 0.8rem; }
 .ai-pill .ai-dot { margin-top: 0; }
+/* Listening, but no AI heard yet: quiet, not "connected". */
+.ai-pill.waiting { background: #f3f4f7; border-color: #e1e4ea; color: #5b6477; }
+.ai-pill.waiting .ai-avatar { background: #aab1bf; }
+.ai-pill.waiting .ai-dot { animation: none; background: #c9cfdb; }
 
 #user-box {
   display: inline-flex;
@@ -2979,3 +2983,12 @@ label.button.small-button {
 .link-button { font: inherit; font-size: 14px; color: #2357c6; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; align-self: flex-start; }
 @keyframes ai-pulse { 0% { box-shadow: 0 0 0 0 rgba(124, 77, 220, 0.5); } 70% { box-shadow: 0 0 0 8px rgba(124, 77, 220, 0); } 100% { box-shadow: 0 0 0 0 rgba(124, 77, 220, 0); } }
 @media (prefers-reduced-motion: reduce) { .ai-dot { animation: none; } }
+
+/* The connect-your-AI window. */
+.connect-steps { margin: 0 0 1rem; padding-left: 1.25rem; display: flex; flex-direction: column; gap: 1.1rem; line-height: 1.5; }
+.connect-steps li > b { display: block; }
+.connect-steps form, .connect-steps ol { margin-top: 0.75rem; }
+.connect-steps textarea { display: block; width: 100%; margin: 0.6rem 0; padding: 0.6rem 0.75rem; font: 0.85rem/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px solid var(--line); border-radius: 8px; background: #f8f9fb; color: var(--ink); resize: vertical; }
+#aic-status { margin: 0; padding: 0.6rem 0.8rem; border-radius: 10px; background: #f3effd; }
+#aic-status:not(.active) .ai-dot { animation: none; background: #c9cfdb; }
+#watch-connect-open.primary { align-self: flex-start; }
