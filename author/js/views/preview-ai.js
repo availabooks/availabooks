@@ -233,7 +233,7 @@ export function createPreviewAi(app) {
     const active = s.connection === "ready" && Date.now() - s.lastActive < 120_000;
     card.classList.toggle("active", active);
     $("watch-sub").textContent =
-      s.connection === "ready" ? "Connected" : s.connection === "unknown" ? "" : "Not connected";
+      s.connection === "ready" ? (s.heardAt ? "Connected" : "Waiting for your AI") : s.connection === "unknown" ? "" : "Not connected";
     // Connecting: a button opens the steps and the prompt; once the AI has been heard it's a quiet link instead.
     const heard = s.heardAt > 0;
     const open = $("watch-connect-open");

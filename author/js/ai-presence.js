@@ -226,6 +226,9 @@ export function changesBetween(oldTexts, newTexts) {
 }
 
 let lastAiName = "";
+let lastHeard = 0;
+/** When the AI last announced anything (a focus or a save), or 0 if it hasn't: the only proof an AI is on the other end. */
+export const aiHeardAt = () => lastHeard;
 /** What the connected AI called itself, or "" until it has (the hub doesn't say which AI is calling). */
 export const connectedAiName = () => lastAiName;
 
@@ -238,6 +241,10 @@ const STALE_MS = 60_000; // a focus older than this (a message a reconnect repla
  * @param {(text: string, kind?: string) => void} log
  */
 export function announce(msg, log = () => {}, now = Date.now()) {
+  if (msg.type === AI_FOCUS || msg.type === AI_EDITED) {
+    lastHeard = now;
+    bus.dispatchEvent(new CustomEvent("heard"));
+  }
   // Whichever AI spoke last is the one to name: its own name, once it has given one.
   if ((msg.type === AI_FOCUS || msg.type === AI_EDITED) && cleanAiName(msg.body?.ai)) {
     lastAiName = cleanAiName(msg.body.ai);

@@ -186,6 +186,10 @@ input:not([type]) {
 .ai-pill[hidden] { display: none; }
 .ai-pill .ai-avatar { width: 28px; height: 28px; font-size: 0.8rem; }
 .ai-pill .ai-dot { margin-top: 0; }
+/* Listening, but no AI heard yet: quiet, not "connected". */
+.ai-pill.waiting { background: #f3f4f7; border-color: #e1e4ea; color: #5b6477; }
+.ai-pill.waiting .ai-avatar { background: #aab1bf; }
+.ai-pill.waiting .ai-dot { animation: none; background: #c9cfdb; }
 
 #user-box {
   display: inline-flex;
