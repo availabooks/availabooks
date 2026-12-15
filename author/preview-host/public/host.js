@@ -61,15 +61,39 @@ async function store({ id, files, keep }) {
   );
 }
 
-/** The page a preview opens on: its first, or (after an undo, say) the one the author was on. */
+/**
+ * The page of this build that `open` names, as the build has it, or null. `open` is an address from the book's last page
+ * (percent-encoded: "Appendix%20C.html"); the build lists pages by their file names ("Appendix C.html"). Either spelling
+ * matches, and a page that is only in another case does too.
+ */
+export function pageIn(files, open) {
+  if (typeof open !== "string" || !open) return null;
+  let decoded = open;
+  try {
+    decoded = decodeURIComponent(open);
+  } catch {
+    // Not valid encoding: tried as it is.
+  }
+  const paths = files.map(([path]) => path).filter((path) => /\.html$/i.test(path));
+  const wanted = [open, decoded];
+  return (
+    paths.find((path) => wanted.includes(path)) ||
+    paths.find((path) => wanted.some((w) => w.toLowerCase() === path.toLowerCase())) ||
+    null
+  );
+}
+
+/** The page a preview opens on: the one the author was on (after an undo, or the AI's new writing), if this build has it; else its first. */
 function showBook(id, open = null, files = []) {
   book.hidden = false;
-  // The page asked for, when this build has it: the build may not have a page the old one did (a chapter renamed or
-  // removed), and a missing one would show "This preview isn't here any more".
-  const has = !files.length || files.some(([path]) => path === open);
-  if (typeof open === "string" && !has) console.warn(`The page ${open} isn't in this preview any more, so it opens on its first page.`);
-  const page = typeof open === "string" && has && /^[\w-]+(\/[\w.-]+)*\.html$/.test(open) ? open : "index.html";
-  book.src = new URL(`/p/${id}/${page}`, location.origin).href;
+  const found = pageIn(files, open);
+  if (open && !found) {
+    // Say what was asked for and what there was, so a page that goes missing can be traced.
+    const pages = files.map(([path]) => path).filter((path) => /\.html$/i.test(path));
+    console.warn(`The page ${JSON.stringify(open)} isn't in this preview, so it opens on its first page. This build's pages: ${pages.slice(0, 40).join(", ")}`);
+  }
+  const page = found && !found.split("/").includes("..") ? found : "index.html";
+  book.src = new URL(`/p/${id}/${page.split("/").map(encodeURIComponent).join("/")}`, location.origin).href;
 }
 
 async function show(data) {

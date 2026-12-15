@@ -141,7 +141,7 @@ export function pageFor(texts, path, reading) {
   const order = current ? [current, ...versions.filter((v) => v !== current)] : versions;
   for (const version of order) {
     const entry = (config.versions[version].chapters || []).find((c) => typeof c?.id === "string" && baseFor(c.id) === file[1]);
-    if (entry && /^[\w.-]+\.html$/.test(String(entry.filename))) return flat ? entry.filename : `${version}/${entry.filename}`;
+    if (entry && /^[^/\\?#]+\.html$/.test(String(entry.filename)) && entry.filename !== "..html") return flat ? entry.filename : `${version}/${entry.filename}`;
   }
   return null;
 }

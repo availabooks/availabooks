@@ -202,11 +202,11 @@ addEventListener("message", (event) => {
   } else if (data.type === "ab-ai-written" && Array.isArray(data.blocks)) {
     const blocks = data.blocks.filter((b) => b && typeof b.key === "string").slice(0, 200).map((b) => ({ key: b.key, kind: b.kind === "added" ? "added" : "changed" }));
     tell({ type: "ab-ai-written-shown", keys: written({ blocks, name, scroll: data.scroll === true }), page: location.pathname });
-  } else if (data.type === "ab-ai-go" && /^([\w-]+\/)?[\w.-]+\.html$/.test(String(data.page))) {
+  } else if (data.type === "ab-ai-go" && /^([^/\\?#]+\/)?[^/\\?#]+\.html$/.test(String(data.page)) && !String(data.page).includes("..")) {
     // The chapter the AI is on, in this preview: /p/<preview>/<version>/<file>.
     // Only to a page that is there: a missing one would replace the book with "This preview isn't here any more".
     const [, p, preview] = location.pathname.split("/");
-    const target = `/p/${preview}/${data.page}`;
+    const target = `/p/${preview}/${String(data.page).split("/").map(encodeURIComponent).join("/")}`;
     if (p === "p" && preview) {
       fetch(target, { method: "GET" }).then(
         (res) => {
