@@ -8,7 +8,7 @@
 //
 // Nothing here changes the book. Undo saves an edit of the author's own, like any other.
 
-import { bus, changesBetween, findPassage, pageFor } from "../ai-presence.js";
+import { bus, changesBetween, chapterAt, connectPrompt, findPassage, pageFor } from "../ai-presence.js";
 import { previewMadeAt } from "../preview/host.js";
 
 const $ = (id) => document.getElementById(id);
@@ -39,6 +39,8 @@ export function createPreviewAi(app) {
     opened: false, // the connect steps have been opened for the author once
     lastActive: 0,
     focusTimer: 0,
+    heardAt: 0, // when the AI last announced anything (a focus or a save)
+    connectOpenedAt: 0, // when the connect window was opened, to tell an answer to its prompt from older news
     aiName: "", // what the AI called itself in its last announcement; "Your AI" until it says
     page: "", // the book page the author is on: /p/<preview>/<version>/<file>
     elsewhere: null, // { repo, branch, path, note, saved }: what the AI is on, when it isn't the book and branch shown
@@ -160,6 +162,7 @@ export function createPreviewAi(app) {
     const d = event.detail;
     s.lastActive = Date.now();
     if (d.ai) s.aiName = d.ai;
+    s.heardAt = Date.now();
     const built = app.built();
     console.info(`Your AI ${d.done ? "is done with" : "is on"} ${d.repo} ${d.branch} ${d.path}${d.note ? ` (${d.note})` : ""}.`);
     if (d.done) {
@@ -184,6 +187,7 @@ export function createPreviewAi(app) {
     const d = event.detail;
     s.lastActive = Date.now();
     if (d.ai) s.aiName = d.ai;
+    s.heardAt = Date.now();
     console.info(`Your AI saved ${d.path} on ${d.repo} ${d.branch}.`);
     if (!here(d)) {
       // Saved to another branch (or book) than the one shown: the card says so, with a way to see it.
@@ -230,20 +234,25 @@ export function createPreviewAi(app) {
     card.classList.toggle("active", active);
     $("watch-sub").textContent =
       s.connection === "ready" ? "Connected through your cloud" : s.connection === "unknown" ? "" : "Not connected to this page yet";
-    $("watch-connect").querySelector("summary").textContent =
-      s.connection === "connect" ? "Connect your cloud so your AI can show its work here" : "Connect your AI so you can watch it work here";
-
-    // Connecting: when the AI can't reach this page yet, the steps to do it.
+    // Connecting: a button opens the steps and the prompt; once the AI has been heard it's a quiet link instead.
+    const heard = s.heardAt > 0;
+    const open = $("watch-connect-open");
+    open.hidden = s.connection === "unknown";
+    open.className = heard ? "link-button" : "primary";
+    open.textContent = heard ? "Connection steps" : "Connect your AI";
+    // In the window: what this page still needs before its AI can reach it.
     const needsSteps = s.connection === "connect" || s.connection === "allow" || s.connection === "install";
-    $("watch-connect").hidden = !needsSteps;
-    // The first time there's something to do, the steps are open; after that it's the author's to open or close.
-    if (needsSteps && !s.opened) {
-      s.opened = true;
-      $("watch-connect").open = true;
-    }
+    $("watch-connect-page").hidden = !needsSteps;
     $("watch-connect-form").hidden = s.connection !== "connect";
     $("watch-connect-allow").hidden = s.connection !== "allow";
     $("watch-connect-install").hidden = s.connection !== "install";
+    const answered = s.heardAt >= s.connectOpenedAt && s.connectOpenedAt > 0;
+    $("aic-status").classList.toggle("active", answered);
+    $("aic-status-text").textContent = answered
+      ? `${s.aiName || "Your AI"} is connected${s.focus?.note ? ` and says: ${s.focus.note}` : ""}.${s.focus?.found ? " The chapter's title is selected in the preview." : ""}`
+      : needsSteps
+        ? "Finish the first step, then paste the prompt into your AI."
+        : "Waiting for your AI to answer…";
 
     const now = $("watch-now");
     const working = s.building || s.incoming;
@@ -308,6 +317,30 @@ export function createPreviewAi(app) {
     }
     render();
   }
+
+  /** Opens the connect window: the prompt names the book, the draft shown and the chapter in view. */
+  function openConnect() {
+    const built = app.built();
+    const repo = built?.repo || app.repo();
+    const branch = built?.branch || app.branch();
+    const chapter = built ? chapterAt(built.texts, s.page.replace(/^\/p\/[^/]+\//, "")) : null;
+    $("aic-prompt").value = connectPrompt({ repo, branch, chapter });
+    $("aic-copied").textContent = "";
+    s.connectOpenedAt = Date.now();
+    render();
+    $("ai-connect").showModal();
+  }
+  $("watch-connect-open").addEventListener("click", openConnect);
+  $("aic-close").addEventListener("click", () => $("ai-connect").close());
+  $("aic-copy").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText($("aic-prompt").value);
+      $("aic-copied").textContent = "Copied. Paste it into your AI.";
+    } catch (err) {
+      app.log(`Couldn't copy to the clipboard: ${err.message}`, "err");
+      $("aic-copied").textContent = "Your browser didn't let this page copy. Select the words and copy them yourself.";
+    }
+  });
 
   $("watch-elsewhere-show").addEventListener("click", () => {
     const e = s.elsewhere;
