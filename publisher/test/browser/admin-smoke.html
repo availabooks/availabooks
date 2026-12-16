@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Admin page smoke test</title>
+  <link rel="stylesheet" href="../../admin/admin.css" />
+  <!--
+    The admin page (admin/index.html and admin.js) with a stand-in for the admin's cloud and for the Worker's
+    /api, to look at without signing in. Serve the publisher folder (say, python -m http.server 8091 --directory publisher)
+    and open /test/browser/admin-smoke.html?case=<name>:
+      admin       signed in as an admin: the books, Authorize, Take off, Deploy
+      not-admin   signed in with a cloud that isn't an admin's
+      signed-out  the sign-in form
+  -->
+</head>
+<body>
+  <script type="module">
+    const which = new URLSearchParams(location.search).get("case") || "admin";
+    const hub = which === "not-admin" ? "https://cloud-hub.someone.workers.dev" : "https://cloud-hub.thegove.workers.dev";
+    localStorage.removeItem("usemycloud:session");
+    if (which !== "signed-out") localStorage.setItem("usemycloud:session", JSON.stringify({ hub, token: "t0k", scopes: ["data"] }));
+
+    // The real page's body.
+    const html = await (await fetch("../../admin/index.html")).text();
+    const body = new DOMParser().parseFromString(html, "text/html").body;
+    body.querySelectorAll("script").forEach((s) => s.remove());
+    document.body.prepend(...body.childNodes);
+
+    const books = [
+      { slug: "fithian", repository: "availabooks/fithian", source: "catalog", approved: { commit: "a1b2c3d4e5" }, live: "a1b2c3d4e5" },
+      { slug: "interpretation", repository: "availabooks/interpretation", source: "catalog", approved: null, live: "9f8e7d6c5b" },
+      { slug: "my-book", repository: "alice/my-book", source: "admin", by: "https://cloud-hub.thegove.workers.dev", at: "2026-12-16T18:00:00Z", approved: { commit: "77aa88bb99" }, live: null },
+    ];
+    const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+    window.fetch = async (url, init = {}) => {
+      const path = new URL(url, location.origin).pathname;
+      if (init.headers?.["X-Hub"] !== "https://cloud-hub.thegove.workers.dev") return json({ status: "not-admin" }, 403);
+      if (path === "/api/books" && (init.method || "GET") === "GET") return json({ admin: hub, books });
+      if (path === "/api/books" && init.method === "POST") {
+        const { repository, slug } = JSON.parse(init.body);
+        if (books.some((b) => b.slug === slug)) return json({ status: "slug-taken" }, 409);
+        const book = { slug, repository, source: "admin", by: hub, at: new Date().toISOString(), approved: null, live: null };
+        books.push(book);
+        return json({ status: "authorized", book });
+      }
+      if (path === "/api/books" && init.method === "DELETE") {
+        const { repository } = JSON.parse(init.body);
+        books.splice(books.findIndex((b) => b.repository === repository), 1);
+        return json({ status: "deploying" });
+      }
+      if (path === "/api/deploy") return json({ status: "deploying" });
+      return json({ error: "Not found" }, 404);
+    };
+    window.confirm = () => true;
+    await import("../../admin/admin.js");
+  </script>
+</body>
+</html>

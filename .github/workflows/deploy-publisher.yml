@@ -1,13 +1,13 @@
 name: Deploy publish.availabooks.org
 
-# The Worker that checks an author's authorization code when they publish a listed book, records the
-# approved build and starts "Deploy availabooks.org" (publisher/src/index.js). Deploys on a push that
-# changes publisher/, or by hand, then sets the Worker's secrets: GITHUB_TOKEN from the repository
-# secret PUBLISHER_GITHUB_TOKEN (a fine-grained token, resource owner availabooks, only
-# availabooks/availabooks, Actions: Read and write) and PUBLISH_CODE_SECRET from the repository secret
-# of that name (a long random string; publisher/scripts/issue-code.mjs makes codes with it). Run it by
-# hand after changing either secret. The first deploy makes the APPROVALS KV namespace, so
-# CLOUDFLARE_API_TOKEN needs Workers KV Storage: Edit.
+# The Worker behind publish.availabooks.org and admin.availabooks.org (publisher/): admins authorize books
+# at admin.availabooks.org, and Author Tools publishes authorized books through publish.availabooks.org,
+# which records the approved build and starts "Deploy availabooks.org". Deploys on a push that changes
+# publisher/, or by hand, then sets the Worker's GITHUB_TOKEN from the repository secret
+# PUBLISHER_GITHUB_TOKEN (a fine-grained token, resource owner availabooks, only availabooks/availabooks,
+# Actions: Read and write). Run it by hand after changing that secret. The first deploy makes the
+# APPROVALS KV namespace, so CLOUDFLARE_API_TOKEN needs Workers KV Storage: Edit.
+
 on:
   push:
     branches: [main]
@@ -35,7 +35,6 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: "56ae4ee353abdf6d3abb11acc10c1041"
       PUBLISHER_GITHUB_TOKEN: ${{ secrets.PUBLISHER_GITHUB_TOKEN }}
-      PUBLISH_CODE_SECRET: ${{ secrets.PUBLISH_CODE_SECRET }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,11 +62,3 @@ jobs:
       - name: No GitHub token yet
         if: env.PUBLISHER_GITHUB_TOKEN == ''
         run: echo "::warning::PUBLISHER_GITHUB_TOKEN isn't set, so the publisher can't start deploys yet. Add the repository secret, then run this workflow by hand."
-
-      - name: Set the code secret
-        if: env.PUBLISH_CODE_SECRET != ''
-        run: printf '%s' "$PUBLISH_CODE_SECRET" | npx wrangler secret put PUBLISH_CODE_SECRET
-
-      - name: No code secret yet
-        if: env.PUBLISH_CODE_SECRET == ''
-        run: echo "::warning::PUBLISH_CODE_SECRET isn't set, so no book can be published to availabooks.org (the publisher answers codes-off). Add the repository secret, then run this workflow by hand."

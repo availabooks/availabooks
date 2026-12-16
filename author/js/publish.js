@@ -4,11 +4,11 @@
 // author's own useMyCloud hub (publishToCloud), at
 // https://site-<name>.<their-subdomain>.workers.dev: that is where readers
 // find the book, and the copy to review. The same build is saved to the book's
-// site branch, a record in the repository of what is online. For a book
-// availabooks.org lists, publishing to availabooks.org
-// (publishToAvailabooks) takes an authorization code from AvailaBooks:
-// publish.availabooks.org checks it, approves that commit and deploys it, and
-// the published branch is pointed at it (github.com/availabooks/availabooks,
+// site branch, a record in the repository of what is online. A book an
+// AvailaBooks admin authorized (at admin.availabooks.org) can be published to
+// availabooks.org too (publishToAvailabooks): publish.availabooks.org checks
+// the book is authorized, approves that commit and deploys it, and the
+// published branch is pointed at it (github.com/availabooks/availabooks,
 // publisher/ and site/scripts/assemble.mjs). Books are no longer put on GitHub
 // Pages; a copy put there before stays as it was.
 
@@ -311,26 +311,23 @@ export async function publishToCloud({ gh, vault, repo, ignoreProblems = false, 
 }
 
 const PUBLISHER_MESSAGES = {
-  "code-missing": "Type the authorization code AvailaBooks gave you for this book.",
-  "code-wrong": "That code isn't right for this book. Check it, or ask AvailaBooks for a code for this book.",
-  "code-expired": "That code has expired. Ask AvailaBooks for a new one.",
-  "not-listed": "availabooks.org doesn't list this book. AvailaBooks lists a book before it can be published there.",
+  "not-listed": "AvailaBooks hasn't authorized this book for availabooks.org, or no longer does. Ask AvailaBooks if you'd like it there.",
   "not-staged": "availabooks.org couldn't find this build in your book's repository. Publish to your cloud again, then try again.",
-  "codes-off": "availabooks.org isn't taking books right now. Try again later, or ask AvailaBooks.",
+  "not-ready": "availabooks.org isn't taking books right now. Try again later, or ask AvailaBooks.",
   unreachable: "Couldn't reach availabooks.org's publisher. Check your connection and try again.",
 };
 
 /**
  * Publishes a listed book's saved build (the site branch) to availabooks.org. publish.availabooks.org
- * checks the code and approves that very commit, so readers there get exactly what is on the author's
+ * checks AvailaBooks authorized the book and approves that very commit, so readers there get exactly what is on the author's
  * cloud; then the published branch points at it. Builds nothing.
  * @param {object} options
- * @param {(repository: string, commit: string, code: string) => Promise<{ status: string, expires?: string }>} options.approve
+ * @param {(repository: string, commit: string) => Promise<{ status: string }>} options.approve
  *   live-watch.js requestApproval
  * @returns {Promise<{ slug: string, url: string, siteCommit: string, commit: string | null, builtAt: string | null,
- *   deploy: string, expires: string | null }>}
+ *   deploy: string }>}
  */
-export async function publishToAvailabooks({ gh, repo, code, approve, progress = () => {} }) {
+export async function publishToAvailabooks({ gh, repo, approve, progress = () => {} }) {
   const where = await publishTarget(repo, {}, { strict: true });
   if (where.target !== "availabooks") throw new PublishError(PUBLISHER_MESSAGES["not-listed"], { status: "not-listed" });
   progress("Reading the saved build…");
@@ -339,8 +336,8 @@ export async function publishToAvailabooks({ gh, repo, code, approve, progress =
   if (staged.slug !== where.slug) {
     throw new PublishError(`The saved build was made as '${staged.slug}', but availabooks.org lists this book as '${where.slug}'. Publish it to your cloud again.`);
   }
-  progress("Checking your code with availabooks.org…");
-  const answer = await approve(repo, staged.sha, code);
+  progress("Asking availabooks.org to take it…");
+  const answer = await approve(repo, staged.sha);
   if (!["deploying", "live", "approved"].includes(answer.status)) {
     throw new PublishError(PUBLISHER_MESSAGES[answer.status] || `availabooks.org's publisher answered "${answer.status}".`, { status: answer.status });
   }
@@ -353,6 +350,5 @@ export async function publishToAvailabooks({ gh, repo, code, approve, progress =
     commit: staged.commit,
     builtAt: staged.builtAt,
     deploy: answer.status,
-    expires: answer.expires || null,
   };
 }

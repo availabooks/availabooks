@@ -9,7 +9,8 @@
     new          an unlisted book, never published, cloud ready
     allow        the cloud has websites, but hasn't let Author Tools publish
     update       the cloud is too old
-    listed       a listed book on the cloud, availabooks.org optional (try a code: GOOD-CODE passes)
+    listed       a book AvailaBooks authorized, on the cloud: availabooks.org optional
+    revoked      the same, but AvailaBooks took the authorization back before Publish was clicked
     live         a listed book, on availabooks.org too
     draft        new writing on a draft of an unlisted book
   "Publish" runs the real publish over these stand-ins, which have no book to read, so it shows the
@@ -29,30 +30,29 @@
     import { createPublishView } from "../../js/views/publish.js";
 
     const which = new URLSearchParams(location.search).get("case") || "new";
-    const listed = which === "listed" || which === "live";
+    const listed = which === "listed" || which === "live" || which === "revoked";
     const repo = listed ? "availabooks/fithian" : "alice/my-book";
     const cloudUrl = listed ? "https://site-fithian.alice.workers.dev" : "https://site-my-book.alice.workers.dev";
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-    // availabooks.org: its catalog, its deploy.json, and publish.availabooks.org.
+    // availabooks.org: the listed books, its deploy.json, and publish.availabooks.org.
     const realFetch = window.fetch;
     window.fetch = async (url, init) => {
       const u = String(url);
       const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
-      if (u.endsWith("catalog.json")) return json({ books: [{ slug: "fithian", repository: "availabooks/fithian" }] });
+      if (u.endsWith("catalog.json") || u === "https://publish.availabooks.org/catalog") return json({ books: [{ slug: "fithian", repository: "availabooks/fithian" }] });
       if (u === "https://availabooks.org/deploy.json") return json({ books: { fithian: { published: which === "live" ? "s1" : "s0" } } });
       if (u === "https://publish.availabooks.org/") {
         await sleep(800);
-        const { code } = JSON.parse(init.body);
-        return code.replace(/\W/g, "").toUpperCase() === "GOODCODE"
-          ? json({ status: "deploying", slug: "fithian", expires: new Date(Date.now() + 30 * 86400000).toISOString() })
-          : json({ status: "code-wrong" }, 403);
+        const { repository, commit } = JSON.parse(init.body);
+        if (repository !== "availabooks/fithian" || commit !== "s1") return json({ status: "not-staged" }, 409);
+        return which === "revoked" ? json({ status: "not-listed" }, 404) : json({ status: "deploying", slug: "fithian" });
       }
       return realFetch(url, init);
     };
 
     let cloudRecord =
-      which === "new" || which === "allow" || which === "update" || which === "draft"
+      ["new", "allow", "update", "draft"].includes(which)
         ? null
         : { name: listed ? "fithian" : "my-book", url: cloudUrl, commit: "m1", builtAt: new Date(Date.now() - 3600_000).toISOString(), siteCommit: "s1" };
     let scopeGranted = !["allow", "update"].includes(which);
@@ -96,7 +96,7 @@
       JSON.stringify({
         title: document.getElementById("pub-title").textContent,
         steps: [...document.querySelectorAll(".tl-step")].map((li) => `${li.dataset.step}:${li.className.replace("tl-step ", "")}`),
-        buttons: [...document.querySelectorAll(".tl-actions button, .tl-actions a, .pub-code button")].map((b) => b.textContent),
+        buttons: [...document.querySelectorAll(".tl-actions button, .tl-actions a")].map((b) => b.textContent),
       });
   </script>
 </body>

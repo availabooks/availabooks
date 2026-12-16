@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Says whether availabooks.org needs a deploy: compares what a deploy would publish now (see
 // fingerprint in assemble.mjs) with the live site's /deploy.json. The scheduled deploy runs this
-// first, so it only assembles and deploys when a book's approved build changed (an author published it
-// with a code), its narration changed, or this repository's site/ or runtime/ did.
+// first, so it only assembles and deploys when a book's approved build changed (an author published an
+// authorized book), its narration changed, or this repository's site/ or runtime/ did.
 //
 //   node scripts/changed.mjs     prints "changed" or "unchanged"; in GitHub Actions also sets the
 //                                step output changed=true|false
@@ -13,7 +13,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { APPROVED_URL, bookCommits, fingerprint, LIVE_DEPLOY_JSON, readCatalog, readJson } from "./assemble.mjs";
+import { bookCommits, fingerprint, siteBooks } from "./assemble.mjs";
 
 const SITE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -27,8 +27,7 @@ export function sameFingerprint(a, b) {
 }
 
 async function main() {
-  const books = readCatalog(path.join(SITE_ROOT, "catalog.json"));
-  const [approved, live] = await Promise.all([readJson(APPROVED_URL), readJson(LIVE_DEPLOY_JSON)]);
+  const { books, approved, live } = await siteBooks(path.join(SITE_ROOT, "catalog.json"));
   const changed = !sameFingerprint(fingerprint(books, { commits: bookCommits(books, approved, live) }), live);
   console.log(changed ? "changed" : "unchanged");
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `changed=${changed}\n`);

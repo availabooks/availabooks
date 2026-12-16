@@ -13,7 +13,7 @@ test("new writing on a listed book: publishing to the cloud is next, availabooks
   assert.equal(t.next, "cloud");
   assert.equal(t.title, "Publish the new writing");
   assert.match(t.steps[0].text, /^2 chapters changed on draft\. Publishing adds them/);
-  assert.match(t.steps[2].text, /^Optional\. Publish to your cloud first/);
+  assert.match(t.steps[2].text, /Publish to your cloud first/);
   assert.equal(t.finished, false);
 });
 
@@ -23,7 +23,7 @@ test("on the cloud and saved: the book is published, and availabooks.org is an o
   assert.equal(t.next, null);
   assert.equal(t.finished, true, "availabooks.org is optional");
   assert.equal(t.title, "Your book is published");
-  assert.match(t.steps[1].text, /authorization code/);
+  assert.match(t.steps[1].text, /authorized this book/);
 });
 
 test("availabooks.org has this version: done", () => {
@@ -52,7 +52,7 @@ test("a book availabooks.org doesn't list: publishing there is locked and says w
   const t = publishTimeline({ ...own, branch: "draft", aheadBy: 1, files: ["images/x.png"], cloud: null });
   assert.deepEqual(states(t), { merge: "todo", cloud: "current", publish: "locked" });
   assert.match(t.steps[0].text, /^1 file changed on draft\. Publishing adds it/);
-  assert.match(t.steps[2].text, /lists a book before/);
+  assert.match(t.steps[2].text, /once AvailaBooks has authorized it/);
   const done = publishTimeline({ ...own, branch: "manuscript", aheadBy: 0, cloud: { url: "u", commit: "m1", siteCommit: null } });
   assert.deepEqual(states(done), { cloud: "done", publish: "locked" });
   assert.equal(done.finished, true);

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Assembles availabooks.org into dist/: every book in catalog.json (a copy of the build
-// publish.availabooks.org approved for it, plus a search index), the system files from
-// runtime/, and the generated pages. Runs the same on Windows, macOS and Linux (GitHub Actions).
+// Assembles availabooks.org into dist/: every listed book, in catalog.json or authorized by an admin at
+// admin.availabooks.org (a copy of the build publish.availabooks.org approved for it, plus a search
+// index), the system files from runtime/, and the generated pages. Runs the same on Windows, macOS and Linux (GitHub Actions).
 //
 //   node scripts/assemble.mjs [--out dist] [--only <slug>] [--local-system-files]
 //
@@ -12,11 +12,12 @@
 // BOOKS_TOKEN (optional): a GitHub token that can read the book repositories. Without it, git uses
 // whatever credentials this machine already has (public book repos need none).
 //
-// Which build of each book: the commit publish.availabooks.org approved when its author published
-// with an authorization code (GET /approved, publisher/src/index.js). A book with no approval yet
-// keeps the build the live site already serves (its deploy.json), so books published before codes
-// stay up. Moving a book's `published` branch alone changes nothing here. If the approvals can't be
-// read, nothing is assembled: falling back to the branches would skip the codes.
+// Which books, and which build of each: GET /approved (publisher/src/index.js) lists the books admins
+// authorized and the commit approved when each book's author last published it to availabooks.org. A
+// book with no approval yet keeps the build the live site already serves (its deploy.json), so books
+// published before approvals stay up. Moving a book's `published` branch alone changes nothing here. If
+// the approvals can't be read, nothing is assembled: falling back to the branches would let anyone who
+// can push to a book put it on availabooks.org.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -33,7 +34,8 @@ const SYSTEM_DIRS = { dev: path.join(RUNTIME, "system"), stable: path.join(RUNTI
 const MAX_FILES = 19000;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 // Top-level names the site itself uses; no book may take them.
-const RESERVED_SLUGS = new Set([...Object.keys(SYSTEM_DIRS), "me", "catalog.json", "index.html", "404.html", "assets", "authoring-chapters.md", "deploy.json"]);
+// publisher/src/index.js refuses the same ones when an admin authorizes a book: keep the two in step.
+const RESERVED_SLUGS = new Set([...Object.keys(SYSTEM_DIRS), "me", "catalog.json", "index.html", "404.html", "assets", "authoring-chapters.md", "deploy.json", "admin"]);
 const SLUG_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 // Files that must not be published.
@@ -47,6 +49,8 @@ export const LIVE_DEPLOY_JSON = process.env.AVAILABOOKS_DEPLOY_JSON || "https://
 // narration comes from audio.availabooks.org (R2), so both are dropped.
 const CLIP_BASE_META = /<meta name="availabooks-clip-base" content="[^"]*">\r?\n?/;
 const PUBLIC_HEADERS = ["/catalog.json", "/deploy.json"].map((file) => `${file}\n  Access-Control-Allow-Origin: *\n`).join("");
+// availabooks.org/admin goes to the admin page, which has an address of its own so no book's scripts reach it.
+const REDIRECTS = "/admin https://admin.availabooks.org/ 302\n/admin/ https://admin.availabooks.org/ 302\n";
 // Pagefind's package root (its exports name only lib/index.js) and the CLI the npm bin runs.
 const PAGEFIND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.resolve("pagefind"))), "..");
 export const PAGEFIND_VERSION = JSON.parse(fs.readFileSync(path.join(PAGEFIND_ROOT, "package.json"), "utf8")).version;
@@ -97,6 +101,11 @@ export function readCatalog(file) {
   const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
   const books = Array.isArray(parsed.books) ? parsed.books : null;
   if (!books) throw new Error("catalog.json must be { \"books\": [ ... ] }");
+  return checkBooks(books);
+}
+
+/** The books, after checking each has a usable slug and repository and no slug is used twice. */
+function checkBooks(books) {
   const seen = new Set();
   for (const book of books) {
     if (!SLUG_PATTERN.test(book.slug || "")) throw new Error(`Bad slug '${book.slug}' in catalog.json`);
@@ -108,6 +117,42 @@ export function readCatalog(file) {
     seen.add(book.slug);
   }
   return books;
+}
+
+/**
+ * Every book availabooks.org lists: catalog.json's, then those admins authorized at admin.availabooks.org
+ * (GET /approved's "listed"). An admin's book that clashes with one already listed, by repository or slug,
+ * or has a slug the site can't use, is left out with a note (the publisher refuses those anyway).
+ */
+export function withListings(books, listed = [], note = log) {
+  const all = [...books];
+  const repositories = new Set(books.map((book) => book.repository.toLowerCase()));
+  const slugs = new Set(books.map((book) => book.slug));
+  for (const book of listed) {
+    const usable = SLUG_PATTERN.test(book?.slug || "") && !RESERVED_SLUGS.has(book.slug) && REPOSITORY_PATTERN.test(book?.repository || "");
+    if (!usable || repositories.has(book.repository.toLowerCase()) || slugs.has(book.slug)) {
+      note(`Leaving out ${book?.repository} (${book?.slug}): its address or repository is already listed, or can't be used.`);
+      continue;
+    }
+    repositories.add(book.repository.toLowerCase());
+    slugs.add(book.slug);
+    all.push({ slug: book.slug, repository: book.repository });
+  }
+  return all;
+}
+
+/**
+ * What to deploy: every listed book (catalog.json and the admins') and the approvals and live deploy.json
+ * to pick each one's commit from. Throws when the approvals can't be read: copying branches instead would
+ * let anyone who can push to a book put it on availabooks.org.
+ */
+export async function siteBooks(file, fetchImpl = fetch) {
+  const [approved, live] = await Promise.all([readJson(APPROVED_URL, fetchImpl), readJson(LIVE_DEPLOY_JSON, fetchImpl)]);
+  if (!approved?.books) {
+    throw new Error(`Couldn't read the approved builds from ${APPROVED_URL}, so nothing is assembled (the branches alone aren't enough).`);
+  }
+  const books = withListings(readCatalog(file), approved.listed || []);
+  return { books, approved, live };
 }
 
 /** JSON from a URL, or null when it can't be read. */
@@ -122,7 +167,7 @@ export async function readJson(url, fetchImpl = fetch) {
 
 /**
  * Which commit of each book availabooks.org serves: the approved one, else the one the live site
- * serves now (books published before codes), else none (listed, not published yet).
+ * serves now (books published before approvals), else none (listed, not published yet).
  * @param {{ slug: string, repository: string }[]} books
  * @param {{ books: Record<string, { commit: string }> } | null} approved - GET /approved
  * @param {{ books?: Record<string, { published?: string | null }> } | null} live - the live deploy.json
@@ -137,17 +182,12 @@ export function bookCommits(books, approved, live) {
     const approval = approved.books[book.repository.toLowerCase()];
     if (approval?.commit) commits[book.slug] = approval.commit;
     else if (live === null) {
-      throw new Error(`Couldn't read ${LIVE_DEPLOY_JSON}, which records the build of ${book.slug} (published before codes), so nothing is assembled.`);
+      throw new Error(`Couldn't read ${LIVE_DEPLOY_JSON}, which records the build of ${book.slug} (published before approvals), so nothing is assembled.`);
     } else commits[book.slug] = live.books?.[book.slug]?.published || null;
   }
   return commits;
 }
 
-/** What to assemble: each listed book's commit (bookCommits), read from the publisher and the live site. */
-export async function approvedCommits(books, fetchImpl = fetch) {
-  const [approved, live] = await Promise.all([readJson(APPROVED_URL, fetchImpl), readJson(LIVE_DEPLOY_JSON, fetchImpl)]);
-  return bookCommits(books, approved, live);
-}
 
 /** The commits a book repo's published and audio branches point at (null for a branch it doesn't have). */
 export function branchHeads(url) {
@@ -325,11 +365,12 @@ async function main() {
   const workDir = path.join(SITE_ROOT, ".work");
   const cacheDir = path.join(SITE_ROOT, ".cache", "books");
 
-  const books = readCatalog(path.join(SITE_ROOT, "catalog.json")).filter((b) => !args.only || b.slug === args.only);
+  const site = await siteBooks(path.join(SITE_ROOT, "catalog.json"));
+  const books = site.books.filter((b) => !args.only || b.slug === args.only);
   fs.rmSync(args.out, { recursive: true, force: true });
   fs.mkdirSync(args.out, { recursive: true });
 
-  const commits = await approvedCommits(books);
+  const commits = bookCommits(books, site.approved, site.live);
   // Before copying, so audio that moves meanwhile makes the next check deploy again.
   const deployed = fingerprint(books, { commits });
   const listed = [];
@@ -352,6 +393,7 @@ async function main() {
   // Cloudflare's static assets read response headers from _headers (it isn't served). Other sites may
   // read the catalog and deploy.json: Author Tools does, to show an author when their book is live.
   fs.writeFileSync(path.join(args.out, "_headers"), PUBLIC_HEADERS);
+  fs.writeFileSync(path.join(args.out, "_redirects"), REDIRECTS);
 
   const count = checkLimits(args.out);
   log(`Assembled ${listed.length} book(s), ${count} files, into ${args.out}`);

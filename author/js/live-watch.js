@@ -1,7 +1,7 @@
-// Publishing a listed book to availabooks.org: asking publish.availabooks.org (the repository's
-// publisher/ Worker) to approve its saved build with the author's authorization code, and noticing when
-// it's live. The publisher checks the code on its side, records the approved commit and starts the
-// deploy; availabooks.org serves only approved builds, and publishes /deploy.json, which records each
+// Publishing a book to availabooks.org: asking publish.availabooks.org (the repository's publisher/
+// Worker) to approve its saved build, and noticing when it's live. The publisher checks that an
+// AvailaBooks admin authorized the book (at admin.availabooks.org), records the approved commit and
+// starts the deploy; availabooks.org serves only approved builds, and publishes /deploy.json, which records each
 // book's commit. If starting the deploy fails, availabooks.org's 30-minute scheduled check picks the
 // approved build up.
 
@@ -12,16 +12,15 @@ export const PUBLISHER = "https://publish.availabooks.org/";
  * Asks availabooks.org to approve and deploy a book's saved build.
  * @param {string} repository - "owner/name"
  * @param {string} commit - the site branch's commit
- * @param {string} code - the authorization code, as typed
- * @returns {Promise<{ status: "deploying" | "live" | "approved" | "code-missing" | "code-wrong" | "code-expired" |
- *   "not-listed" | "not-staged" | "codes-off" | "unreachable", slug?: string, expires?: string }>}
+ * @returns {Promise<{ status: "deploying" | "live" | "approved" | "not-listed" | "not-staged" | "not-ready" | "unreachable",
+ *   slug?: string }>}
  */
-export async function requestApproval(repository, commit, code, fetchImpl = fetch) {
+export async function requestApproval(repository, commit, fetchImpl = fetch) {
   try {
     const response = await fetchImpl(PUBLISHER, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ repository, commit, code: String(code || "").trim() }),
+      body: JSON.stringify({ repository, commit }),
     });
     const body = await response.json().catch(() => ({}));
     return { ...body, status: body.status || "unreachable" };

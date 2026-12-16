@@ -291,7 +291,7 @@ export function createBookHome(app) {
       title.textContent = "Ready for availabooks.org, if you like";
       text.replaceChildren(
         paragraph(
-          "This version is online in your cloud. Readers on availabooks.org don't have it yet: publishing there takes the authorization code AvailaBooks gave you.",
+          "This version is online in your cloud. Readers on availabooks.org don't have it yet: you can publish it there from the Publish screen.",
         ),
       );
       actions.append(button("Publish to availabooks.org", () => app.publish()));

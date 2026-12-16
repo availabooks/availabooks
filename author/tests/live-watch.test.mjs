@@ -4,22 +4,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { isLive, PUBLISHER, requestApproval, watchLive } from "../js/live-watch.js";
 
-test("requestApproval posts the repository, commit and code, and returns the publisher's answer", async () => {
+test("requestApproval posts the repository and commit, and returns the publisher's answer", async () => {
   let sent;
-  const answer = await requestApproval("availabooks/fithian", "abc123", " 7K2M-QX9D-0RT4-HV8N ", async (url, init) => {
+  const answer = await requestApproval("availabooks/fithian", "abc123", async (url, init) => {
     sent = { url, init };
-    return { json: async () => ({ status: "deploying", slug: "fithian", expires: "2027-01-01T00:00:00.000Z" }) };
+    return { json: async () => ({ status: "deploying", slug: "fithian" }) };
   });
-  assert.deepEqual(answer, { status: "deploying", slug: "fithian", expires: "2027-01-01T00:00:00.000Z" });
+  assert.deepEqual(answer, { status: "deploying", slug: "fithian" });
   assert.equal(sent.url, PUBLISHER);
   assert.equal(sent.init.method, "POST");
-  assert.deepEqual(JSON.parse(sent.init.body), { repository: "availabooks/fithian", commit: "abc123", code: "7K2M-QX9D-0RT4-HV8N" });
+  assert.deepEqual(JSON.parse(sent.init.body), { repository: "availabooks/fithian", commit: "abc123" });
 });
 
 test("requestApproval passes a refusal on, and says unreachable when the publisher can't be reached or answers nonsense", async () => {
-  assert.equal((await requestApproval("a/b", "c", "x", async () => ({ json: async () => ({ status: "code-wrong" }) }))).status, "code-wrong");
-  assert.equal((await requestApproval("a/b", "c", "x", async () => { throw new Error("offline"); })).status, "unreachable");
-  assert.equal((await requestApproval("a/b", "c", "x", async () => ({ json: async () => { throw new Error("not json"); } }))).status, "unreachable");
+  assert.equal((await requestApproval("a/b", "c", async () => ({ json: async () => ({ status: "not-listed" }) }))).status, "not-listed");
+  assert.equal((await requestApproval("a/b", "c", async () => { throw new Error("offline"); })).status, "unreachable");
+  assert.equal((await requestApproval("a/b", "c", async () => ({ json: async () => { throw new Error("not json"); } }))).status, "unreachable");
   assert.equal((await requestApproval("a/b", "c", "x", async () => ({ json: async () => ({ error: "x" }) }))).status, "unreachable");
 });
 

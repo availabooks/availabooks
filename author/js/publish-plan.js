@@ -1,9 +1,9 @@
 // Where a book stands on the way out, as the Publish screen's timeline
 // (js/views/publish.js): add the draft's writing to the book, then publish it
 // to the author's own cloud, a website at its own address where readers find
-// it. Publishing to availabooks.org is an option after that, for a book
-// availabooks.org lists, and takes an authorization code from AvailaBooks;
-// readers there get exactly the build on the author's cloud.
+// it. Publishing to availabooks.org is an option after that, for a book an
+// AvailaBooks admin authorized; readers there get exactly the build on the
+// author's cloud.
 // No DOM and no network here, so it can be tested in Node.
 
 import { MANUSCRIPT_BRANCH } from "./github.js";
@@ -71,7 +71,8 @@ export function publishTimeline({ branch, aheadBy, files = [], manuscript, cloud
   }
   steps.push(step);
 
-  // availabooks.org takes exactly the build on the author's cloud (the site branch), with a code.
+  // availabooks.org takes exactly the build on the author's cloud (the site branch), once AvailaBooks
+  // authorized the book (admin.availabooks.org).
   const ready = fresh && listed && Boolean(cloud.siteCommit) && staged?.sha === cloud.siteCommit;
   const live = ready && published?.sha === staged.sha;
   steps.push({
@@ -79,12 +80,12 @@ export function publishTimeline({ branch, aheadBy, files = [], manuscript, cloud
     title: "Also publish to availabooks.org",
     state: !listed || !ready ? "locked" : live ? "done" : "option",
     text: !listed
-      ? "availabooks.org, AvailaBooks' library of free books, lists a book before it can be published there. Ask AvailaBooks if you'd like yours there."
+      ? "availabooks.org, AvailaBooks' library of free books, takes a book once AvailaBooks has authorized it. Ask AvailaBooks if you'd like yours there."
       : !ready
-        ? "Optional. Publish to your cloud first: availabooks.org gets exactly that version, once you enter the authorization code AvailaBooks gave you."
+        ? "Optional. AvailaBooks has authorized this book for availabooks.org. Publish to your cloud first: availabooks.org gets exactly that version."
         : live
           ? "Readers on availabooks.org have this version."
-          : "Optional. Enter the authorization code AvailaBooks gave you for this book. Readers there see this version 2 to 3 minutes later.",
+          : "Optional. AvailaBooks has authorized this book for availabooks.org. Readers there see this version 2 to 3 minutes after you publish it.",
   });
 
   const next = steps.find((s) => s.state === "current")?.id || null;

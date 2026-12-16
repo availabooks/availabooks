@@ -1,10 +1,10 @@
 {
 	"$schema": "../node_modules/wrangler/config-schema.json",
-	// publish.availabooks.org: checks an author's authorization code when they publish a listed book in
-	// Author Tools, records the approved build and starts the availabooks.org deploy (src/index.js).
-	// Separate from the site's Worker, which has no script, so reading books stays free. Deployed by
-	// .github/workflows/deploy-publisher.yml, which also sets its secrets GITHUB_TOKEN and
-	// PUBLISH_CODE_SECRET from the repository secrets PUBLISHER_GITHUB_TOKEN and PUBLISH_CODE_SECRET.
+	// publish.availabooks.org and admin.availabooks.org (src/index.js). Author Tools publishes an authorized
+	// book here; admins authorize books at admin.availabooks.org (the page is admin/). Separate from the
+	// site's Worker, which has no script, so reading books stays free. Deployed by
+	// .github/workflows/deploy-publisher.yml, which also sets its secret GITHUB_TOKEN from the repository
+	// secret PUBLISHER_GITHUB_TOKEN.
 	"name": "availabooks-publisher",
 	// availabooks@gmail.com's account, so a wrangler logged in to another account can't deploy it there.
 	"account_id": "56ae4ee353abdf6d3abb11acc10c1041",
@@ -12,9 +12,18 @@
 	"compatibility_date": "2026-11-01",
 	"workers_dev": false,
 	"routes": [
-		{ "pattern": "publish.availabooks.org", "custom_domain": true }
+		{ "pattern": "publish.availabooks.org", "custom_domain": true },
+		{ "pattern": "admin.availabooks.org", "custom_domain": true }
 	],
-	// One approved build per book. No id: wrangler deploy makes the namespace the first time.
+	// The admin page. The Worker runs first, so it serves these only on admin.availabooks.org.
+	"assets": { "directory": "./admin", "binding": "ASSETS", "run_worker_first": true },
+	"vars": {
+		// The useMyCloud hubs whose owners are AvailaBooks admins (commas or spaces between them). Change it
+		// with a pull request; the merge redeploys the publisher.
+		"ADMIN_HUBS": "https://cloud-hub.thegove.workers.dev"
+	},
+	// Each book's approved build and the books admins authorized. No id: wrangler deploy makes the
+	// namespace the first time.
 	"kv_namespaces": [
 		{ "binding": "APPROVALS" }
 	],

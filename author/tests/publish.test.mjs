@@ -1,7 +1,7 @@
 // js/publish.js: naming blobs as git does, planning the site branch's tree so
 // unchanged pages, images and clips aren't uploaded again, the files a book's
 // website in the author's cloud gets, and publishing a saved build to
-// availabooks.org with an authorization code.
+// availabooks.org once AvailaBooks authorized the book.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -131,7 +131,7 @@ function stagedFake({ slug = "fithian", staged = true } = {}) {
   };
 }
 
-test("publishToAvailabooks: the publisher approves the saved build with the code, then published points at it", async () => {
+test("publishToAvailabooks: the publisher approves the saved build, then published points at it", async () => {
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify({ books: [{ slug: "fithian", repository: "availabooks/fithian" }] }));
   try {
@@ -139,39 +139,38 @@ test("publishToAvailabooks: the publisher approves the saved build with the code
     const asked = [];
     const approve = async (...args) => {
       asked.push(args);
-      return { status: "deploying", expires: "2027-01-01T00:00:00.000Z" };
+      return { status: "deploying" };
     };
-    const result = await publishToAvailabooks({ gh, repo: "availabooks/fithian", code: "7K2M-QX9D-0RT4-HV8N", approve });
-    assert.deepEqual(asked, [["availabooks/fithian", "staged-sha", "7K2M-QX9D-0RT4-HV8N"]]);
+    const result = await publishToAvailabooks({ gh, repo: "availabooks/fithian", approve });
+    assert.deepEqual(asked, [["availabooks/fithian", "staged-sha"]]);
     assert.deepEqual(gh.moved, [["availabooks/fithian", "published", "staged-sha"]]);
     assert.equal(result.siteCommit, "staged-sha");
     assert.equal(result.slug, "fithian");
     assert.equal(result.deploy, "deploying");
-    assert.equal(result.expires, "2027-01-01T00:00:00.000Z");
 
-    await assert.rejects(publishToAvailabooks({ gh: stagedFake({ staged: false }), repo: "availabooks/fithian", code: "x", approve }), /Publish the book to your cloud first/);
-    await assert.rejects(publishToAvailabooks({ gh: stagedFake({ slug: "other" }), repo: "availabooks/fithian", code: "x", approve }), /made as 'other'/);
+    await assert.rejects(publishToAvailabooks({ gh: stagedFake({ staged: false }), repo: "availabooks/fithian", approve }), /Publish the book to your cloud first/);
+    await assert.rejects(publishToAvailabooks({ gh: stagedFake({ slug: "other" }), repo: "availabooks/fithian", approve }), /made as 'other'/);
     const unlisted = stagedFake();
-    await assert.rejects(publishToAvailabooks({ gh: unlisted, repo: "someone/book", code: "x", approve }), /doesn't list this book/);
+    await assert.rejects(publishToAvailabooks({ gh: unlisted, repo: "someone/book", approve }), /hasn't authorized this book/);
     assert.deepEqual(unlisted.moved, []);
   } finally {
     globalThis.fetch = realFetch;
   }
 });
 
-test("publishToAvailabooks: a refused code moves nothing and says why", async () => {
+test("publishToAvailabooks: a refusal moves nothing and says why", async () => {
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify({ books: [{ slug: "fithian", repository: "availabooks/fithian" }] }));
   try {
     for (const [status, words] of [
-      ["code-wrong", /isn't right for this book/],
-      ["code-expired", /expired/],
-      ["code-missing", /Type the authorization code/],
+      ["not-listed", /hasn't authorized this book/],
+      ["not-staged", /couldn't find this build/],
+      ["not-ready", /isn't taking books/],
       ["unreachable", /Couldn't reach/],
     ]) {
       const gh = stagedFake();
       await assert.rejects(
-        publishToAvailabooks({ gh, repo: "availabooks/fithian", code: "x", approve: async () => ({ status }) }),
+        publishToAvailabooks({ gh, repo: "availabooks/fithian", approve: async () => ({ status }) }),
         (err) => err instanceof PublishError && err.status === status && words.test(err.message),
       );
       assert.deepEqual(gh.moved, [], status);

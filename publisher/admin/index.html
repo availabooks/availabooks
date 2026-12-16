@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>AvailaBooks admin</title>
+  <link rel="stylesheet" href="admin.css" />
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="https://availabooks.org">AvailaBooks</a>
+    <span class="tag">admin</span>
+    <span class="who" id="who" hidden>
+      <span id="who-hub"></span>
+      <button type="button" class="link" id="sign-out">Sign out</button>
+    </span>
+  </header>
+
+  <main>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+
+    <section id="sign-in" class="card" hidden aria-labelledby="sign-in-title">
+      <h1 id="sign-in-title">Sign in with your cloud</h1>
+      <p>AvailaBooks admins sign in with their own useMyCloud cloud. Your cloud asks you to let this page in.</p>
+      <form id="sign-in-form" class="row">
+        <label for="hub-name">Your cloud's name</label>
+        <input id="hub-name" name="hub" autocomplete="off" spellcheck="false" placeholder="your-cloud-name" required />
+        <button type="submit">Sign in</button>
+      </form>
+    </section>
+
+    <section id="refused" class="card" hidden>
+      <h1>Not an admin</h1>
+      <p id="refused-text"></p>
+    </section>
+
+    <section id="books" hidden aria-labelledby="books-title">
+      <div class="head">
+        <h1 id="books-title">Books on availabooks.org</h1>
+        <button type="button" class="secondary" id="deploy">Deploy availabooks.org now</button>
+      </div>
+      <p class="hint">An authorized book's author publishes it to availabooks.org from Author Tools, as often as they like.
+        Books in <code>site/catalog.json</code> are authorized there; change those with a pull request.</p>
+      <table>
+        <thead><tr><th>Book</th><th>Repository</th><th>Authorized</th><th>On availabooks.org</th><th></th></tr></thead>
+        <tbody id="book-rows"></tbody>
+      </table>
+
+      <form id="authorize" class="card" aria-labelledby="authorize-title">
+        <h2 id="authorize-title">Authorize a book</h2>
+        <p class="hint">Lists the book on availabooks.org. It appears once its author publishes it there.</p>
+        <div class="fields">
+          <label>Repository <input id="repo" placeholder="owner/name" autocomplete="off" spellcheck="false" required /></label>
+          <label>Address <span class="prefix">availabooks.org/<input id="slug" placeholder="my-book" autocomplete="off" spellcheck="false" required /></span></label>
+        </div>
+        <button type="submit" id="authorize-go">Authorize</button>
+      </form>
+    </section>
+  </main>
+
+  <script type="module" src="admin.js"></script>
+</body>
+</html>

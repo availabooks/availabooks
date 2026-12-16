@@ -1,10 +1,10 @@
 // The book's Publish screen: a timeline of what it takes to get the book out
 // (js/publish-plan.js). Add the draft's writing to the book, then publish it
 // to the author's own cloud: build, check, and put it on a website there, at
-// an address shown here. For a book availabooks.org lists, publishing there is
-// an option after that, with an authorization code AvailaBooks gives the
-// author; publish.availabooks.org checks the code, so readers there get exactly
-// the build on the author's cloud. The check's problems stop publishing, told
+// an address shown here. For a book an AvailaBooks admin authorized (at
+// admin.availabooks.org), publishing to availabooks.org is an option after
+// that; publish.availabooks.org checks the authorization, so readers there get
+// exactly the build on the author's cloud. The check's problems stop publishing, told
 // in plain words with a fix request and "Publish anyway"; a book that doesn't
 // build stops it. Merging a branch on its own is under Technical details (js/app.js).
 
@@ -93,27 +93,12 @@ export function createPublishView(app) {
     option: "Optional",
   };
 
-  /** The code field and button for publishing to availabooks.org. */
-  function codeForm(busy) {
-    const form = el("form", "pub-code");
-    const label = el("label", "field", "Authorization code from AvailaBooks");
-    label.htmlFor = "pub-code-input";
-    const input = el("input", "text-field mono");
-    input.id = "pub-code-input";
-    input.autocomplete = "off";
-    input.spellcheck = false;
-    input.placeholder = "XXXX-XXXX-XXXX-XXXX";
-    input.maxLength = 40;
-    const go = el("button", "primary", "Publish to availabooks.org");
-    go.type = "submit";
+  /** The button that publishes the cloud's version to availabooks.org. */
+  function publishButton(busy) {
+    const go = button("Publish to availabooks.org", () => runPublish(), "primary");
     go.id = "pub-publish-go";
     go.disabled = busy;
-    form.append(label, input, go);
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      runPublish(input.value);
-    });
-    return form;
+    return go;
   }
 
   /** What a step shows when nothing is running: links when it's done, its button when it's next. */
@@ -146,7 +131,7 @@ export function createPublishView(app) {
       }
     }
     if (step.id === "publish") {
-      if (step.state === "option") extra.push(codeForm(busy));
+      if (step.state === "option") actions.push(publishButton(busy));
       else if (step.state === "done") {
         extra.push(el("p", "tl-meta", `At ${facts.where.url}`));
         actions.push(link("View it on availabooks.org ↗", facts.where.url), copyAddress(facts.where.url));
@@ -163,10 +148,9 @@ export function createPublishView(app) {
     $("pub-intro").textContent =
       "Publishing puts your book online at its own address in your cloud, where anyone can read it. " +
       (facts.listed
-        ? "availabooks.org lists this book too: once it's in your cloud, you can publish that same version there with the authorization code AvailaBooks gave you."
+        ? "AvailaBooks has authorized this book for availabooks.org too: once it's in your cloud, you can publish that same version there."
         : "Change it as often as you like; readers always see your latest published version.");
     const focused = document.activeElement?.id;
-    const typed = $("pub-code-input")?.value || "";
     $("pub-timeline").replaceChildren(
       ...timeline.steps.map((base, i) => {
         const now = overlay[base.id] || {};
@@ -205,7 +189,6 @@ export function createPublishView(app) {
         return li;
       }),
     );
-    if ($("pub-code-input")) $("pub-code-input").value = typed;
     if (focused && $(focused)) $(focused).focus({ preventScroll: true });
   }
 
@@ -420,28 +403,23 @@ export function createPublishView(app) {
 
   // ----- Publishing to availabooks.org -------------------------------------
 
-  async function runPublish(code) {
+  async function runPublish() {
     if (running || app.isBusy() || !facts) return;
     const { repo } = facts;
-    if (!String(code || "").trim()) {
-      $("pub-copied").textContent = "Type the authorization code AvailaBooks gave you for this book.";
-      $("pub-code-input")?.focus();
-      return;
-    }
     running = true;
     stopLiveWatch();
     app.busy(true);
     $("pub-copied").textContent = "";
-    const parts = [part("Checking your code with availabooks.org", "doing"), part("availabooks.org puts it up", "todo")];
+    const parts = [part("availabooks.org takes this version", "doing"), part("availabooks.org puts it up", "todo")];
     const show = (state, text, extra = {}) => {
       overlay.publish = { state, text, parts: [...parts], ...extra };
       if (app.repo() === repo) render();
     };
     show("running", "Publishing the version in your cloud, exactly as it is.");
     try {
-      const result = await publishToAvailabooks({ gh: app.gh(), repo, code, approve: requestApproval });
+      const result = await publishToAvailabooks({ gh: app.gh(), repo, approve: requestApproval });
       const soon = result.deploy === "deploying" || result.deploy === "live";
-      parts[0] = { ...parts[0], state: "done", note: result.expires ? `Your code works until ${new Date(result.expires).toLocaleDateString()}.` : "" };
+      parts[0] = { ...parts[0], state: "done" };
       parts[1] = { ...parts[1], state: "doing", note: `${soon ? "About 2 to 3 minutes" : "Within 30 minutes"}. You can close this page; it keeps going.` };
       show("running", `Readers will find it at ${result.url}.`);
       app.log(`Published ${repo} to availabooks.org; waiting for it to be live at ${result.url}.`, "ok");
@@ -468,13 +446,9 @@ export function createPublishView(app) {
     } catch (err) {
       app.log(`Publishing ${repo} to availabooks.org stopped: ${err.message}`, "err");
       parts[0] = { ...parts[0], state: "fail" };
-      const codeProblem = /^code-/.test(err.status || "");
       show("fail", err.message, {
-        // A code problem: type it again here.
-        extra: codeProblem ? [codeForm(false)] : [],
-        actions: codeProblem ? [] : [button("Try again", () => { delete overlay.publish; render(); }, "secondary")],
+        actions: [button("Try again", () => { delete overlay.publish; render(); }, "secondary")],
       });
-      if (codeProblem) $("pub-code-input")?.focus();
     } finally {
       running = false;
       app.busy(false);

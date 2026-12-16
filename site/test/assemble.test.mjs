@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { bookCommits, branchHeads, checkBuildInfo, editionFolders, fetchBook, useLocalSystemFiles, useSharedNarration } from "../scripts/assemble.mjs";
+import { bookCommits, branchHeads, checkBuildInfo, editionFolders, fetchBook, siteBooks, useLocalSystemFiles, useSharedNarration, withListings } from "../scripts/assemble.mjs";
 
 const book = { slug: "demo", repository: "availabooks/demo" };
 const goodInfo = { slug: "demo", target: "pages", catalog: { title: "Demo", chapters: 1 } };
@@ -85,7 +85,7 @@ test("fetchBook copies the approved commit, not whatever the published branch po
   const approved = publishedCommit(repo);
   fs.writeFileSync(path.join(repo, "unapproved.html"), "<html><body>not approved</body></html>");
   git(repo, "add", "-A");
-  git(repo, "commit", "--quiet", "-m", "moved without a code");
+  git(repo, "commit", "--quiet", "-m", "moved without approval");
   const { dir } = fetchBook(book, { ...folders(), url: repo, commit: approved });
   assert.ok(!fs.existsSync(path.join(dir, "site", "unapproved.html")));
   assert.ok(path.basename(dir).startsWith(approved));
@@ -110,8 +110,38 @@ test("bookCommits takes each book's approved build, else the one the live site s
 
 test("bookCommits assembles nothing when the approvals, or a needed live deploy.json, can't be read", () => {
   assert.throws(() => bookCommits([book], null, { books: {} }), /approved builds/);
-  assert.throws(() => bookCommits([book], { books: {} }, null), /published before codes/);
+  assert.throws(() => bookCommits([book], { books: {} }, null), /published before approvals/);
   assert.deepEqual(bookCommits([book], { books: { "availabooks/demo": { commit: "a1" } } }, null), { demo: "a1" });
+});
+
+test("withListings adds the books admins authorized, after catalog.json's and without clashes", () => {
+  const notes = [];
+  const listed = [
+    { slug: "mine", repository: "alice/mine" },
+    { slug: "demo-again", repository: "AvailaBooks/Demo" },
+    { slug: "demo", repository: "bob/other" },
+    { slug: "dev", repository: "carol/dev" },
+    { slug: "Bad Slug", repository: "dan/x" },
+  ];
+  assert.deepEqual(withListings([book], listed, (text) => notes.push(text)), [book, { slug: "mine", repository: "alice/mine" }]);
+  assert.equal(notes.length, 4);
+  assert.deepEqual(withListings([book]), [book]);
+});
+
+test("siteBooks reads the approvals and lists, and refuses to go on without them", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "catalog-"));
+  const file = path.join(dir, "catalog.json");
+  fs.writeFileSync(file, JSON.stringify({ books: [book] }));
+  const answers = {
+    "https://publish.availabooks.org/approved": { books: { "alice/mine": { commit: "m1" } }, listed: [{ slug: "mine", repository: "alice/mine" }] },
+    "https://availabooks.org/deploy.json": { books: {} },
+  };
+  const fetchImpl = async (url) => new Response(JSON.stringify(answers[url]), { status: answers[url] ? 200 : 404 });
+  const site = await siteBooks(file, fetchImpl);
+  assert.deepEqual(site.books.map((b) => b.slug), ["demo", "mine"]);
+  assert.deepEqual(bookCommits(site.books, site.approved, site.live), { demo: null, mine: "m1" });
+  delete answers["https://publish.availabooks.org/approved"];
+  await assert.rejects(siteBooks(file, fetchImpl), /approved builds/);
 });
 
 test("checkBuildInfo takes a staged or older availabooks.org build under the listed slug, with a title", () => {
