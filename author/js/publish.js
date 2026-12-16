@@ -235,12 +235,52 @@ export async function saveSiteBranch({ gh, repo, built, progress = () => {} }) {
 const CLOUD_ERRORS = {
   hosting_not_connected:
     "Your cloud can't put websites online yet: turn on app hosting in your cloud's dashboard (Developers tab), then publish again.",
-  vault_not_enabled: "Your cloud keeps websites in its File Vault, which isn't turned on. Turn it on in your cloud's dashboard, then publish again.",
-  not_supported: "Your cloud can't publish websites. Update it from its dashboard, then publish again.",
+  vault_not_enabled: "Your cloud keeps websites in its File Vault, which isn't turned on. Update your cloud, or add a File Vault from its dashboard, then publish again.",
+  not_supported: "Your cloud is one useMyCloud runs for you, and those can't publish websites yet.",
+  file_too_large: null, // the hub says which limit, and that a File Vault lifts it
+  files_full: null,
   quota_exceeded: null, // the hub's own message says how big and what to do
   scope_required: "Your cloud hasn't let Author Tools publish websites yet. Press \"Let Author Tools publish\", then publish again.",
   not_connected: "Author Tools isn't connected to your cloud. Sign in with your cloud again, then publish.",
 };
+
+/** How many bytes a website file takes: text as UTF-8, or the bytes as they are. */
+export function byteSize(content) {
+  if (typeof content === "string") return new TextEncoder().encode(content).byteLength;
+  if (content instanceof Blob) return content.size;
+  return content?.byteLength ?? 0;
+}
+
+const MB = 1024 * 1024;
+const megabytes = (bytes) => `${(bytes / MB).toFixed(bytes < 10 * MB ? 1 : 0)} MB`;
+
+/** The website's files bigger than the cloud takes, biggest first: [{ path, bytes }]. */
+export function tooBigFiles(files, maxFileBytes) {
+  if (!maxFileBytes) return [];
+  return [...files]
+    .map(([path, content]) => ({ path, bytes: byteSize(content) }))
+    .filter((file) => file.bytes > maxFileBytes)
+    .sort((a, b) => b.bytes - a.bytes);
+}
+
+/**
+ * What to tell the author when files are too big for their cloud. A cloud without a File Vault keeps
+ * websites in its database, which takes small files only: a File Vault lifts that.
+ * @param {{ path: string, bytes: number }[]} big
+ * @param {{ storage?: string, maxFileBytes: number }} limits
+ */
+export function tooBigMessage(big, { storage, maxFileBytes }) {
+  const named = big.slice(0, 3).map((file) => `${file.path} (${megabytes(file.bytes)})`).join(", ");
+  const more = big.length > 3 ? ` and ${big.length - 3} more` : "";
+  const count = big.length === 1 ? "One file is" : `${big.length} files are`;
+  if (storage === "d1") {
+    return (
+      `Your cloud keeps websites in its database, which takes files up to ${megabytes(maxFileBytes)} each. ${count} bigger: ` +
+      `${named}${more}. Add a File Vault from your cloud's dashboard to publish them, then publish again.`
+    );
+  }
+  return `Your cloud takes website files up to ${megabytes(maxFileBytes)} each. ${count} bigger: ${named}${more}. Make ${big.length === 1 ? "it" : "them"} smaller, then publish again.`;
+}
 
 /** Plain words for an error from the author's cloud while publishing. */
 export function cloudPublishMessage(err) {
@@ -272,6 +312,11 @@ export async function publishToCloud({ gh, vault, repo, ignoreProblems = false, 
     blobs: blobs || ((shas, onProgress) => cachedBlobs(shas, (sha) => gh.blobBytes(repo, sha), onProgress)),
     progress: (done, total) => progress(`${done} of ${total}`, { detail: true }),
   });
+
+  // Before sending anything: a file the cloud can't take would stop the upload part way.
+  const limits = await vault.websiteLimits?.();
+  const big = tooBigFiles(files, limits?.maxFileBytes);
+  if (big.length) throw new PublishError(tooBigMessage(big, limits), { cloud: "file_too_large", tooBig: big });
 
   const saved = await vault.loadBookSite(repo).catch(() => null);
   const title = config.title || where.slug;

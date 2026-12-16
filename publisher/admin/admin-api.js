@@ -1,13 +1,9 @@
 // The admin page's calls to its own Worker (publisher/src/index.js, /api/*). Each carries the admin's hub
 // and their token for this site, which the Worker checks with the hub itself.
 
-/**
- * The site's token for the connected hub. The SDK keeps it to itself (its own `cloud.worker` sends it the
- * same way); a useMyCloud release that shows it publicly can replace this.
- * @param {{ _session?: { token?: string } | null }} cloud
- */
+/** The site's token for the connected hub (the SDK's cloud.token), or null. */
 export function tokenOf(cloud) {
-  return cloud?._session?.token || null;
+  return cloud?.token || null;
 }
 
 export class AdminError extends Error {

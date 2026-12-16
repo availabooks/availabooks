@@ -3,7 +3,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bookKey, createVault, hubName, vaultMessage, versionAtLeast } from "../js/vault.js";
+import { bookKey, createVault, hubName, vaultMessage } from "../js/vault.js";
 import { CloudError } from "../js/vendor/usemycloud.js";
 
 function fakeCloud({ connected = true, failGet = null } = {}) {
@@ -185,7 +185,7 @@ test("connecting again keeps the scopes the hub already granted, and adds websit
   assert.deepEqual(cloud.scopes, ["data"], "a fresh connection asks only for what it's told to");
 });
 
-test("websiteSupport: ready with the scope, allow when the hub has websites, update when it's older", async () => {
+test("websiteSupport: ready with the scope; allow, unsupported or update from /version's features.websites", async () => {
   const { cloud } = fakeCloud();
   cloud.hub = "https://cloud-hub.alice.workers.dev";
   cloud.grantedScopes = ["data"];
@@ -193,16 +193,21 @@ test("websiteSupport: ready with the scope, allow when the hub has websites, upd
     assert.equal(url, "https://cloud-hub.alice.workers.dev/version");
     return new Response(JSON.stringify(body));
   };
-  assert.deepEqual(await createVault(cloud, { fetchImpl: answer({ version: "0.48.0" }) }).websiteSupport(), { state: "allow" });
-  assert.deepEqual(await createVault(cloud, { fetchImpl: answer({ version: "0.47.3", features: { websites: true } }) }).websiteSupport(), { state: "allow" });
-  assert.deepEqual(await createVault(cloud, { fetchImpl: answer({ version: "0.47.0" }) }).websiteSupport(), { state: "update" });
+  assert.deepEqual(await createVault(cloud, { fetchImpl: answer({ version: "0.50.0", features: { websites: true } }) }).websiteSupport(), { state: "allow" });
+  assert.deepEqual(await createVault(cloud, { fetchImpl: answer({ version: "0.50.0", features: { websites: false } }) }).websiteSupport(), { state: "unsupported" });
+  assert.deepEqual(await createVault(cloud, { fetchImpl: answer({ version: "0.49.0", features: { data: true } }) }).websiteSupport(), { state: "update" }, "the version alone doesn't count");
   assert.deepEqual(await createVault(cloud, { fetchImpl: async () => { throw new Error("offline"); } }).websiteSupport(), { state: "unknown" });
 
   cloud.grantedScopes = ["data", "websites"];
-  cloud.me = async () => ({ capabilities: { websites: { available: true, quota: 100, used: 5 } } });
-  assert.deepEqual(await createVault(cloud).websiteSupport(), { state: "ready", quota: 100, used: 5 });
+  cloud.me = async () => ({ capabilities: { websites: { available: true, storage: "d1", maxFileBytes: 5, quota: 100, used: 5 } } });
+  assert.deepEqual(await createVault(cloud).websiteSupport(), { state: "ready", storage: "d1", maxFileBytes: 5, quota: 100, used: 5 });
+  assert.equal((await createVault(cloud).websiteLimits()).storage, "d1");
   cloud.me = async () => ({ capabilities: { websites: { available: false, reason: "hosting_not_connected" } } });
   assert.deepEqual(await createVault(cloud).websiteSupport(), { state: "hosting", reason: "hosting_not_connected" });
+  cloud.me = async () => ({ capabilities: { websites: { available: false, reason: "not_supported" } } });
+  assert.deepEqual(await createVault(cloud).websiteSupport(), { state: "unsupported", reason: "not_supported" });
+  cloud.me = async () => { throw new Error("offline"); };
+  assert.equal(await createVault(cloud).websiteLimits(), null);
   assert.equal(createVault(cloud).canPublishWebsites, true);
 });
 
@@ -217,14 +222,4 @@ test("a book's website record is kept by repository, and a malformed one reads a
   data.set("author-tools/book-site.alice~other", { name: 3 });
   assert.equal(await vault.loadBookSite("alice/other"), null);
   assert.equal(bookKey("a.b/c_d-e"), "a.b~c_d-e");
-});
-
-test("versionAtLeast compares hub versions, and anything unreadable is older", () => {
-  assert.ok(versionAtLeast("0.48.0", "0.48.0"));
-  assert.ok(versionAtLeast("0.48.1", "0.48.0"));
-  assert.ok(versionAtLeast("1.0.0", "0.48.0"));
-  assert.ok(!versionAtLeast("0.47.9", "0.48.0"));
-  assert.ok(!versionAtLeast("0.9.10", "0.48.0"));
-  assert.ok(!versionAtLeast("", "0.48.0"));
-  assert.ok(!versionAtLeast("vNEXT", "0.48.0"));
 });

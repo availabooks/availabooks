@@ -9,6 +9,7 @@
     new          an unlisted book, never published, cloud ready
     allow        the cloud has websites, but hasn't let Author Tools publish
     update       the cloud is too old
+    unsupported  a cloud useMyCloud runs, which can't publish websites
     listed       a book AvailaBooks authorized, on the cloud: availabooks.org optional
     revoked      the same, but AvailaBooks took the authorization back before Publish was clicked
     live         a listed book, on availabooks.org too
@@ -52,7 +53,7 @@
     };
 
     let cloudRecord =
-      ["new", "allow", "update", "draft"].includes(which)
+      ["new", "allow", "update", "unsupported", "draft"].includes(which)
         ? null
         : { name: listed ? "fithian" : "my-book", url: cloudUrl, commit: "m1", builtAt: new Date(Date.now() - 3600_000).toISOString(), siteCommit: "s1" };
     let scopeGranted = !["allow", "update"].includes(which);
@@ -71,7 +72,8 @@
       connected: true,
       loadBookSite: async () => cloudRecord,
       saveBookSite: async (r, rec) => (cloudRecord = rec),
-      websiteSupport: async () => ({ state: which === "update" ? "update" : scopeGranted ? "ready" : "allow" }),
+      websiteSupport: async () => ({ state: ["update", "unsupported"].includes(which) ? which : scopeGranted ? "ready" : "allow" }),
+      websiteLimits: async () => ({ storage: "d1", maxFileBytes: 5 * 1024 * 1024 }),
     };
 
     const logEl = document.getElementById("log");

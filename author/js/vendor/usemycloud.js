@@ -448,6 +448,15 @@ export class UseMyCloud extends EventTarget {
   }
 
   /**
+   * This site's token for the visitor's hub (a bearer token, bound to this site's origin), or null when not
+   * connected. For calls the SDK doesn't wrap: send it only to `hub` or to your worker in that cloud, never to your
+   * own server or anyone else. It stops working when the visitor removes this site; the SDK then forgets it.
+   */
+  get token() {
+    return this._session ? this._session.token : null;
+  }
+
+  /**
    * True when this connection was made on a shared computer (the visitor signed in with
    * their phone, or connect() was asked for one). It is kept only in this tab and ends
    * when the visitor's sign-in on that computer does (30 minutes to 8 hours, as they chose on
@@ -1607,8 +1616,7 @@ class CloudWorker {
    * @param {string} manifestUrl the https:// address of your package's manifest (usemycloud.json)
    */
   installUrl(manifestUrl) {
-    const session = this._cloud._session;
-    if (!session) throw new CloudError('not_connected', 'Connect to your cloud first.');
+    if (!this._cloud.connected) throw new CloudError('not_connected', 'Connect to your cloud first.');
     let url;
     try {
       url = new URL(manifestUrl);
@@ -1616,7 +1624,7 @@ class CloudWorker {
       throw new CloudError('invalid_manifest_url', 'The manifest address is not a web address.');
     }
     if (url.protocol !== 'https:') throw new CloudError('invalid_manifest_url', 'Worker packages must be on an https:// address.');
-    return `${session.hub}/install?manifest=${encodeURIComponent(url.href)}`;
+    return `${this._cloud.hub}/install?manifest=${encodeURIComponent(url.href)}`;
   }
 
   /** Your installed worker ({ name, url, version, run }), or null when the visitor hasn't installed it. */
@@ -1632,12 +1640,11 @@ class CloudWorker {
   async run(body) {
     const info = await this.info();
     if (!info || !info.run) throw new CloudError('no_worker', 'This site’s worker is not installed in your cloud.');
-    const session = this._cloud._session;
     let res;
     try {
       res = await this._cloud._fetch(info.run, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
+        headers: { Authorization: `Bearer ${this._cloud.token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(body === undefined ? null : body),
       });
     } catch {

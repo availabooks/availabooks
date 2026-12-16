@@ -42,9 +42,12 @@ Availabooks authoring package in the same hub (`js/assistant-channel.js`, `../au
 3. **Merge into manuscript** merges the branch into `manuscript`.
 4. **Publish** builds `manuscript` the same way and puts it on a website in the author's useMyCloud hub
    (`vault.publishWebsite`, the SDK's `cloud.websites.publish`), at `https://site-<name>.<subdomain>.workers.dev`.
-   The first time, the page asks the hub for the `websites` scope ("Let Author Tools publish"); a hub without
-   websites (before 0.48.0) or without app hosting and the File Vault is told what to do in its dashboard. Only files
-   the hub doesn't have are sent. The website's name comes from the book's slug (`-2` and so on if it's taken), and
+   The first time, the page asks the hub for the `websites` scope ("Let Author Tools publish"). Whether a hub has
+   websites comes from its `/version` (`features.websites`): a hub without it is asked to update, one useMyCloud runs
+   (`false`) is told it can't, and one without app hosting is told to turn it on. Before sending, each file is checked
+   against the hub's `capabilities.websites.maxFileBytes`: a hub without a File Vault keeps websites in its database
+   (5 MB a file), and a book with bigger files (narration, large pictures) is told which ones and to add a File Vault.
+   Only files the hub doesn't have are sent. The website's name comes from the book's slug (`-2` and so on if it's taken), and
    the name, address and commit are kept in the hub as `book-site.<owner>~<repo>`. Then the same build replaces the
    `site` branch (one commit, no history; unchanged pages, images and narration clips reuse their blobs). For a book
    availabooks.org doesn't list the build serves its narration from its own `audio/` folder (sent to the cloud too). A
@@ -72,7 +75,7 @@ longer used: books staged on it before 16 Dec 2026 keep that copy, which isn't u
 | `js/steps-ui.js`, `js/steps.js` | The progress list a build or publish shows as it runs |
 | `js/deep-link.js` | Links that open one book on one branch (`?repo=owner/book&branch=…&step=preview&build=1`), read once at sign-in. The authoring package's `preview` tool (`../author-hub/`) makes them |
 | `js/assistant-channel.js` | Builds previews the AI assistant asks for over a useMyCloud channel from the authoring package (`../author-hub/`), and replies with the check's results. Needs the `channel` scope, which the page asks for only after the hub says it has channels (0.27.0 or later) and the author chooses Allow in the AI pill's connect window |
-| `js/vendor/usemycloud.js` | The useMyCloud client SDK (0.10.0, with `cloud.websites`), copied from `useMyCloud/packages/client-sdk/src/usemycloud.js` |
+| `js/vendor/usemycloud.js` | The useMyCloud client SDK (0.10.0 with `cloud.websites`, plus `cloud.token` from useMyCloud PR #89), copied from `useMyCloud/packages/client-sdk/src/usemycloud.js` |
 | `js/file-editor.js` | Edits one file on a branch and saves it as one commit, refusing if the file changed on GitHub meanwhile. Used for `config.json`, `AGENTS.md` and chapters |
 | `js/chapters.js` | The Chapters step: the branch's `chapters/*.md`, the editor, and New chapter |
 | `js/book-config.js` | What makes a repository a book (`availabooksVersion`), the checks on an edited `config.json` (including `narration`, from `build/narration-config.js`), and `withNarrationVoice`, which sets one narration voice in `config.json`'s text |

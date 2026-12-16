@@ -15,10 +15,10 @@ import { MANUSCRIPT_BRANCH } from "./github.js";
  */
 
 /**
- * @typedef {"ready" | "allow" | "update" | "hosting" | "unknown"} CloudReady
+ * @typedef {"ready" | "allow" | "update" | "hosting" | "unsupported" | "unknown"} CloudReady
  *   Whether the author's cloud can take the book (vault.websiteSupport): ready; allow (the author lets Author
- *   Tools publish there, once); update (the cloud is too old); hosting (app hosting or its File Vault is off);
- *   unknown (it couldn't be asked: try anyway).
+ *   Tools publish there, once); update (the cloud is too old); hosting (app hosting is off); unsupported (a cloud
+ *   useMyCloud runs for the author, which can't publish websites); unknown (it couldn't be asked: try anyway).
  */
 
 /**
@@ -59,6 +59,7 @@ export function publishTimeline({ branch, aheadBy, files = [], manuscript, cloud
       allow: "First let Author Tools publish websites in your cloud (you do this once). Then publishing builds your book and puts it online there.",
       update: "Your cloud needs an update before it can publish websites. Update it from its dashboard, then come back.",
       hosting: "Your cloud can't put websites online yet. Turn on app hosting in its dashboard (Developers tab), then come back.",
+      unsupported: "Your cloud is one useMyCloud runs for you, and those can't publish websites yet, so Author Tools can't put your book online there.",
     }[cloudReady];
     Object.assign(step, {
       state: "current",

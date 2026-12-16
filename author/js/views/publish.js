@@ -118,6 +118,8 @@ export function createPublishView(app) {
           allow.id = "pub-allow-go";
           allow.disabled = busy;
           actions.push(allow);
+        } else if (facts.cloudReady === "unsupported") {
+          // Nothing the author can press here: the text says why.
         } else if (facts.cloudReady === "update" || facts.cloudReady === "hosting") {
           if (app.hubUrl()) actions.push(link("Open your cloud's dashboard ↗", app.hubUrl()));
           actions.push(button("Check again", () => refresh(), "secondary"));

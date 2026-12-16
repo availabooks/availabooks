@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cloudPublishMessage, gitBlobSha, planSite, publishToAvailabooks, PublishError, websiteFiles, websiteName, withNarrationOn } from "../js/publish.js";
+import { byteSize, cloudPublishMessage, gitBlobSha, planSite, publishToAvailabooks, PublishError, tooBigFiles, tooBigMessage, websiteFiles, websiteName, withNarrationOn } from "../js/publish.js";
 
 test("gitBlobSha matches git hash-object", () => {
   for (const text of ["", "hello\n", "<p>héllo — wörld</p>\n".repeat(50)]) {
@@ -107,10 +107,41 @@ test("websiteFiles: the built pages, plus the pictures and clips the build reuse
   );
 });
 
+test("tooBigFiles finds the files the cloud won't take, biggest first", () => {
+  const MB = 1024 * 1024;
+  const files = new Map([
+    ["index.html", "<p>é</p>"],
+    ["audio/a.mp3", new Uint8Array(6 * MB)],
+    ["images/b.png", new Uint8Array(9 * MB)],
+    ["audio/c.mp3", new Uint8Array(5 * MB)],
+  ]);
+  assert.equal(byteSize("é"), 2);
+  assert.deepEqual(tooBigFiles(files, 5 * MB), [
+    { path: "images/b.png", bytes: 9 * MB },
+    { path: "audio/a.mp3", bytes: 6 * MB },
+  ]);
+  assert.deepEqual(tooBigFiles(files, undefined), [], "no limit known: nothing is held back");
+});
+
+test("tooBigMessage points a cloud without a File Vault to one, and names the files", () => {
+  const MB = 1024 * 1024;
+  const big = [{ path: "images/b.png", bytes: 9 * MB }, { path: "audio/a.mp3", bytes: 6 * MB }];
+  const d1 = tooBigMessage(big, { storage: "d1", maxFileBytes: 5 * MB });
+  assert.match(d1, /database, which takes files up to 5\.0 MB each\. 2 files are bigger: images\/b\.png \(9\.0 MB\), audio\/a\.mp3 \(6\.0 MB\)\./);
+  assert.match(d1, /Add a File Vault/);
+  const r2 = tooBigMessage(big.slice(0, 1), { storage: "r2", maxFileBytes: 25 * MB });
+  assert.match(r2, /up to 25 MB each\. One file is bigger: images\/b\.png/);
+  assert.match(r2, /Make it smaller/);
+  const many = Array.from({ length: 5 }, (_, i) => ({ path: `audio/${i}.mp3`, bytes: 6 * MB }));
+  assert.match(tooBigMessage(many, { storage: "d1", maxFileBytes: 5 * MB }), /and 2 more\./);
+});
+
 test("cloudPublishMessage says what to do in the author's cloud", () => {
   assert.match(cloudPublishMessage({ code: "hosting_not_connected" }), /app hosting/);
   assert.match(cloudPublishMessage({ code: "scope_required" }), /Let Author Tools publish/);
   assert.equal(cloudPublishMessage({ code: "quota_exceeded", message: "This site can keep 50 MB" }), "This site can keep 50 MB");
+  assert.equal(cloudPublishMessage({ code: "files_full", message: "Your cloud's database is full. A File Vault lifts this." }), "Your cloud's database is full. A File Vault lifts this.");
+  assert.match(cloudPublishMessage({ code: "not_supported" }), /useMyCloud runs for you/);
 });
 
 /** A GitHub stand-in with a site branch holding a build made as `slug`, recording setBranch calls. */

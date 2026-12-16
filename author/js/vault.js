@@ -25,20 +25,9 @@ const KEY = "github-token";
 const CONTACT_KEY = "ai-contact";
 /** A book's website in the author's cloud, by repository: "book-site.<owner>~<name>" = { name, url, commit, builtAt, slug, listed, siteCommit }. */
 const BOOK_SITE_PREFIX = "book-site.";
-/** The hub version that first let connected sites publish websites (the "websites" scope). */
-export const WEBSITES_HUB_VERSION = "0.48.0";
 
 /** The key part for a repository: GitHub names use only letters, digits, "-", "_" and ".", so "~" can't clash. */
 export const bookKey = (repo) => String(repo || "").replace("/", "~");
-
-/** Whether a hub version is at least another ("0.48.0" style; anything unreadable is older). */
-export function versionAtLeast(version, wanted) {
-  const parts = (v) => String(v || "").split(/[.-]/).slice(0, 3).map((n) => Number.parseInt(n, 10));
-  const [a, b] = [parts(version), parts(wanted)];
-  if (a.length < 3 || a.some((n) => !Number.isFinite(n))) return false;
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
-  return true;
-}
 
 /** A picture the author chose for one of their AIs, by its name: "ai-picture.<pictureKey(name)>" = { ai, image, savedAt }. */
 const PICTURE_PREFIX = "ai-picture.";
@@ -161,20 +150,36 @@ export function createVault(cloud = new UseMyCloud({ scopes: ["data"], encrypt: 
       if ((cloud.grantedScopes || []).includes("websites")) {
         try {
           const site = (await cloud.me())?.capabilities?.websites;
-          if (site && !site.available) return { state: "hosting", reason: site.reason || "hosting_not_connected" };
-          return { state: "ready", ...(site ? { quota: site.quota, used: site.used } : {}) };
+          if (site && !site.available) {
+            return site.reason === "not_supported" ? { state: "unsupported", reason: site.reason } : { state: "hosting", reason: site.reason || "hosting_not_connected" };
+          }
+          return { state: "ready", ...(site ? { storage: site.storage, maxFileBytes: site.maxFileBytes, quota: site.quota, used: site.used } : {}) };
         } catch (err) {
           console.warn(`Couldn't ask your cloud about websites: ${err.message}`);
           return { state: "ready" };
         }
       }
+      // Before the scope is granted, the hub's /version says whether it has websites at all: true, false (a
+      // cloud useMyCloud runs, which can't), or missing (too old).
       try {
         const response = await fetchImpl(`${String(cloud.hub).replace(/\/+$/, "")}/version`, { cache: "no-store" });
         if (!response.ok) return { state: "unknown" };
-        const info = await response.json();
-        return info?.features?.websites || versionAtLeast(info?.version, WEBSITES_HUB_VERSION) ? { state: "allow" } : { state: "update" };
+        const websites = (await response.json())?.features?.websites;
+        return websites === true ? { state: "allow" } : websites === false ? { state: "unsupported" } : { state: "update" };
       } catch {
         return { state: "unknown" };
+      }
+    },
+
+    /**
+     * What the cloud takes in a website now (capabilities.websites in /api/v1/me): { storage: "r2" | "d1",
+     * maxFileBytes, maxFiles, quota, used }, or null when it can't be read (the upload then says what's wrong).
+     */
+    async websiteLimits() {
+      try {
+        return (await cloud.me())?.capabilities?.websites || null;
+      } catch {
+        return null;
       }
     },
 

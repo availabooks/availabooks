@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AdminError, createAdminApi, messageFor, slugFor, tokenOf } from "../admin/admin-api.js";
 
-const cloud = { connected: true, hub: "https://cloud-hub.thegove.workers.dev", _session: { token: "t0k" } };
+const cloud = { connected: true, hub: "https://cloud-hub.thegove.workers.dev", token: "t0k" };
 
 test("each call carries the admin's hub and token", async () => {
   const calls = [];
@@ -28,7 +28,7 @@ test("a refusal comes back as an AdminError with words for the page", async () =
 
 test("without a connection nothing is sent", async () => {
   let called = false;
-  const api = createAdminApi({ cloud: { connected: false, hub: null, _session: null }, fetchImpl: async () => ((called = true), new Response("{}")) });
+  const api = createAdminApi({ cloud: { connected: false, hub: null, token: null }, fetchImpl: async () => ((called = true), new Response("{}")) });
   await assert.rejects(api.books(), (err) => err.status === "sign-in");
   assert.equal(called, false);
   assert.equal(tokenOf(null), null);

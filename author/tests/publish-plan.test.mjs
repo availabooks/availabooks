@@ -63,6 +63,7 @@ test("a cloud that can't take the book yet says what to do", () => {
     ["allow", /let Author Tools publish/],
     ["update", /needs an update/],
     ["hosting", /app hosting/],
+    ["unsupported", /useMyCloud runs for you/],
   ]) {
     const t = publishTimeline({ ...own, branch: "manuscript", aheadBy: 0, cloud: null, cloudReady });
     assert.equal(t.steps[0].state, "current");
