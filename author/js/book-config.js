@@ -105,3 +105,56 @@ export function withChapterTitle(text, version, filename, title) {
   JSON.parse(out);
   return out;
 }
+
+/**
+ * A new chapter, added to the book: the chapter file to make and config.json's text with the chapter listed at the end
+ * of every version's chapters (before any appendices), so the next build includes it. The file is numbered after the
+ * existing chapter files (chapters/07-<id>.md), and its page after the version's last numbered page ("7.html").
+ * @param {string} text - config.json as it is.
+ * @param {string} title - The chapter's title.
+ * @param {string[]} paths - The branch's files (only chapters/*.md count).
+ * @returns {{ text: string, path: string, id: string, markdown: string }}
+ */
+export function withNewChapter(text, title, paths) {
+  const clean = String(title || "").replace(/\s+/g, " ").trim();
+  if (!clean) throw new Error("A chapter needs a title.");
+  let config;
+  try {
+    config = JSON.parse(text);
+  } catch (err) {
+    throw new Error(`config.json isn't valid JSON (${err.message}), so the chapter wasn't added.`);
+  }
+  if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error("config.json isn't a JSON object.");
+  const files = paths.map((p) => /^chapters\/([^/]+)\.md$/i.exec(p)?.[1]).filter(Boolean);
+  const versions = config.versions && typeof config.versions === "object" && !Array.isArray(config.versions) ? config.versions : {};
+  if (!Object.keys(versions).length) config.versions = { default: { chapters: [] } };
+  const ids = new Set(Object.values(config.versions).flatMap((v) => (Array.isArray(v?.chapters) ? v.chapters.map((c) => c?.id) : [])));
+  // An id no chapter has, and no file name ends with (the build finds a chapter's file by the end of its name).
+  const base =
+    clean
+      .normalize("NFKD")
+      .replace(/[̀-ͯ]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40)
+      .replace(/-+$/, "") || "chapter";
+  let id = base;
+  for (let n = 2; ids.has(id) || files.some((f) => f === id || f.endsWith(`-${id}`) || f.endsWith(`_${id}`)); n++) id = `${base}-${n}`;
+  const numbers = files.map((f) => /^(\d+)/.exec(f)).filter(Boolean);
+  const next = numbers.reduce((max, m) => Math.max(max, Number(m[1])), 0) + 1;
+  const width = Math.max(2, ...numbers.map((m) => m[1].length));
+  const path = `chapters/${String(next).padStart(width, "0")}-${id}.md`;
+  for (const version of Object.values(config.versions)) {
+    if (!version || typeof version !== "object") continue;
+    if (!Array.isArray(version.chapters)) version.chapters = [];
+    const pages = version.chapters.map((c) => /^(\d+)\.html$/.exec(String(c?.filename || ""))).filter(Boolean);
+    const page = pages.reduce((max, m) => Math.max(max, Number(m[1])), 0) + 1;
+    const at = version.chapters.findIndex((c) => c?.appendix);
+    version.chapters.splice(at < 0 ? version.chapters.length : at, 0, { id, title: clean, filename: `${page}.html` });
+  }
+  const indent = /^\{\r?\n([ \t]+)"/.exec(text)?.[1] || "  ";
+  const newline = /\r\n/.test(text) ? "\r\n" : "\n";
+  const out = JSON.stringify(config, null, indent).replace(/\n/g, newline);
+  return { text: /\r?\n$/.test(text) ? `${out}${newline}` : out, path, id, markdown: "Coming soon.\n" };
+}

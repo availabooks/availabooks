@@ -14,7 +14,7 @@ import { createVault, vaultMessage } from "./vault.js";
 import { createAudioPanel } from "./audio/panel.js";
 import { createSteps } from "./steps-ui.js";
 import { BOOK_TABS, createViews, routeHash } from "./views.js";
-import { createBookHome } from "./views/book-home.js";
+import { createBookHome, forgetDrafts } from "./views/book-home.js";
 import { createPreviewView } from "./views/preview.js";
 import { createPublishView } from "./views/publish.js";
 import { createSettings, SEPARATE_STEPS_KEY } from "./views/settings.js";
@@ -23,7 +23,7 @@ import { ghost, ghostBookCard } from "./skeleton.js";
 import { scopeSentence, tokenScope } from "./token-scope.js";
 import { NOT_DRAFTS, bookTitle, coverColor, draftBranches, editedAgo, shelfStatus, whereLine } from "./book-status.js";
 import { createFileEditor } from "./file-editor.js";
-import { createChaptersPanel } from "./chapters.js";
+import { createChapterDialog } from "./chapters.js";
 import { checkConfigText, isBookConfig } from "./book-config.js";
 import { fetchCatalog, forgetOldPreviews, loadAudio, pagesUrl, publishTarget } from "./preview/host.js";
 import { buildInfo, mergeIntoManuscript, publishStaged, PublishError, stage, withNarrationOn } from "./publish.js";
@@ -46,7 +46,7 @@ const ASSISTANT_DISMISSED_KEY = "author-tools.assistantOfferDismissed";
 const CHANNEL_HUB_KEY = "author-tools.channelHub";
 const OPEN_STEPS_KEY = "author-tools.openSteps";
 // The steps that need a chosen book.
-const BOOK_STEPS = ["configure", "chapters", "publish", "audio"];
+const BOOK_STEPS = ["configure", "publish", "audio"];
 const REPO_NAME = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 // Show the shelf's search box once there are more books than this.
 const FILTER_FROM = 8;
@@ -140,10 +140,11 @@ function showBook(repo, tab) {
 }
 
 // The steps that used to be numbered, by the tab that holds each now.
-const STEP_TABS = { configure: "settings", chapters: "chapters", preview: "preview", audio: "narration" };
-// Tabs that work on the branch picked in the branch bar. Preview picks its own (js/views/preview.js);
+// Chapters are edited from the overview now (js/chapters.js): an old Chapters address opens the overview.
+const STEP_TABS = { configure: "settings", chapters: "overview", preview: "preview", audio: "narration" };
+// Tabs that work on the branch picked in the branch bar: none now. Preview picks its own (js/views/preview.js);
 // Settings and Book details work on manuscript, but Settings' Advanced has the branch too.
-const BRANCH_TABS = new Set(["chapters"]);
+const BRANCH_TABS = new Set();
 // Screens reached from a tab, which light that tab.
 const UNDER_TAB = { publish: "preview", details: "settings" };
 
@@ -218,10 +219,11 @@ const home = createBookHome({
     if (!useBranch(MANUSCRIPT_BRANCH)) return;
     goTab("publish");
   },
-  editChapter(path, branch) {
-    if (!useBranch(branch)) return;
-    chapters.prefer(state.repo, path, branch);
-    goTab("chapters");
+  editChapter(path, branch, title) {
+    chapters.open(state.repo, branch, path, title);
+  },
+  addChapter(branch) {
+    chapters.add(state.repo, branch);
   },
   tab: goTab,
   onFacts(facts) {
@@ -244,9 +246,7 @@ const preview = createPreviewView({
   isBusy: () => state.busy,
   busy,
   editChapter(path, branch) {
-    if (!useBranch(branch)) return;
-    chapters.prefer(state.repo, path, branch);
-    goTab("chapters");
+    chapters.open(state.repo, branch, path);
   },
   // Publish what's previewed.
   publish: () => goTab("publish"),
@@ -313,7 +313,7 @@ function firstScreen({ keep = false } = {}) {
 function stepKey(name) {
   if (!state.repo) return null;
   if (name === "audio") return state.repo;
-  if (["configure", "chapters", "publish"].includes(name)) return state.branch ? `${state.repo}@${state.branch}` : null;
+  if (["configure", "publish"].includes(name)) return state.branch ? `${state.repo}@${state.branch}` : null;
   return null; // Preview builds only when asked
 }
 
@@ -325,7 +325,6 @@ async function loadStep(name, { force = false } = {}) {
   state.loaded.set(name, key);
   try {
     if (name === "configure") await renderConfigure();
-    if (name === "chapters") await chapters.show(state.repo, state.branch);
     if (name === "publish") await Promise.all([renderPublishTab(), renderRuns()]);
     if (name === "audio") await audio.show(state.repo);
   } catch (err) {
@@ -1070,11 +1069,8 @@ $("adv-branch").addEventListener("change", () => {
 });
 
 
-/** The branch, in the summaries of the steps that work on it. */
-function renderBranchSummaries() {
-  const on = state.branch ? `on ${state.branch}` : "";
-  sections.summary("chapters", on);
-}
+/** The branch, in the summaries of the steps that work on it: none now that chapters are edited from the overview. */
+function renderBranchSummaries() {}
 
 $("repo-refresh").addEventListener("click", () => {
   if (!confirmDiscard()) return;
@@ -1257,10 +1253,10 @@ async function describeView() {
   const out = { screen: view || "unknown" };
   if (view !== "book" || !state.repo) return out;
   Object.assign(out, { repo: state.repo, branch: state.branch, tab });
-  if (tab === "chapters") {
-    const file = chapters.describe();
-    if (file) out.file = file;
-  } else if (tab === "preview") {
+  // The chapter open in the editor dialog, over whichever tab.
+  const file = chapters.describe();
+  if (file) out.file = file;
+  if (tab === "preview") {
     const shown = await preview.describe();
     if (shown) out.preview = shown;
   }
@@ -1747,7 +1743,16 @@ async function renderConfigure() {
 // Chapters
 // ---------------------------------------------------------------------------
 
-const chapters = createChaptersPanel({ gh: () => state.gh, log });
+// Edit and Add new chapter on the overview, and Edit in the preview, open a chapter in a dialog.
+const chapters = createChapterDialog({
+  gh: () => state.gh,
+  log,
+  onSaved({ repo }) {
+    // What the overview says (new writing, the chapter list) may have changed: it loads again when it's showing.
+    forgetDrafts(repo);
+    if (repo === state.repo && views.current.tab === "overview") home.show(repo);
+  },
+});
 
 // ---------------------------------------------------------------------------
 // AI instructions

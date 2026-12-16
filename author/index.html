@@ -211,6 +211,37 @@
         </div>
       </dialog>
 
+      <!-- A chapter's markdown, edited from the overview (js/chapters.js) -->
+      <dialog id="chapter-dialog" class="dialog chapter-dialog" aria-labelledby="cd-heading">
+        <div class="dialog-head">
+          <div>
+            <h2 id="cd-heading" class="display">Chapter</h2>
+          </div>
+          <button type="button" id="cd-close" class="icon-btn close-btn" aria-label="Close">×</button>
+        </div>
+        <div id="chapter-editor"></div>
+      </dialog>
+
+      <dialog id="chapter-add" class="dialog" aria-labelledby="ca-heading">
+        <div class="dialog-head">
+          <div>
+            <h2 id="ca-heading" class="display">Add a chapter</h2>
+            <p id="ca-where" class="muted"></p>
+          </div>
+          <button type="button" id="ca-close" class="icon-btn close-btn" aria-label="Close">×</button>
+        </div>
+        <form id="chapter-add-form" class="stack">
+          <label>Title <input id="ca-title" required autocomplete="off" placeholder="For example: Contracts and Their Remedies" />
+            <span class="hint">It goes at the end of the book, before any appendices. You can reorder and rename chapters in Settings.</span>
+          </label>
+          <div class="button-row end">
+            <button type="button" id="ca-cancel">Cancel</button>
+            <button type="submit" id="ca-submit" class="primary">Add chapter</button>
+          </div>
+        </form>
+        <p id="ca-status" class="hint" role="status"></p>
+      </dialog>
+
       <dialog id="ai-connect" class="dialog" aria-labelledby="aic-heading">
         <div class="dialog-head">
           <div>
@@ -270,7 +301,6 @@
           </div>
           <nav aria-label="This book" class="book-tabs">
             <a data-tab="overview">Overview</a>
-            <a data-tab="chapters">Chapters</a>
             <a data-tab="preview">Preview and publish</a>
             <a data-tab="narration">Narration</a>
             <a data-tab="settings">Settings</a>
@@ -305,6 +335,9 @@
                   <span class="muted small">To make a small fix yourself, choose Edit</span>
                 </div>
                 <ol id="home-chapter-list" class="home-chapters"></ol>
+                <div class="home-chapters-add">
+                  <button id="chapter-add-open" type="button" class="secondary" hidden>Add new chapter</button>
+                </div>
               </section>
             </div>
 
@@ -337,23 +370,6 @@
               </section>
             </aside>
           </div>
-        </div>
-
-        <div class="tab-panel" data-panel="chapters" hidden>
-        <!-- Chapters -->
-        <details class="step disabled" data-step="chapters">
-          <summary><span class="step-num">4</span><span class="step-title">Chapters</span><span class="step-sum" id="sum-chapters"></span></summary>
-          <div class="step-body">
-            <div class="chapters">
-              <div class="chapter-nav">
-                <ul id="chapter-list"></ul>
-                <button id="chapter-new" class="small-btn">New chapter</button>
-                <p id="chapters-status" class="hint"></p>
-              </div>
-              <div id="chapter-editor"></div>
-            </div>
-          </div>
-        </details>
         </div>
 
         <div class="tab-panel" data-panel="preview" hidden>

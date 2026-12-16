@@ -61,7 +61,8 @@ export function forgetDrafts(repo) {
  * @param {(text: string, kind?: string) => void} app.log
  * @param {(branch: string) => void} app.preview - Preview a branch.
  * @param {() => void} app.publish - Go to publishing.
- * @param {(path: string, branch: string) => void} app.editChapter
+ * @param {(path: string, branch: string, title: string) => void} app.editChapter - Opens a chapter in the editor dialog.
+ * @param {(branch: string) => void} app.addChapter - Asks for a new chapter's title and adds it on that branch.
  * @param {(tab: string) => void} app.tab
  * @param {(facts: object) => void} [app.onFacts] - What the overview learned, such as the book's title.
  */
@@ -142,6 +143,7 @@ export function createBookHome(app) {
     $("next-text").replaceChildren(ghostLines(2));
     $("next-progress").hidden = true;
     $("next-actions").replaceChildren(ghost("ghost-button"));
+    $("chapter-add-open").hidden = true;
     const list = $("home-chapter-list");
     list.setAttribute("aria-busy", "true");
     list.replaceChildren(...Array.from({ length: 4 }, () => {
@@ -311,6 +313,10 @@ export function createBookHome(app) {
     list.removeAttribute("aria-busy");
     list.replaceChildren();
     const changed = new Set(facts.changed.map((c) => c.path));
+    // A new chapter goes where the newest writing is: the draft, when there is one.
+    const add = $("chapter-add-open");
+    add.hidden = facts.step.kind === "no-manuscript";
+    add.onclick = () => app.addChapter(facts.draft?.name || MANUSCRIPT_BRANCH);
     if (!facts.chapters.length) {
       const li = document.createElement("li");
       li.className = "muted";
@@ -332,7 +338,7 @@ export function createBookHome(app) {
       }
       // Edits go where the newest writing is: the draft, for a chapter it changed.
       const branch = changed.has(chapter.path) ? facts.draft.name : MANUSCRIPT_BRANCH;
-      const edit = button("Edit", () => app.editChapter(chapter.path, branch), "link-btn");
+      const edit = button("Edit", () => app.editChapter(chapter.path, branch, chapter.title), "link-btn");
       edit.setAttribute("aria-label", `Edit ${chapter.title}`);
       li.appendChild(edit);
       list.appendChild(li);

@@ -1073,52 +1073,6 @@ details.minor > summary {
   display: none;
 }
 
-/* Chapters: the file list beside the editor. */
-.chapters {
-  display: grid;
-  grid-template-columns: 15rem 1fr;
-  gap: 1rem;
-  align-items: start;
-}
-
-@media (max-width: 760px) {
-  .chapters {
-    grid-template-columns: 1fr;
-  }
-}
-
-#chapter-list {
-  list-style: none;
-  margin: 0 0 0.6rem;
-  padding: 0;
-  max-height: 60vh;
-  overflow: auto;
-}
-
-.chapter-item {
-  display: block;
-  width: 100%;
-  text-align: left;
-  border: none;
-  border-radius: 6px;
-  padding: 0.35rem 0.5rem;
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 0.85rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.chapter-item:hover {
-  background: #f1f3f7;
-}
-
-.chapter-item.active {
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 600;
-}
-
 /* ----- Screens (js/views.js) ----- */
 
 .sr-only {
@@ -3044,3 +2998,29 @@ label.button.small-button {
 #aic-status:not(.active) .ai-dot { animation: none; background: #c9cfdb; }
 #watch-connect-open.primary { align-self: flex-start; }
 .mcp-url { display: block; margin: 0.4rem 0; padding: 0.4rem 0.6rem; border-radius: 8px; background: #f8f9fb; border: 1px solid var(--line); word-break: break-all; user-select: all; }
+
+/* The chapter editor over the overview (js/chapters.js): wide, with the text filling the window's height. */
+.chapter-dialog {
+  width: min(60rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  padding: 1.5rem;
+}
+
+.chapter-dialog .dialog-head {
+  margin-bottom: 0.5rem;
+}
+
+.chapter-dialog .dialog-head h2.display {
+  font-size: 1.5rem;
+}
+
+.chapter-dialog .editor-text {
+  height: calc(100vh - 16rem);
+  min-height: 12rem;
+  resize: none;
+}
+
+.home-chapters-add {
+  padding-top: 0.75rem;
+  border-top: 1px solid #eef0f4;
+}

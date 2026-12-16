@@ -1,0 +1,58 @@
+<!doctype html>
+<!--
+  Tries the chapter editor dialog (js/chapters.js) in a real browser, with the dialogs' markup taken from index.html
+  and a stand-in for GitHub that keeps one branch's files in memory.
+    npm run serve, then open http://localhost:8080/tests/browser/chapter-dialog-smoke.html
+  Edit opens a chapter; Add new chapter asks for a title. window.files shows the branch, window.commits each commit.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Chapter dialog smoke test</title>
+    <link rel="stylesheet" href="../../css/app.css" />
+  </head>
+  <body style="padding: 2rem">
+    <button id="edit" type="button">Edit chapter 1</button>
+    <button id="add" type="button" class="secondary">Add new chapter</button>
+    <pre id="result"></pre>
+    <div id="dialogs"></div>
+    <script type="importmap">{ "imports": { "availabooks-build/": "../../build/" } }</script>
+    <script type="module">
+      import { createChapterDialog } from "../../js/chapters.js";
+
+      const page = new DOMParser().parseFromString(await (await fetch("../../index.html")).text(), "text/html");
+      for (const id of ["chapter-dialog", "chapter-add"]) document.getElementById("dialogs").append(page.getElementById(id));
+
+      const files = {
+        "config.json": JSON.stringify({ availabooksVersion: 1, title: "T", versions: { default: { chapters: [{ id: "law", title: "Law", filename: "1.html" }] } } }, null, 2) + "\n",
+        "chapters/01-law.md": "Law is the system of rules.\n",
+      };
+      const commits = [];
+      let n = 0;
+      const sha = (text) => `sha-${text.length}-${++n}`;
+      const shas = {};
+      const gh = {
+        async fileAt(repo, path) {
+          return files[path] === undefined ? null : { sha: (shas[path] ||= sha(files[path])), text: files[path] };
+        },
+        async commitToBranch(repo, branch, plan) {
+          const listed = Object.fromEntries(Object.keys(files).map((p) => [p, { sha: (shas[p] ||= sha(files[p])) }]));
+          const changes = await plan({ files: listed, readText: async (p) => files[p] ?? null, commitSha: "c0" });
+          const made = {};
+          for (const [p, text] of Object.entries(changes.putText || {})) {
+            files[p] = text;
+            made[p] = shas[p] = sha(text);
+          }
+          commits.push(changes.message);
+          return { commitSha: `c${commits.length}xxxxxx`, files: made };
+        },
+      };
+      const saved = [];
+      const dialog = createChapterDialog({ gh: () => gh, log: (t) => console.log(t), onSaved: (info) => saved.push(info) });
+      Object.assign(window, { files, commits, saved, dialog, gh });
+      document.getElementById("edit").addEventListener("click", () => dialog.open("o/r", "manuscript", "chapters/01-law.md", "Law"));
+      document.getElementById("add").addEventListener("click", () => dialog.add("o/r", "manuscript"));
+      document.getElementById("result").textContent = "ready";
+    </script>
+  </body>
+</html>
