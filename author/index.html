@@ -15,10 +15,6 @@
         <span class="subtitle">for authors</span>
       </a>
       <div class="topbar-right">
-        <!-- The author's cloud this page is connected to, by its own name (js/vault.js hubName). -->
-        <span id="hub-pill" class="pill pill-on hub-pill" role="status" hidden>
-          <span class="hub-dot" aria-hidden="true"></span><span class="sr-only">Connected to your cloud </span><span id="hub-pill-name"></span>
-        </span>
         <a href="start.html">Help</a>
         <!-- The two working on the book, side by side: the author's AI (js/views/ai-connect.js), the one place to connect
              it and to see that it is, and the author. -->
@@ -33,6 +29,8 @@
           </summary>
           <div class="menu">
             <p>Signed in to GitHub as <b id="user-login"></b>, with the <span id="token-source"></span>.</p>
+            <!-- The author's cloud this page is connected to, by its own name and address (js/vault.js hubName). -->
+            <p id="hub-line" class="hub-line" hidden>Your cloud: <b id="hub-name"></b> <span id="hub-address" class="muted"></span></p>
             <p id="token-scope" class="muted"></p>
             <button id="sign-out" type="button">Sign out on this device</button>
             <button id="sign-out-forget" type="button" hidden>Sign out and delete the token from my cloud</button>

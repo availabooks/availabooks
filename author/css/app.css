@@ -257,20 +257,9 @@ input:not([type]) {
   color: var(--ok);
 }
 
-/* The connected cloud, by its own name. */
-.hub-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-weight: 500;
-}
-.hub-pill[hidden] { display: none; }
-.hub-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-}
+/* The connected cloud, in the menu under the author's picture. */
+.hub-line[hidden] { display: none; }
+.hub-line #hub-address { display: block; font-size: 0.85em; overflow-wrap: anywhere; }
 
 main {
   padding: 1.25rem;
