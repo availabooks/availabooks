@@ -572,14 +572,14 @@
           <section id="pub-main" class="publish-main" aria-labelledby="pub-title" aria-busy="true">
             <h2 id="pub-title" class="display"></h2>
             <p id="pub-intro" class="pub-intro"></p>
-            <!-- Each step unlocks the next: the review copy is made, and up, before it can be published. -->
+            <!-- Each step unlocks the next: the book goes to the author's cloud, then (optionally) availabooks.org. -->
             <ol id="pub-timeline" class="timeline" aria-live="polite"></ol>
             <p id="pub-copied" class="hint" role="status"></p>
           </section>
 
-        <!-- The separate steps that Publish runs together, for whoever wants them one at a time. -->
+        <!-- Merging a branch on its own, for whoever wants it as a separate step. -->
         <details class="step disabled" data-step="publish">
-          <summary><span class="step-title">Technical details: merge, stage and publish one at a time</span><span class="step-sum" id="sum-publish"></span></summary>
+          <summary><span class="step-title">Technical details: merge a branch on its own</span><span class="step-sum" id="sum-publish"></span></summary>
           <div class="step-body">
             <div class="sub-card" id="merge-card" hidden>
               <h3>Merge <span id="merge-branch-name"></span> into manuscript</h3>
@@ -588,41 +588,10 @@
               <div><button id="merge-go" class="primary">Merge into manuscript</button></div>
               <p id="merge-status" class="hint"></p>
             </div>
-            <div class="sub-card">
-              <h3>Stage manuscript</h3>
-              <p id="stage-explain"></p>
-              <p id="stage-state"></p>
-              <div id="narration-off" class="warn-note" hidden>
-                <p id="narration-off-text"></p>
-                <button id="narration-on">Turn narration on</button>
-                <span id="narration-on-status" class="hint"></span>
-              </div>
-              <div><button id="stage-go" class="primary">Stage</button></div>
-              <ul id="stage-steps" class="steps" aria-live="polite" hidden></ul>
-              <p id="stage-status" class="hint"></p>
-              <div id="stage-problems" hidden>
-                <ul id="stage-problem-list" class="check-list"></ul>
-                <p id="stage-anyway-note" class="hint" hidden>
-                  Fix these in the book (ask your AI assistant), merge, and stage again. Or stage it as it is: the staged
-                  copy shows the problems as they are.
-                </p>
-                <button id="stage-anyway" hidden>Stage anyway</button>
-              </div>
-            </div>
-            <div class="sub-card" id="publish-card" hidden>
-              <h3>Publish to availabooks.org</h3>
-              <p id="publish-explain"></p>
-              <p id="publish-state"></p>
-              <div><button id="publish-go" class="primary">Publish</button></div>
-              <ul id="publish-steps" class="steps" aria-live="polite" hidden></ul>
-              <p id="publish-status" class="hint"></p>
-            </div>
-            <div class="sub-card">
-              <div class="row-between">
-                <h3>Recent GitHub Pages runs</h3>
-                <button id="runs-refresh">Refresh</button>
-              </div>
-              <ul id="runs-list" class="runs-list"></ul>
+            <div id="narration-off" class="sub-card warn-note" hidden>
+              <p id="narration-off-text"></p>
+              <button id="narration-on">Turn narration on</button>
+              <span id="narration-on-status" class="hint"></span>
             </div>
           </div>
         </details>
@@ -646,7 +615,7 @@
                   <a id="repo-branch-link" target="_blank" rel="noopener">audio branch</a>
                 </div>
               </div>
-              <p class="hint">Each clip is committed to the book's <code>audio</code> branch. Staging again puts the new clips in the book (and on availabooks.org, publishing that).</p>
+              <p class="hint">Each clip is committed to the book's <code>audio</code> branch. Publishing again puts the new clips in the book (and on availabooks.org, publishing there).</p>
             </div>
 
             <div class="sub-card" id="pending-card">
@@ -719,7 +688,7 @@
                   <select id="adv-branch" class="mono"></select>
                 </div>
                 <div class="adv-row">
-                  <span id="adv-separate-label">Merge, stage and publish as separate steps</span>
+                  <span id="adv-separate-label">Merge a branch as a separate step</span>
                   <label class="check small"><input id="adv-separate" type="checkbox" aria-labelledby="adv-separate-label" /> On</label>
                 </div>
                 <div class="adv-row adv-instr">

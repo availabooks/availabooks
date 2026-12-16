@@ -16,7 +16,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readCatalog } from "./assemble.mjs";
+import { siteBooks } from "./assemble.mjs";
 
 const SITE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const API = "https://api.cloudflare.com/client/v4";
@@ -164,7 +164,9 @@ async function main(argv) {
   const workDir = path.join(SITE_ROOT, ".work", "audio");
   fs.mkdirSync(workDir, { recursive: true });
   let failed = 0;
-  for (const book of readCatalog(path.join(SITE_ROOT, "catalog.json"))) {
+  // Every listed book, admins' included (assemble.mjs's siteBooks).
+  const { books } = await siteBooks(path.join(SITE_ROOT, "catalog.json"));
+  for (const book of books) {
     if (only && book.slug !== only) continue;
     try {
       await syncBook(book, bucket, workDir);

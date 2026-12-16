@@ -1,20 +1,54 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { handle } from "../src/index.js";
+import { ADMIN_ORIGIN, adminHubs, handle } from "../src/index.js";
 
-const env = { GITHUB_TOKEN: "test-token" };
+const SITE = "a".repeat(40);
+const PUBLISHED = "b".repeat(40);
+const ADMIN_HUB = "https://cloud-hub.thegove.workers.dev";
+const ADMIN_TOKEN = "admin-token";
 const catalog = { books: [{ slug: "fithian", repository: "availabooks/fithian" }] };
 
-/** A fetch that answers the four URLs the Worker uses, and records what it was asked. */
-function fakeFetch({ published = "new", live = "old", dispatchStatus = 204 } = {}) {
+/** A stand-in for Workers KV: put with metadata, delete, list by prefix. */
+function fakeKv() {
+  const store = new Map();
+  return {
+    store,
+    async put(key, value, { metadata } = {}) {
+      store.set(key, { value, metadata });
+    },
+    async delete(key) {
+      store.delete(key);
+    },
+    async list({ prefix = "" } = {}) {
+      const keys = [...store].filter(([k]) => k.startsWith(prefix)).map(([name, { metadata }]) => ({ name, metadata }));
+      return { keys, list_complete: true };
+    },
+  };
+}
+
+const makeEnv = (overrides = {}) => ({ GITHUB_TOKEN: "test-token", ADMIN_HUBS: ADMIN_HUB, APPROVALS: fakeKv(), ...overrides });
+
+/** A fetch that answers the URLs the Worker uses, and records what it was asked. */
+function fakeFetch({ site = SITE, published = PUBLISHED, live = "old", dispatchStatus = 204, repos = ["alice/my-book"], meOrigin = ADMIN_ORIGIN } = {}) {
   const calls = [];
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+  const ref = (sha) => (sha ? json({ object: { sha } }) : json({ message: "Not Found" }, 404));
   const impl = async (url, init = {}) => {
     calls.push({ url, init });
     if (url.endsWith("/site/catalog.json")) return json(catalog);
-    if (url.includes("/git/ref/heads/published")) return published ? json({ object: { sha: published } }) : json({ message: "Not Found" }, 404);
+    if (url.includes("/git/ref/heads/site")) return ref(site);
+    if (url.includes("/git/ref/heads/published")) return ref(published);
     if (url === "https://availabooks.org/deploy.json") return json({ books: { fithian: { published: live } } });
     if (url.endsWith("/dispatches")) return new Response(null, { status: dispatchStatus });
+    if (url === `${ADMIN_HUB}/api/v1/me`) {
+      const ok = init.headers?.Authorization === `Bearer ${ADMIN_TOKEN}` && init.headers?.Origin === ADMIN_ORIGIN;
+      return ok ? json({ origin: meOrigin, scopes: ["data"] }) : json({ error: "token_revoked" }, 401);
+    }
+    const repo = url.match(/^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)$/);
+    if (repo) {
+      const found = repos.find((name) => name.toLowerCase() === repo[1].toLowerCase());
+      return found ? json({ full_name: found }) : json({ message: "Not Found" }, 404);
+    }
     throw new Error(`unexpected ${url}`);
   };
   impl.calls = calls;
@@ -24,45 +58,244 @@ function fakeFetch({ published = "new", live = "old", dispatchStatus = 204 } = {
 const post = (body, origin = "https://author.availabooks.org") =>
   new Request("https://publish.availabooks.org/", { method: "POST", headers: { Origin: origin }, body: JSON.stringify(body) });
 
-test("a listed book whose published commit isn't live starts a checked deploy", async () => {
+const dispatched = (fetchImpl) => fetchImpl.calls.some((call) => call.url.endsWith("/dispatches"));
+
+/** A call to the admin API, signed in as the admin unless told otherwise. */
+function admin(path, { method = "GET", json, hub = ADMIN_HUB, token = ADMIN_TOKEN } = {}) {
+  const headers = {};
+  if (hub) headers["X-Hub"] = hub;
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return new Request(`${ADMIN_ORIGIN}${path}`, { method, headers, body: json ? JSON.stringify(json) : undefined });
+}
+
+// ----- Publishing a listed book --------------------------------------------------
+
+test("publishing a listed book approves the saved build and starts a checked deploy", async () => {
+  const env = makeEnv();
   const fetchImpl = fakeFetch();
-  const response = await handle(post({ repository: "availabooks/Fithian" }), env, fetchImpl);
+  const response = await handle(post({ repository: "AvailaBooks/Fithian", commit: SITE }), env, fetchImpl);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { status: "deploying", slug: "fithian" });
-  assert.equal(response.headers.get("Access-Control-Allow-Origin"), "https://author.availabooks.org");
+  const saved = env.APPROVALS.store.get("book:availabooks/fithian");
+  assert.equal(saved.metadata.commit, SITE);
+  assert.equal(saved.metadata.repository, "availabooks/fithian");
   const dispatch = fetchImpl.calls.find((call) => call.url.endsWith("/dispatches"));
-  assert.match(dispatch.url, /repos\/availabooks\/availabooks\/actions\/workflows\/deploy-site\.yml\/dispatches$/);
   assert.deepEqual(JSON.parse(dispatch.init.body), { ref: "main", inputs: { check: "true" } });
-  assert.equal(dispatch.init.headers.Authorization, "Bearer test-token");
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), "https://author.availabooks.org");
 });
 
-test("a build that's already live starts nothing", async () => {
-  const fetchImpl = fakeFetch({ published: "same", live: "same" });
-  const response = await handle(post({ repository: "availabooks/fithian" }), env, fetchImpl);
+test("without a commit it approves the published branch, as Author Tools before 16 Dec sent", async () => {
+  const env = makeEnv();
+  const response = await handle(post({ repository: "availabooks/fithian" }), env, fakeFetch());
+  assert.equal((await response.json()).status, "deploying");
+  assert.equal(env.APPROVALS.store.get("book:availabooks/fithian").metadata.commit, PUBLISHED);
+});
+
+test("a book nobody authorized can't be published", async () => {
+  const env = makeEnv();
+  const response = await handle(post({ repository: "someone/else", commit: SITE }), env, fakeFetch());
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { status: "not-listed" });
+  assert.equal(env.APPROVALS.store.size, 0);
+});
+
+test("only a build the book's site or published branch holds is approved", async () => {
+  const env = makeEnv();
+  const fetchImpl = fakeFetch();
+  const response = await handle(post({ repository: "availabooks/fithian", commit: "c".repeat(40) }), env, fetchImpl);
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).status, "not-staged");
+  assert.equal(env.APPROVALS.store.size, 0);
+  assert.equal(dispatched(fetchImpl), false);
+  // The published branch's build is fine too.
+  const again = await handle(post({ repository: "availabooks/fithian", commit: PUBLISHED }), env, fakeFetch());
+  assert.equal(again.status, 200);
+});
+
+test("a build that's already live is approved without another deploy", async () => {
+  const env = makeEnv();
+  const fetchImpl = fakeFetch({ live: SITE });
+  const response = await handle(post({ repository: "availabooks/fithian", commit: SITE }), env, fetchImpl);
   assert.deepEqual(await response.json(), { status: "live", slug: "fithian" });
-  assert.ok(!fetchImpl.calls.some((call) => call.url.endsWith("/dispatches")));
+  assert.equal(dispatched(fetchImpl), false);
+  assert.ok(env.APPROVALS.store.has("book:availabooks/fithian"));
 });
 
-test("unlisted, unpublished and malformed requests start nothing", async () => {
-  for (const [body, status, fetchImpl] of [
-    [{ repository: "someone/else" }, 404, fakeFetch()],
-    [{ repository: "availabooks/fithian" }, 409, fakeFetch({ published: null })],
-    [{ repository: "../../etc" }, 400, fakeFetch()],
-    [{}, 400, fakeFetch()],
-  ]) {
-    const response = await handle(post(body), env, fetchImpl);
-    assert.equal(response.status, status, JSON.stringify(body));
-    assert.ok(!fetchImpl.calls.some((call) => call.url.endsWith("/dispatches")));
+test("when GitHub won't start the deploy, the approval stands for the scheduled check", async () => {
+  const env = makeEnv();
+  const response = await handle(post({ repository: "availabooks/fithian", commit: SITE }), env, fakeFetch({ dispatchStatus: 500 }));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).status, "approved");
+  assert.ok(env.APPROVALS.store.has("book:availabooks/fithian"));
+});
+
+test("without its approvals store the publisher approves nothing", async () => {
+  const response = await handle(post({ repository: "availabooks/fithian", commit: SITE }), makeEnv({ APPROVALS: undefined }), fakeFetch());
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).status, "not-ready");
+});
+
+test("bad requests are refused before anything is looked up", async () => {
+  for (const body of [{ repository: "nope", commit: SITE }, { repository: "availabooks/fithian", commit: "short" }]) {
+    const fetchImpl = fakeFetch();
+    const response = await handle(post(body), makeEnv(), fetchImpl);
+    assert.equal(response.status, 400);
+    assert.equal(fetchImpl.calls.length, 0);
   }
 });
 
-test("only POST and the CORS preflight are answered", async () => {
-  const preflight = await handle(new Request("https://publish.availabooks.org/", { method: "OPTIONS", headers: { Origin: "http://localhost:8080" } }), env, fakeFetch());
-  assert.equal(preflight.status, 204);
-  assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), "http://localhost:8080");
-  assert.equal((await handle(new Request("https://publish.availabooks.org/"), env, fakeFetch())).status, 405);
+// ----- Admins --------------------------------------------------------------------
+
+test("ADMIN_HUBS takes hub addresses, separated by commas or spaces", () => {
+  assert.deepEqual(adminHubs({ ADMIN_HUBS: " https://cloud-hub.a.workers.dev/, https://cloud-hub.b.workers.dev  http://insecure.example nonsense" }), [
+    "https://cloud-hub.a.workers.dev",
+    "https://cloud-hub.b.workers.dev",
+  ]);
+  assert.deepEqual(adminHubs({}), []);
 });
 
-test("a dispatch GitHub refuses is an error, so the caller hears it failed", async () => {
-  await assert.rejects(handle(post({ repository: "availabooks/fithian" }), env, fakeFetch({ dispatchStatus: 403 })), /HTTP 403/);
+test("an admin authorizes a book, which lists it and lets its author publish", async () => {
+  const env = makeEnv();
+  const response = await handle(admin("/api/books", { method: "POST", json: { repository: "Alice/My-Book", slug: "my-book" } }), env, fakeFetch());
+  assert.equal(response.status, 200);
+  const { status, book } = await response.json();
+  assert.equal(status, "authorized");
+  assert.equal(book.repository, "alice/my-book", "GitHub's spelling of the name");
+  assert.equal(book.slug, "my-book");
+  assert.equal(book.by, ADMIN_HUB);
+
+  // It's listed for everyone, and for the deploy.
+  const catalogReply = await handle(new Request("https://publish.availabooks.org/catalog"), env, fakeFetch());
+  assert.deepEqual((await catalogReply.json()).books, [
+    { slug: "fithian", repository: "availabooks/fithian" },
+    { slug: "my-book", repository: "alice/my-book" },
+  ]);
+  const approved = await (await handle(new Request("https://publish.availabooks.org/approved"), env, fakeFetch())).json();
+  assert.deepEqual(approved.listed, [{ slug: "my-book", repository: "alice/my-book" }]);
+
+  // Its author can publish it now.
+  const published = await handle(post({ repository: "alice/my-book", commit: SITE }), env, fakeFetch());
+  assert.deepEqual(await published.json(), { status: "deploying", slug: "my-book" });
+});
+
+test("the admin's list shows each book, who authorized it and what's live", async () => {
+  const env = makeEnv();
+  await handle(admin("/api/books", { method: "POST", json: { repository: "alice/my-book", slug: "my-book" } }), env, fakeFetch());
+  await handle(post({ repository: "availabooks/fithian", commit: SITE }), env, fakeFetch());
+  const response = await handle(admin("/api/books"), env, fakeFetch());
+  assert.equal(response.status, 200);
+  const { admin: who, books } = await response.json();
+  assert.equal(who, ADMIN_HUB);
+  assert.deepEqual(
+    books.map((b) => [b.slug, b.source, b.approved?.commit || null, b.live]),
+    [
+      ["fithian", "catalog", SITE, "old"],
+      ["my-book", "admin", null, null],
+    ],
+  );
+});
+
+test("only an admin's hub, accepting the token for admin.availabooks.org, gets in", async () => {
+  const env = makeEnv();
+  const cases = [
+    [{ token: null }, 401, "sign-in"],
+    [{ hub: "https://cloud-hub.someone.workers.dev" }, 403, "not-admin"],
+    [{ token: "stolen-or-stale" }, 401, "not-connected"],
+  ];
+  for (const [who, status, answer] of cases) {
+    const fetchImpl = fakeFetch();
+    const response = await handle(admin("/api/books", { method: "POST", json: { repository: "alice/my-book", slug: "my-book" }, ...who }), env, fetchImpl);
+    assert.equal(response.status, status, answer);
+    assert.equal((await response.json()).status, answer);
+    if (answer === "not-admin") assert.equal(fetchImpl.calls.length, 0, "a hub that isn't an admin's isn't even asked");
+  }
+  // A token the hub gave another site doesn't count either.
+  const other = await handle(admin("/api/books"), env, fakeFetch({ meOrigin: "https://elsewhere.example" }));
+  assert.equal(other.status, 401);
+  assert.equal(env.APPROVALS.store.size, 0);
+});
+
+test("the hub is asked about the token as admin.availabooks.org's", async () => {
+  const fetchImpl = fakeFetch();
+  await handle(admin("/api/books"), makeEnv(), fetchImpl);
+  const me = fetchImpl.calls.find((call) => call.url.endsWith("/api/v1/me"));
+  assert.equal(me.init.headers.Origin, ADMIN_ORIGIN);
+  assert.equal(me.init.headers.Authorization, `Bearer ${ADMIN_TOKEN}`);
+});
+
+test("authorizing refuses bad names, taken addresses, listed books and missing repositories", async () => {
+  const env = makeEnv();
+  const cases = [
+    [{ repository: "nope", slug: "x" }, 400, "bad-repository"],
+    [{ repository: "alice/my-book", slug: "Not A Slug" }, 400, "bad-slug"],
+    [{ repository: "alice/my-book", slug: "dev" }, 400, "bad-slug"],
+    [{ repository: "availabooks/Fithian", slug: "fithian-2" }, 409, "already-listed"],
+    [{ repository: "alice/my-book", slug: "fithian" }, 409, "slug-taken"],
+    [{ repository: "alice/nothing-here", slug: "nothing" }, 404, "no-repository"],
+  ];
+  for (const [json, status, answer] of cases) {
+    const response = await handle(admin("/api/books", { method: "POST", json }), env, fakeFetch());
+    assert.equal(response.status, status, answer);
+    assert.equal((await response.json()).status, answer);
+  }
+  assert.equal(env.APPROVALS.store.size, 0);
+});
+
+test("taking a book off removes its listing and approval and starts a deploy", async () => {
+  const env = makeEnv();
+  await handle(admin("/api/books", { method: "POST", json: { repository: "alice/my-book", slug: "my-book" } }), env, fakeFetch());
+  await handle(post({ repository: "alice/my-book", commit: SITE }), env, fakeFetch());
+  assert.equal(env.APPROVALS.store.size, 2);
+  const fetchImpl = fakeFetch();
+  const response = await handle(admin("/api/books", { method: "DELETE", json: { repository: "alice/my-book" } }), env, fetchImpl);
+  assert.equal((await response.json()).status, "deploying");
+  assert.equal(env.APPROVALS.store.size, 0);
+  assert.ok(dispatched(fetchImpl));
+  const after = await handle(post({ repository: "alice/my-book", commit: SITE }), env, fakeFetch());
+  assert.equal(after.status, 404);
+});
+
+test("a book in catalog.json can't be taken off from the admin page", async () => {
+  const response = await handle(admin("/api/books", { method: "DELETE", json: { repository: "availabooks/fithian" } }), makeEnv(), fakeFetch());
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).status, "in-catalog");
+});
+
+test("an admin can start a deploy", async () => {
+  const fetchImpl = fakeFetch();
+  const response = await handle(admin("/api/deploy", { method: "POST" }), makeEnv(), fetchImpl);
+  assert.deepEqual(await response.json(), { status: "deploying" });
+  assert.ok(dispatched(fetchImpl));
+});
+
+test("admin.availabooks.org serves the admin page; publish.availabooks.org doesn't", async () => {
+  const served = [];
+  const env = makeEnv({ ASSETS: { fetch: async (request) => (served.push(new URL(request.url).pathname), new Response("page")) } });
+  assert.equal(await (await handle(new Request(`${ADMIN_ORIGIN}/`), env, fakeFetch())).text(), "page");
+  assert.deepEqual(served, ["/"]);
+  const publishHost = await handle(new Request("https://publish.availabooks.org/index.html"), env, fakeFetch());
+  assert.equal(publishHost.status, 404);
+  assert.deepEqual(served, ["/"]);
+});
+
+// ----- Public reads ----------------------------------------------------------------
+
+test("GET /approved lists every approval and the admins' books, for the deploy", async () => {
+  const env = makeEnv();
+  await handle(post({ repository: "availabooks/fithian", commit: SITE }), env, fakeFetch());
+  const response = await handle(new Request("https://publish.availabooks.org/approved"), env, fakeFetch());
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), "*");
+  const body = await response.json();
+  assert.equal(body.books["availabooks/fithian"].commit, SITE);
+  assert.deepEqual(body.listed, []);
+});
+
+test("other paths and methods are refused", async () => {
+  const env = makeEnv();
+  assert.equal((await handle(new Request("https://publish.availabooks.org/"), env, fakeFetch())).status, 405);
+  assert.equal((await handle(new Request("https://publish.availabooks.org/elsewhere"), env, fakeFetch())).status, 404);
+  assert.equal((await handle(new Request("https://publish.availabooks.org/approved", { method: "POST" }), env, fakeFetch())).status, 405);
+  assert.equal((await handle(new Request("https://publish.availabooks.org/", { method: "OPTIONS" }), env, fakeFetch())).status, 204);
+  assert.equal((await handle(admin("/api/books", { method: "PUT" }), env, fakeFetch())).status, 405);
 });

@@ -1,20 +1,24 @@
-// Merging a branch into manuscript, staging and publishing the book.
+// Merging a branch into manuscript and publishing the book.
 //
-// Stage builds manuscript in the browser, makes the site branch hold exactly
-// that build, and starts the book repository's pages.yml, which puts it on the
-// book's GitHub Pages. For a book availabooks.org doesn't list, that's where
-// readers find it. For a listed book it's a staged copy to review and share,
-// and Publish points the published branch at it; availabooks.org copies that
-// branch (github.com/availabooks/availabooks, site/scripts/assemble.mjs).
+// Publishing builds manuscript in the browser and puts it on a website in the
+// author's own useMyCloud hub (publishToCloud), at
+// https://site-<name>.<their-subdomain>.workers.dev: that is where readers
+// find the book, and the copy to review. The same build is saved to the book's
+// site branch, a record in the repository of what is online. A book an
+// AvailaBooks admin authorized (at admin.availabooks.org) can be published to
+// availabooks.org too (publishToAvailabooks): publish.availabooks.org checks
+// the book is authorized, approves that commit and deploys it, and the
+// published branch is pointed at it (github.com/availabooks/availabooks,
+// publisher/ and site/scripts/assemble.mjs). Books are no longer put on GitHub
+// Pages; a copy put there before stays as it was.
 
 import { sha1Hex } from "availabooks-build/sha1.js";
 import { MANUSCRIPT_BRANCH, PUBLISHED_BRANCH, SITE_BRANCH } from "./github.js";
 import { loadBookSource } from "./book-source.js";
-import { fetchTemplate, loadAudio, pagesUrl, publishTarget, runBuild } from "./preview/host.js";
-import { PAGES_WORKFLOW, workflowChanges } from "./instructions.js";
+import { cachedBlobs } from "./blob-cache.js";
+import { fetchTemplate, loadAudio, publishTarget, runBuild } from "./preview/host.js";
 
 const encoder = new TextEncoder();
-const PAGES_LIMIT_BYTES = 1000 * 1000 * 1000;
 
 /** A file's git blob sha, as GitHub will name it. */
 export function gitBlobSha(data) {
@@ -127,32 +131,6 @@ export function withNarrationOn(text) {
 `;
 }
 
-/**
- * Starts the book's pages.yml. GitHub answers 404 for a workflow that isn't on the repository's
- * default branch (or that it hasn't noticed yet, just after it was added). For a book that only
- * lives on GitHub Pages that's an error; for a listed book it only means there's no staged copy
- * to look at, so it's a warning.
- * @returns {Promise<string | null>} a warning, or null when the workflow started
- */
-export async function startPagesWorkflow(gh, repo, { listed = false } = {}) {
-  try {
-    await gh.dispatchWorkflow(repo, PAGES_WORKFLOW, MANUSCRIPT_BRANCH);
-    return null;
-  } catch (err) {
-    if (err.status !== 404) throw err;
-    const info = await gh.repo(repo).catch(() => null);
-    const defaultBranch = info?.default_branch;
-    const why =
-      defaultBranch && defaultBranch !== MANUSCRIPT_BRANCH
-        ? `GitHub only starts workflows on the repository's default branch, which is ${defaultBranch}, not ${MANUSCRIPT_BRANCH}. Make ${MANUSCRIPT_BRANCH} the default branch (the repository's Settings > General > Default branch).`
-        : `GitHub hasn't noticed ${PAGES_WORKFLOW} yet, which can take a minute after it's added.`;
-    if (!listed) {
-      throw new PublishError(`The build is saved in the ${SITE_BRANCH} branch, but the workflow that puts it on GitHub Pages couldn't start. ${why} Then stage again.`);
-    }
-    return `The build is staged, but the workflow that puts the staged copy on GitHub Pages couldn't start, so there's no staged copy to look at. ${why} You can still publish it.`;
-  }
-}
-
 export class PublishError extends Error {
   constructor(message, details = {}) {
     super(message);
@@ -161,42 +139,35 @@ export class PublishError extends Error {
 }
 
 /**
- * Stages the book: builds manuscript as it is (merging a branch into it is a separate step,
- * mergeIntoManuscript), saves the build to the site branch and puts it on the book's GitHub Pages.
- * @param {object} options
- * @param {ReturnType<import("./github.js").createGitHub>} options.gh
- * @param {string} options.repo
- * @param {object} options.bundle - gen/instructions.json, for the workflow.
- * @param {boolean} [options.ignoreProblems] - Stage even when the check finds errors.
- * @param {(text: string, options?: { detail?: boolean }) => void} [options.progress] - A new
- *   step, or with detail an update to the running one (steps.js).
- * @returns {Promise<{ listed: boolean, slug: string, url: string, stagedUrl: string | null, commit: string,
- *   siteCommit: string, uploaded: number, report: object, warnings: string[], missingClips: string[] }>}
- *   url: where readers find the book (availabooks.org for a listed book); stagedUrl: the GitHub Pages
- *   copy, or null when it couldn't be put there.
+ * The name of a book's website in the author's cloud, from its slug: lowercase letters, digits and
+ * dashes, at most 40 characters (the hub's rule for app and website names).
  */
-export async function stage({ gh, repo, bundle, ignoreProblems = false, progress = () => {} }) {
-  // 0. The workflow that puts the build on GitHub Pages goes into manuscript first, so the build is
-  // of manuscript as it ends up: installing it afterwards would leave manuscript a commit ahead of
-  // its staged copy, and the book would look changed since it was staged.
-  progress("Checking the GitHub Pages workflow…");
-  const install = await gh.commitToBranch(repo, MANUSCRIPT_BRANCH, ({ files, readText }) => workflowChanges(bundle, PAGES_WORKFLOW, files, readText));
-  if (install) progress(`Installed ${PAGES_WORKFLOW} in ${MANUSCRIPT_BRANCH}.`);
+export function websiteName(slug, suffix = "") {
+  const base =
+    String(slug || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "book";
+  return `${base.slice(0, 40 - suffix.length).replace(/-+$/, "")}${suffix}`;
+}
 
-  // 1. Build manuscript as it is now. A listed book's narration plays from audio.availabooks.org,
-  // which every availabooks.org deploy fills from the audio branch, so its staged copy carries no
-  // clips: it stays small (a narrated book's clips can be hundreds of MB, more than GitHub Pages'
-  // deploy takes) and is the very build availabooks.org serves. Any other book serves its clips
-  // from its own audio/ folder.
+/**
+ * Builds manuscript as it is now and checks it.
+ * A listed book's narration plays from audio.availabooks.org, which every availabooks.org deploy fills
+ * from the audio branch, so its build carries no clips and is the very build availabooks.org serves.
+ * Any other book serves its clips from its own audio/ folder.
+ * @returns {Promise<{ source, config, where, listed: boolean, audio, result }>}
+ * @throws {PublishError} with report (and problems: true when the check found errors).
+ */
+export async function buildBook({ gh, repo, ignoreProblems = false, progress = () => {} }) {
   const source = await loadBookSource(gh, repo, MANUSCRIPT_BRANCH, { progress });
   const config = JSON.parse(source.texts["config.json"]);
   const where = await publishTarget(repo, config, { strict: true });
   const listed = where.target === "availabooks";
-  const target = listed ? "availabooks" : "pages";
   progress("Reading the page template and narration…");
   const [template, audio] = await Promise.all([fetchTemplate(config), loadAudio(gh, repo)]);
   progress("Building and checking the book…");
-  const result = await runBuild({ source, template, slug: where.slug, target, clips: audio.clips }, (text) =>
+  const result = await runBuild({ source, template, slug: where.slug, target: listed ? "availabooks" : "pages", clips: audio.clips }, (text) =>
     progress(text, { detail: true }),
   );
   // The book's config and files go with the check's report, so its problems can be told by chapter title.
@@ -205,89 +176,224 @@ export async function stage({ gh, repo, bundle, ignoreProblems = false, progress
   if (result.report.errors && !ignoreProblems) {
     throw new PublishError(`The check found ${result.report.errors} problem(s). They're listed below.`, { ...book, problems: true });
   }
-
-  // 2. The site branch becomes the build.
-  progress("Comparing with the last staged build…");
-  const warnings = [...result.site.warnings];
-  const current = await gh.branchFiles(repo, SITE_BRANCH);
-  const existing = new Set(Object.values(current.files).map((file) => file.sha));
-  const plan = planSite(result.site, source, listed ? null : audio, existing);
-  if (plan.missing.length) throw new PublishError(`These files went missing while staging: ${plan.missing.slice(0, 5).join(", ")}. Try again.`);
-  let pagesOk = true;
-  if (plan.bytes > PAGES_LIMIT_BYTES) {
-    const tooBig = `The book is ${Math.round(plan.bytes / 1e6)} MB, over GitHub Pages' 1 GB limit`;
-    if (!listed) throw new PublishError(`${tooBig}. Make its images or narration smaller.`);
-    warnings.push(`${tooBig}, so there's no staged copy on GitHub Pages. You can still publish it to availabooks.org.`);
-    pagesOk = false;
-  }
-  progress(`Uploading changed pages (${plan.upload.length})…`);
-  const uploaded = await gh.createBlobs(repo, plan.upload, (done, total) => progress(`${done} of ${total}`, { detail: true }));
-  for (const [path, sha] of uploaded) plan.tree[path] = sha;
-  progress(`Saving the build to the ${SITE_BRANCH} branch…`);
-  const siteCommit = await gh.replaceBranch(repo, SITE_BRANCH, plan.tree, `Staged build of ${MANUSCRIPT_BRANCH} ${source.commitSha.slice(0, 7)}`);
-
-  // 3. pages.yml puts it on the book's GitHub Pages.
-  if (pagesOk) {
-    try {
-      await gh.enablePages(repo);
-    } catch (err) {
-      // GitHub's Free plan has no Pages for a private repository.
-      if (!listed) throw err;
-      warnings.push(`GitHub Pages couldn't be turned on (${err.message}), so there's no staged copy to look at. A private repository needs a paid GitHub plan for Pages. You can still publish it to availabooks.org.`);
-      pagesOk = false;
-    }
-  }
-  if (pagesOk) {
-    // A github-pages environment that only lets other branches deploy (left from older setups)
-    // makes the workflow fail with "Branch manuscript is not allowed to deploy to github-pages".
-    try {
-      if (await gh.allowPagesBranch(repo, MANUSCRIPT_BRANCH)) progress(`Let ${MANUSCRIPT_BRANCH} deploy to GitHub Pages (the github-pages environment's branch rules).`);
-    } catch (err) {
-      warnings.push(
-        `GitHub Pages may refuse this deploy: the repository's github-pages environment doesn't let ${MANUSCRIPT_BRANCH} deploy, and adding it didn't work (${err.message}). ` +
-          `Add it in the repository's Settings > Environments > github-pages > Deployment branches and tags, or give the token Administration: Read and write, then stage again.`,
-      );
-    }
-    progress("Starting the GitHub Pages workflow…");
-    const warning = await startPagesWorkflow(gh, repo, { listed });
-    if (warning) {
-      warnings.push(warning);
-      pagesOk = false;
-    }
-  }
-
-  return {
-    listed,
-    slug: where.slug,
-    url: where.url,
-    stagedUrl: pagesOk ? pagesUrl(repo) : null,
-    commit: source.commitSha,
-    siteCommit: siteCommit.commitSha,
-    uploaded: plan.upload.length,
-    report: result.report,
-    warnings,
-    missingClips: result.site.missingClips,
-  };
+  return { source, config, where, listed, audio, result };
 }
 
 /**
- * Publishes a listed book's staged build to availabooks.org: points the published branch at the
- * site branch's commit. Builds nothing, so readers get exactly what was staged. (Author Tools then
- * asks publish.availabooks.org to deploy it; live-watch.js.)
- * @returns {Promise<{ slug: string, url: string, siteCommit: string, commit: string | null, builtAt: string | null }>}
+ * Every file of a build, with its contents: the pages it made, plus the images and narration clips it
+ * reuses from the book's branches (downloaded once and kept in this browser, blob-cache.js).
+ * @param {object} options
+ * @param {{ files: [string, string | Uint8Array][], copies: Iterable<[string, string]>, clips: Iterable<[string, string]> }} options.site
+ * @param {{ images: Record<string, string> }} options.source
+ * @param {{ files: Record<string, { sha: string }> } | null} options.audio
+ * @param {(shas: string[], progress: (done: number, total: number) => void) => Promise<Map<string, Uint8Array>>} options.blobs
+ * @returns {Promise<Map<string, string | Uint8Array>>}
  */
-export async function publishStaged({ gh, repo, progress = () => {} }) {
-  const where = await publishTarget(repo, {}, { strict: true });
-  if (where.target !== "availabooks") {
-    throw new PublishError(`availabooks.org doesn't list ${repo}, so there's nothing to publish there: its staged copy on GitHub Pages is where readers find it.`);
+export async function websiteFiles({ site, source, audio, blobs, progress = () => {} }) {
+  const out = new Map(site.files);
+  const wanted = []; // [path, sha]
+  const missing = [];
+  for (const [path, from] of site.copies) {
+    const sha = source.images[from];
+    if (sha) wanted.push([path, sha]);
+    else missing.push(path);
   }
-  progress("Reading the staged build…");
+  for (const [path, id] of site.clips) {
+    const sha = audio?.files[`${id}.mp3`]?.sha;
+    if (sha) wanted.push([path, sha]);
+    else missing.push(path);
+  }
+  if (missing.length) throw new PublishError(`These files went missing while publishing: ${missing.slice(0, 5).join(", ")}. Try again.`);
+  if (wanted.length) {
+    const bytes = await blobs(
+      wanted.map(([, sha]) => sha),
+      progress,
+    );
+    for (const [path, sha] of wanted) out.set(path, bytes.get(sha));
+  }
+  return out;
+}
+
+/**
+ * Saves a build to the site branch: the record of what is online, and what publishing to availabooks.org
+ * takes. Only GitHub sees it; nothing puts the site branch on GitHub Pages any more.
+ * @returns {Promise<string>} the site branch's new commit
+ */
+export async function saveSiteBranch({ gh, repo, built, progress = () => {} }) {
+  progress("Comparing with the last saved build…");
+  const current = await gh.branchFiles(repo, SITE_BRANCH);
+  const existing = new Set(Object.values(current.files).map((file) => file.sha));
+  const plan = planSite(built.result.site, built.source, built.listed ? null : built.audio, existing);
+  if (plan.missing.length) throw new PublishError(`These files went missing while saving the build: ${plan.missing.slice(0, 5).join(", ")}. Try again.`);
+  progress(`Saving the build to the ${SITE_BRANCH} branch (${plan.upload.length} changed)…`);
+  const uploaded = await gh.createBlobs(repo, plan.upload, (done, total) => progress(`${done} of ${total}`, { detail: true }));
+  for (const [path, sha] of uploaded) plan.tree[path] = sha;
+  const commit = await gh.replaceBranch(repo, SITE_BRANCH, plan.tree, `Build of ${MANUSCRIPT_BRANCH} ${built.source.commitSha.slice(0, 7)} (Author Tools)`);
+  return commit.commitSha;
+}
+
+const CLOUD_ERRORS = {
+  hosting_not_connected:
+    "Your cloud can't put websites online yet: turn on app hosting in your cloud's dashboard (Developers tab), then publish again.",
+  vault_not_enabled: "Your cloud keeps websites in its File Vault, which isn't turned on. Update your cloud, or add a File Vault from its dashboard, then publish again.",
+  not_supported: "Your cloud is one useMyCloud runs for you, and those can't publish websites yet.",
+  file_too_large: null, // the hub says which limit, and that a File Vault lifts it
+  files_full: null,
+  quota_exceeded: null, // the hub's own message says how big and what to do
+  scope_required: "Your cloud hasn't let Author Tools publish websites yet. Press \"Let Author Tools publish\", then publish again.",
+  not_connected: "Author Tools isn't connected to your cloud. Sign in with your cloud again, then publish.",
+};
+
+/** How many bytes a website file takes: text as UTF-8, or the bytes as they are. */
+export function byteSize(content) {
+  if (typeof content === "string") return new TextEncoder().encode(content).byteLength;
+  if (content instanceof Blob) return content.size;
+  return content?.byteLength ?? 0;
+}
+
+const MB = 1024 * 1024;
+const megabytes = (bytes) => `${(bytes / MB).toFixed(bytes < 10 * MB ? 1 : 0)} MB`;
+
+/** The website's files bigger than the cloud takes, biggest first: [{ path, bytes }]. */
+export function tooBigFiles(files, maxFileBytes) {
+  if (!maxFileBytes) return [];
+  return [...files]
+    .map(([path, content]) => ({ path, bytes: byteSize(content) }))
+    .filter((file) => file.bytes > maxFileBytes)
+    .sort((a, b) => b.bytes - a.bytes);
+}
+
+/**
+ * What to tell the author when files are too big for their cloud. A cloud without a File Vault keeps
+ * websites in its database, which takes small files only: a File Vault lifts that.
+ * @param {{ path: string, bytes: number }[]} big
+ * @param {{ storage?: string, maxFileBytes: number }} limits
+ */
+export function tooBigMessage(big, { storage, maxFileBytes }) {
+  const named = big.slice(0, 3).map((file) => `${file.path} (${megabytes(file.bytes)})`).join(", ");
+  const more = big.length > 3 ? ` and ${big.length - 3} more` : "";
+  const count = big.length === 1 ? "One file is" : `${big.length} files are`;
+  if (storage === "d1") {
+    return (
+      `Your cloud keeps websites in its database, which takes files up to ${megabytes(maxFileBytes)} each. ${count} bigger: ` +
+      `${named}${more}. Add a File Vault from your cloud's dashboard to publish them, then publish again.`
+    );
+  }
+  return `Your cloud takes website files up to ${megabytes(maxFileBytes)} each. ${count} bigger: ${named}${more}. Make ${big.length === 1 ? "it" : "them"} smaller, then publish again.`;
+}
+
+/** Plain words for an error from the author's cloud while publishing. */
+export function cloudPublishMessage(err) {
+  return CLOUD_ERRORS[err?.code] || err?.message || "Your cloud couldn't publish the book.";
+}
+
+/**
+ * Publishes the book: builds manuscript and puts it on its website in the author's cloud, then saves the
+ * build to the site branch (for a listed book, ready to publish to availabooks.org).
+ * @param {object} options
+ * @param {ReturnType<import("./github.js").createGitHub>} options.gh
+ * @param {{ publishWebsite: Function, loadBookSite: Function, saveBookSite: Function }} options.vault - js/vault.js
+ * @param {string} options.repo
+ * @param {boolean} [options.ignoreProblems] - Publish even when the check finds errors.
+ * @param {(text: string, options?: { detail?: boolean }) => void} [options.progress]
+ * @param {Function} [options.blobs] - for tests; downloads blobs by sha
+ * @returns {Promise<{ name: string, url: string, commit: string, builtAt: string, slug: string, listed: boolean,
+ *   siteCommit: string, report: object, warnings: string[], missingClips: string[] }>}
+ */
+export async function publishToCloud({ gh, vault, repo, ignoreProblems = false, progress = () => {}, blobs }) {
+  const built = await buildBook({ gh, repo, ignoreProblems, progress });
+  const { result, config, where, listed } = built;
+
+  progress("Gathering the book's pictures and narration…");
+  const files = await websiteFiles({
+    site: result.site,
+    source: built.source,
+    audio: listed ? null : built.audio,
+    blobs: blobs || ((shas, onProgress) => cachedBlobs(shas, (sha) => gh.blobBytes(repo, sha), onProgress)),
+    progress: (done, total) => progress(`${done} of ${total}`, { detail: true }),
+  });
+
+  // Before sending anything: a file the cloud can't take would stop the upload part way.
+  const limits = await vault.websiteLimits?.();
+  const big = tooBigFiles(files, limits?.maxFileBytes);
+  if (big.length) throw new PublishError(tooBigMessage(big, limits), { cloud: "file_too_large", tooBig: big });
+
+  const saved = await vault.loadBookSite(repo).catch(() => null);
+  const title = config.title || where.slug;
+  const onProgress = ({ stage, done, total }) => {
+    if (stage === "uploading") progress(total ? `Sending to your cloud: ${done} of ${total} changed files` : "Sending to your cloud…");
+    else if (stage === "publishing") progress("Putting it online…");
+    else progress("Preparing the files for your cloud…");
+  };
+  let name = saved?.name || websiteName(where.slug);
+  let site;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      site = await vault.publishWebsite(name, files, { title, onProgress });
+      break;
+    } catch (err) {
+      // Something else in the cloud has the name: the first time only, pick the next free one.
+      if (err?.code === "name_taken" && !saved && attempt < 5) {
+        name = websiteName(where.slug, `-${attempt + 1}`);
+        continue;
+      }
+      throw new PublishError(cloudPublishMessage(err), { cloud: err?.code || true });
+    }
+  }
+
+  const siteCommit = await saveSiteBranch({ gh, repo, built, progress });
+  const record = {
+    name,
+    url: site.url,
+    commit: built.source.commitSha,
+    builtAt: new Date().toISOString(),
+    slug: where.slug,
+    listed,
+    siteCommit,
+  };
+  await vault.saveBookSite(repo, record);
+  return { ...record, report: result.report, warnings: [...result.site.warnings], missingClips: result.site.missingClips };
+}
+
+const PUBLISHER_MESSAGES = {
+  "not-listed": "AvailaBooks hasn't authorized this book for availabooks.org, or no longer does. Ask AvailaBooks if you'd like it there.",
+  "not-staged": "availabooks.org couldn't find this build in your book's repository. Publish to your cloud again, then try again.",
+  "not-ready": "availabooks.org isn't taking books right now. Try again later, or ask AvailaBooks.",
+  unreachable: "Couldn't reach availabooks.org's publisher. Check your connection and try again.",
+};
+
+/**
+ * Publishes a listed book's saved build (the site branch) to availabooks.org. publish.availabooks.org
+ * checks AvailaBooks authorized the book and approves that very commit, so readers there get exactly what is on the author's
+ * cloud; then the published branch points at it. Builds nothing.
+ * @param {object} options
+ * @param {(repository: string, commit: string) => Promise<{ status: string }>} options.approve
+ *   live-watch.js requestApproval
+ * @returns {Promise<{ slug: string, url: string, siteCommit: string, commit: string | null, builtAt: string | null,
+ *   deploy: string }>}
+ */
+export async function publishToAvailabooks({ gh, repo, approve, progress = () => {} }) {
+  const where = await publishTarget(repo, {}, { strict: true });
+  if (where.target !== "availabooks") throw new PublishError(PUBLISHER_MESSAGES["not-listed"], { status: "not-listed" });
+  progress("Reading the saved build…");
   const staged = await buildInfo(gh, repo, SITE_BRANCH);
-  if (!staged) throw new PublishError(`Nothing is staged yet. Stage ${MANUSCRIPT_BRANCH} first.`);
+  if (!staged) throw new PublishError("Publish the book to your cloud first: availabooks.org takes exactly that build.");
   if (staged.slug !== where.slug) {
-    throw new PublishError(`The staged build was made as '${staged.slug}', but availabooks.org lists this book as '${where.slug}'. Stage it again.`);
+    throw new PublishError(`The saved build was made as '${staged.slug}', but availabooks.org lists this book as '${where.slug}'. Publish it to your cloud again.`);
+  }
+  progress("Asking availabooks.org to take it…");
+  const answer = await approve(repo, staged.sha);
+  if (!["deploying", "live", "approved"].includes(answer.status)) {
+    throw new PublishError(PUBLISHER_MESSAGES[answer.status] || `availabooks.org's publisher answered "${answer.status}".`, { status: answer.status });
   }
   progress(`Pointing the ${PUBLISHED_BRANCH} branch at it…`);
   await gh.setBranch(repo, PUBLISHED_BRANCH, staged.sha);
-  return { slug: where.slug, url: where.url, siteCommit: staged.sha, commit: staged.commit, builtAt: staged.builtAt };
+  return {
+    slug: where.slug,
+    url: where.url,
+    siteCommit: staged.sha,
+    commit: staged.commit,
+    builtAt: staged.builtAt,
+    deploy: answer.status,
+  };
 }

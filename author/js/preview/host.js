@@ -8,7 +8,9 @@ import { cachedBlob } from "../blob-cache.js";
 import { createPreviewFrame } from "./frame.js";
 
 const SYSTEM_ORIGIN = "https://availabooks.org";
-// The catalog availabooks.org is assembled from: which repositories publish there.
+// Which repositories publish to availabooks.org: site/catalog.json's and those an AvailaBooks admin
+// authorized (publisher/ in availabooks/availabooks). The source catalog.json alone is the fallback.
+const LISTED_CATALOG = "https://publish.availabooks.org/catalog";
 const SOURCE_CATALOG = "https://raw.githubusercontent.com/availabooks/availabooks/main/site/catalog.json";
 
 const appBase = new URL("../../", import.meta.url);
@@ -120,13 +122,14 @@ async function readCatalog(url) {
 }
 
 /**
- * availabooks.org's catalog: [{ slug, repository }], or null when neither copy
- * can be read: the source in availabooks/availabooks (site/catalog.json), or the published one (which
- * lists repositories too).
+ * availabooks.org's catalog: [{ slug, repository }], or null when none can be read: every listed book
+ * from publish.availabooks.org, else the source in availabooks/availabooks (site/catalog.json), else the
+ * published one (which lists repositories too).
  */
 export function fetchCatalog() {
   catalogPromise ??= (async () => {
-    const books = (await readCatalog(SOURCE_CATALOG)) || (await readCatalog(`${SYSTEM_ORIGIN}/catalog.json`));
+    const books =
+      (await readCatalog(LISTED_CATALOG)) || (await readCatalog(SOURCE_CATALOG)) || (await readCatalog(`${SYSTEM_ORIGIN}/catalog.json`));
     if (!books) catalogPromise = null; // try again next time
     return books;
   })();

@@ -168,7 +168,7 @@ export function createSettings(app) {
       : version
         ? `Version ${version} installed; the newest is ${bundle.version} · `
         : "Not installed · ";
-    if (workflow === "custom") $("instr-status").textContent += `.github/workflows/${PAGES_WORKFLOW} wasn't made by Author Tools, so staging leaves it alone · `;
+    if (workflow === "custom") $("instr-status").textContent += `.github/workflows/${PAGES_WORKFLOW} wasn't made by Author Tools, so Author Tools leaves it alone · `;
     const list = $("instr-files");
     list.replaceChildren();
     const lines = changes

@@ -1,8 +1,8 @@
 name: Deploy availabooks.org
 
-# When an author publishes a listed book in Author Tools (points its `published` branch at the staged
-# build), Author Tools calls publish.availabooks.org (publisher/), which starts this with check: true.
-# A checked run compares what availabooks.org would serve (each listed book's `published` and `audio` commits, this repository's site/ and runtime/) with the live /deploy.json and deploys
+# When an author publishes a book an AvailaBooks admin authorized to availabooks.org in Author Tools,
+# publish.availabooks.org (publisher/) records the approved build and starts this with check: true.
+# A checked run compares what availabooks.org would serve (each listed book's approved commit and its `audio` commit, this repository's site/ and runtime/) with the live /deploy.json and deploys
 # only if something changed. The schedule runs the same check every 30 minutes, as a backup and to carry
 # new narration to R2. Book repos hold no AvailaBooks secrets. Pushes that change the deployer or the
 # runtime, and runs started by hand without check, always deploy.

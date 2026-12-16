@@ -42,7 +42,7 @@ function parseJson(text) {
  * @param {() => string | null} app.repo - The open book.
  * @param {(repo: string) => Promise<void>} app.requireAccess
  * @param {(repo: string) => Promise<void>} app.openRepo
- * @param {(repo: string) => Promise<string>} app.bookUrl - Where the published book is.
+ * @param {(repo: string) => Promise<string | null>} app.bookUrl - Where the published book is; null when it isn't online.
  * @param {(text: string, kind?: string) => void} app.log
  */
 export function createAudioPanel(app) {
@@ -377,6 +377,11 @@ export function createAudioPanel(app) {
     // Opened straight from the click when there's no extension, so it isn't blocked.
     const tab = state.extensionConnected ? null : window.open("about:blank", "_blank");
     const url = await app.bookUrl(repo);
+    if (!url) {
+      tab?.close();
+      $("open-book-status").textContent = "Your book isn't online yet. Publish it first, then open it here.";
+      return;
+    }
     if (!state.extensionConnected) {
       if (tab) tab.location = url;
       $("open-book-status").textContent = "Opened the book in another tab.";

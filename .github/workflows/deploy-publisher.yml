@@ -1,10 +1,13 @@
 name: Deploy publish.availabooks.org
 
-# The Worker Author Tools calls after an author publishes a listed book; it starts "Deploy
-# availabooks.org" (publisher/src/index.js). Deploys on a push that changes publisher/, or by hand,
-# then sets the Worker's GITHUB_TOKEN from the repository secret PUBLISHER_GITHUB_TOKEN: a
-# fine-grained token, resource owner availabooks, only availabooks/availabooks, Actions: Read and
-# write. Run it by hand after changing that secret.
+# The Worker behind publish.availabooks.org and admin.availabooks.org (publisher/): admins authorize books
+# at admin.availabooks.org, and Author Tools publishes authorized books through publish.availabooks.org,
+# which records the approved build and starts "Deploy availabooks.org". Deploys on a push that changes
+# publisher/, or by hand, then sets the Worker's GITHUB_TOKEN from the repository secret
+# PUBLISHER_GITHUB_TOKEN (a fine-grained token, resource owner availabooks, only availabooks/availabooks,
+# Actions: Read and write). Run it by hand after changing that secret. The first deploy makes the
+# APPROVALS KV namespace (its id is now in wrangler.jsonc); CLOUDFLARE_API_TOKEN needs Workers KV Storage: Edit.
+
 on:
   push:
     branches: [main]

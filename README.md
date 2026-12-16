@@ -11,7 +11,7 @@ app at **https://author.availabooks.org** and the deployer for **https://availab
 | `author/` | The author app, author.availabooks.org. See `author/README.md` |
 | `site/` | Deploys availabooks.org. See `site/README.md` |
 | `author-hub/` | The authoring package for authors' personal clouds (useMyCloud, published to CODE): tools for an author's AI assistant over MCP, and a skill. Deployed from the hub, not by a workflow. See `author-hub/README.md` |
-| `publisher/` | publish.availabooks.org, a small Cloudflare Worker Author Tools calls after an author publishes a listed book; it starts the availabooks.org deploy. See `site/README.md` |
+| `publisher/` | publish.availabooks.org and admin.availabooks.org, a small Cloudflare Worker. Admins sign in at admin.availabooks.org with their own useMyCloud cloud and authorize books; Author Tools calls publish.availabooks.org to publish an authorized book, which records the approved build and starts the availabooks.org deploy. See `site/README.md` |
 | `instructions/` | What AI assistants follow when writing a book: the skill, the managed block of each book's `AGENTS.md`, a new book's starter files, and the workflows installed in book repos |
 | `extension/` | The VoiceWave Narration Chrome extension (side panel: narrate a whole book) |
 | `page-narration/` | The Page Narration Chrome extension (narration marks and one-click clips on a staged book's pages) |
@@ -40,8 +40,8 @@ npm run serve          # the author app at http://localhost:8080/
 | --- | --- | --- |
 | `test.yml` | pushes to other branches, pull requests | every workspace's tests |
 | `deploy-author.yml` | pushes to `main` touching `author/`, `build/`, `instructions/` or the page template | tests, then publishes author.availabooks.org to this repo's GitHub Pages |
-| `deploy-site.yml` | when publish.availabooks.org starts it (an author published a book) and every 30 minutes as a backup, deploying only if a listed book's `published` or `audio` branch changed; pushes touching `site/` or `runtime/` | tests, assembles and deploys availabooks.org, then copies narration to R2. Its `keepalive` job commits once after 50 quiet days so GitHub doesn't pause the schedule |
-| `deploy-publisher.yml` | pushes touching `publisher/`, or by hand | tests and deploys publish.availabooks.org, and sets its GitHub token from `PUBLISHER_GITHUB_TOKEN` |
+| `deploy-site.yml` | when publish.availabooks.org starts it (an author published a book) and every 30 minutes as a backup, deploying only if a listed book's approved build or `audio` branch changed; pushes touching `site/` or `runtime/` | tests, assembles and deploys availabooks.org, then copies narration to R2. Its `keepalive` job commits once after 50 quiet days so GitHub doesn't pause the schedule |
+| `deploy-publisher.yml` | pushes touching `publisher/`, or by hand | tests and deploys publish.availabooks.org and admin.availabooks.org (making its `APPROVALS` KV namespace the first time), and sets its GitHub token from `PUBLISHER_GITHUB_TOKEN` |
 | `preview-author.yml` | pull requests touching what `deploy-author.yml` deploys | a preview of Author Tools at `pr-<number>-availabooks-author.<subdomain>.workers.dev`, linked in a PR comment; deleted when the PR closes |
 | `preview-site.yml` | pull requests touching `site/` or `runtime/` | a preview of availabooks.org at `pr-<number>-availabooks-site.<subdomain>.workers.dev`, with the published books running the PR's `runtime/`; linked in a PR comment, deleted when the PR closes |
 | `sync-docs.yml` | pushes changing `docs/*.md` | copies the design docs to technology-learning-company/ed-tech-design (`projects/availabooks/`) |

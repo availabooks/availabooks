@@ -51,6 +51,11 @@ test("the next step follows the book from new writing to online", () => {
   assert.equal(nextStep({ manuscript: "m1", draft: null, staged, published: { sha: "s0" }, listed: true }).kind, "review-copy");
   assert.equal(nextStep({ manuscript: "m1", draft: null, staged, published: { sha: "s1" }, listed: true }).kind, "up-to-date");
   assert.equal(nextStep({ manuscript: "m1", draft: null, staged, published: null, listed: false }).kind, "up-to-date");
+  // Built before books went to the author's cloud: publish it there.
+  assert.equal(nextStep({ manuscript: "m1", draft: null, staged, published: null, listed: false, cloud: null }).kind, "to-cloud");
+  assert.equal(nextStep({ manuscript: "m1", draft: null, staged, published: { sha: "s1" }, listed: true, cloud: null }).kind, "to-cloud");
+  assert.equal(nextStep({ manuscript: "m1", draft: null, staged, published: null, listed: false, cloud: { url: "u" } }).kind, "up-to-date");
+  assert.equal(nextStep({ manuscript: "m2", draft: null, staged, published: null, listed: false, cloud: null }).kind, "changed");
 });
 
 test("changed chapters are named in book order", () => {

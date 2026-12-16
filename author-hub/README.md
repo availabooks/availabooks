@@ -9,7 +9,7 @@ desktop app.
 The assistant reads the author's book repositories and writes only to its own working branches. To check
 its work, it asks the author's open Author Tools tab (author.availabooks.org) to build the branch and reads
 what the book check found; when no tab is open, it hands the author a link that opens the branch and builds
-the preview. Merging, staging and publishing stay in Author Tools, with the author.
+the preview. Merging and publishing stay in Author Tools, with the author.
 
 ## Tools
 
