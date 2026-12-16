@@ -460,7 +460,7 @@ async function signIn(token, { store }) {
   $("cloud-replace-note").hidden = true;
   renderTokenSource();
   renderSignOutMenu();
-  renderHubPill();
+  renderHubLine();
   log(`Signed in to GitHub as ${user.login} (${SOURCE_LABELS[store]}).`, "ok");
   loadAiContact();
   loadAiPictures();
@@ -529,11 +529,12 @@ function renderTokenBox({ note = "" } = {}) {
 }
 
 /** The header's pill naming the connected cloud ("alice"), on every screen. */
-function renderHubPill() {
+/** The cloud this page is connected to, in the menu under the author's picture. */
+function renderHubLine() {
   const name = vault.hubName;
-  $("hub-pill").hidden = !name;
-  $("hub-pill-name").textContent = name;
-  $("hub-pill").title = name ? `Connected to your cloud, ${vault.mcpUrl.replace(/\/mcp$/, "")}` : "";
+  $("hub-line").hidden = !name;
+  $("hub-name").textContent = name;
+  $("hub-address").textContent = name ? vault.mcpUrl.replace(/\/mcp$/, "").replace(/^https:\/\//, "") : "";
 }
 
 /**
@@ -627,7 +628,7 @@ async function signInWithOldToken() {
 /** After the cloud connects: its token, else one this browser kept from before, else the one-time token step. */
 async function signInAfterConnect() {
   renderSignOutMenu();
-  renderHubPill();
+  renderHubLine();
   connectStatus(`Getting your GitHub token from your cloud (${vault.hubName || "UseMyCloud"})…`);
   if ((await signInFromCloud()) || (await signInWithOldToken())) return;
   showSignIn();
@@ -693,7 +694,7 @@ $("sign-out-forget").addEventListener("click", () => {
 
 vault.onChange(() => {
   renderSignOutMenu();
-  renderHubPill();
+  renderHubLine();
   if (!vault.connected && !state.gh) renderTokenBox();
   if (!vault.connected && state.tokenSource === "cloud") {
     log("Your cloud disconnected this page. You stay signed in until you reload.", "err");
@@ -1978,7 +1979,7 @@ const audio = createAudioPanel({
   audio.start();
   forgetOldPreviews().catch((err) => console.warn("Couldn't remove previews an earlier version left:", err));
   fetchCatalog();
-  renderHubPill();
+  renderHubLine();
   if (vault.connected) {
     connectStatus(`Getting your GitHub token from your cloud (${vault.lastHub || "UseMyCloud"})…`);
     try {

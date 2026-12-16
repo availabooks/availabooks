@@ -11,7 +11,7 @@ token yet, and the token is then kept there), **Your books** (a shelf with each
 book's status, and Start a new book), and, for one book, tabs for its **Overview** (the one next step, the chapters,
 the author's AI, narration), **Chapters** (edit chapter markdown directly), **Preview and publish** (the book as readers
 see it, editable in place; then Publish), **Narration**, and **Settings** (the book in brief, Your AI, Advanced, and
-Book details). A pill at the right of the header names the connected cloud ("alice" for
+Book details). The menu under the author's picture names the connected cloud ("alice", with its address
 `cloud-hub.alice.workers.dev`). A pill in the header, on every screen, is the one place to connect the author's AI and to see that it is (`js/views/ai-connect.js`): "Connect your AI" until this tab can hear an AI, "Ready for your AI" while it listens, and a green circle once an AI has reached it in the last 30 minutes. Clicking it opens the connect window (the steps, and when an AI last reached the page) or, when connected, the connection's details.
 Screens that wait for data show glowing placeholder shapes (`js/skeleton.js`), never a bare spinner.
 
