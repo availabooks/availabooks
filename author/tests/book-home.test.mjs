@@ -41,21 +41,24 @@ test("the newest draft is the latest one with writing manuscript doesn't have", 
   assert.equal(newestDraft([{ name: "merged", aheadBy: 0, savedAt: null }]), null);
 });
 
-test("the next step follows the book from new writing to online", () => {
+test("the next step follows the book from new writing to staged to online", () => {
   const draft = { name: "claude/x", aheadBy: 1 };
   const staged = { commit: "m1", sha: "s1" };
   assert.equal(nextStep({ manuscript: null }).kind, "no-manuscript");
   assert.equal(nextStep({ manuscript: "m1", draft, staged, published: null, listed: true }).kind, "new-writing");
   assert.equal(nextStep({ manuscript: "m1", draft: null, staged: null, published: null, listed: false }).kind, "start");
   assert.equal(nextStep({ manuscript: "m2", draft: null, staged, published: null, listed: false }).kind, "changed");
-  assert.equal(nextStep({ manuscript: "m1", draft: null, staged, published: { sha: "s0" }, listed: true }).kind, "review-copy");
+  // An authorized book: availabooks.org has the staged version, or not.
+  assert.equal(nextStep({ manuscript: "m1", draft: null, staged, published: { sha: "s0" }, listed: true }).kind, "staged");
   assert.equal(nextStep({ manuscript: "m1", draft: null, staged, published: { sha: "s1" }, listed: true }).kind, "up-to-date");
+  assert.equal(nextStep({ manuscript: "m1", draft: null, staged, published: { sha: "s1" }, listed: true, cloud: null }).kind, "up-to-date", "its cloud doesn't count");
+  // Any other book: the author's cloud has the staged version, or not (undefined: not known).
+  assert.equal(nextStep({ manuscript: "m1", draft: null, staged, published: null, listed: false, cloud: null }).kind, "staged");
+  assert.equal(nextStep({ manuscript: "m1", draft: null, staged, published: null, listed: false, cloud: { url: "u", siteCommit: "s0" } }).kind, "staged");
+  assert.equal(nextStep({ manuscript: "m1", draft: null, staged, published: null, listed: false, cloud: { url: "u", siteCommit: "s1" } }).kind, "up-to-date");
   assert.equal(nextStep({ manuscript: "m1", draft: null, staged, published: null, listed: false }).kind, "up-to-date");
-  // Built before books went to the author's cloud: publish it there.
-  assert.equal(nextStep({ manuscript: "m1", draft: null, staged, published: null, listed: false, cloud: null }).kind, "to-cloud");
-  assert.equal(nextStep({ manuscript: "m1", draft: null, staged, published: { sha: "s1" }, listed: true, cloud: null }).kind, "to-cloud");
-  assert.equal(nextStep({ manuscript: "m1", draft: null, staged, published: null, listed: false, cloud: { url: "u" } }).kind, "up-to-date");
-  assert.equal(nextStep({ manuscript: "m2", draft: null, staged, published: null, listed: false, cloud: null }).kind, "changed");
+  // Published before staging came back, with no site branch: stage it.
+  assert.equal(nextStep({ manuscript: "m1", draft: null, staged: null, published: { sha: "p1" }, listed: true }).kind, "changed");
 });
 
 test("changed chapters are named in book order", () => {

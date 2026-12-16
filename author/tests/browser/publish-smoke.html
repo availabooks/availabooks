@@ -3,19 +3,23 @@
 <title>Publish screen smoke test</title>
 <link rel="stylesheet" href="../../css/app.css" />
 <!--
-  The Publish screen (js/views/publish.js) with stand-ins for GitHub, the author's cloud and
-  availabooks.org, to look at without signing in. Serve the app (npm run serve) and open
+  The Publish screen (js/views/publish.js) with stand-ins for GitHub, GitHub Pages, the author's
+  cloud and availabooks.org, to look at without signing in. Serve the app (npm run serve) and open
   /tests/browser/publish-smoke.html?case=<name>:
-    new          an unlisted book, never published, cloud ready
-    allow        the cloud has websites, but hasn't let Author Tools publish
-    update       the cloud is too old
-    unsupported  a cloud useMyCloud runs, which can't publish websites
-    listed       a book AvailaBooks authorized, on the cloud: availabooks.org optional
+    new          a book AvailaBooks hasn't authorized, never staged
+    staged       the same, staged (review copy on GitHub Pages): publishing to the cloud is next
+    online       the same, and the cloud has the staged version
+    nopages      staged, but GitHub Pages is off: no review copy, publishing still goes ahead
+    allow        staged; the cloud has websites, but hasn't let Author Tools publish
+    update       staged; the cloud is too old
+    unsupported  staged; a cloud useMyCloud runs, which can't publish websites
+    listed       a book AvailaBooks authorized, staged: publishing to availabooks.org is next
     revoked      the same, but AvailaBooks took the authorization back before Publish was clicked
-    live         a listed book, on availabooks.org too
-    draft        new writing on a draft of an unlisted book
-  "Publish" runs the real publish over these stand-ins, which have no book to read, so it shows the
-  stopped view. window.result() says what the timeline shows.
+    live         an authorized book, on availabooks.org
+    draft        new writing on a draft of an unauthorized book
+  "Stage" runs the real staging over these stand-ins, which have no book to read, so it shows the
+  stopped view. "Publish to your cloud" and "Publish to availabooks.org" run the real publishing.
+  window.result() says what the timeline shows.
 -->
 <body style="padding:1rem; max-width: 52rem">
   <a id="pub-back" href="#" class="back-link">← Back to the preview</a>
@@ -52,19 +56,20 @@
       return realFetch(url, init);
     };
 
-    let cloudRecord =
-      ["new", "allow", "update", "unsupported", "draft"].includes(which)
-        ? null
-        : { name: listed ? "fithian" : "my-book", url: cloudUrl, commit: "m1", builtAt: new Date(Date.now() - 3600_000).toISOString(), siteCommit: "s1" };
+    const staged = !["new", "draft"].includes(which);
+    let cloudRecord = which === "online" ? { name: "my-book", url: cloudUrl, commit: "m1", siteCommit: "s1", builtAt: new Date(Date.now() - 3600_000).toISOString() } : null;
     let scopeGranted = !["allow", "update"].includes(which);
 
-    const buildJson = (sha) => ({ files: { "build.json": { sha } }, commitSha: sha });
+    const site = { "build.json": { sha: "b1", size: 200 }, "index.html": { sha: "h1", size: 900 }, "audio/k3f9.mp3": { sha: "c1", size: 40_000 } };
     const gh = {
       compare: async () => ({ aheadBy: which === "draft" ? 2 : 0, files: ["chapters/03-results.md", "chapters/04-more.md"] }),
       headSha: async () => "m1",
       branchFiles: async (r, branch) =>
-        branch === "site" && cloudRecord ? buildJson("s1") : branch === "published" && which === "live" ? buildJson("s1") : { files: {}, commitSha: null },
-      blobText: async () => JSON.stringify({ slug: "fithian", target: "availabooks", commit: "m1", builtAt: new Date().toISOString() }),
+        branch === "site" && staged ? { files: site, commitSha: "s1" } : branch === "published" && which === "live" ? { files: site, commitSha: "s1" } : { files: {}, commitSha: null },
+      blobText: async () =>
+        JSON.stringify({ slug: listed ? "fithian" : "my-book", target: listed ? "availabooks" : "pages", commit: "m1", builtAt: new Date(Date.now() - 600_000).toISOString(), catalog: { title: "My Book" } }),
+      blobBytes: async (r, sha) => new TextEncoder().encode(sha),
+      pages: async () => (which === "nopages" ? null : { build_type: "workflow" }),
       setBranch: async () => {},
       merge: async () => ({ merged: true, sha: "m2" }),
     };
@@ -74,6 +79,13 @@
       saveBookSite: async (r, rec) => (cloudRecord = rec),
       websiteSupport: async () => ({ state: ["update", "unsupported"].includes(which) ? which : scopeGranted ? "ready" : "allow" }),
       websiteLimits: async () => ({ storage: "d1", maxFileBytes: 5 * 1024 * 1024 }),
+      publishWebsite: async (name, files, { onProgress }) => {
+        onProgress({ stage: "uploading", done: 1, total: files.size });
+        await sleep(600);
+        onProgress({ stage: "publishing" });
+        await sleep(400);
+        return { url: `https://site-${name}.alice.workers.dev` };
+      },
     };
 
     const logEl = document.getElementById("log");
@@ -85,6 +97,7 @@
       branch: () => (which === "draft" ? "draft" : "manuscript"),
       isBusy: () => false,
       busy: () => {},
+      bundle: async () => ({ version: "test", files: {} }),
       allowWebsites: async () => {
         await sleep(500);
         scopeGranted = true;

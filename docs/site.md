@@ -41,19 +41,19 @@ availabooks@gmail.com Cloudflare account. publish.availabooks.org and admin.avai
 
 ## Publishing a book
 
-**Decided (December 2026): availabooks.org publishes what the author published to their own cloud.** The book is
-built once, by [Author Tools](author.md), in the author's browser; that same build is the author's preview, the book's
-website in the author's own useMyCloud hub, and what readers get here. This repo copies it rather than building the
-book again.
+**Decided (December 2026): availabooks.org publishes the build the author staged.** The book is built once, by
+[Author Tools](author.md), in the author's browser; that same build is the author's preview, the review copy on the
+book's GitHub Pages, and what readers get here. This repo copies it rather than building the book again.
 
-**Decided (16 Dec 2026): an admin authorizes a book, checked on a server.** An author's own cloud is where their book
-is published by default; availabooks.org is an option for the books AvailaBooks authorizes. An AvailaBooks admin
+**Decided (16 Dec 2026): an admin authorizes a book, checked on a server.** A book AvailaBooks authorizes is published
+here; any other book is published to a website in its author's own useMyCloud cloud. Either way it is staged first,
+as a review copy on its GitHub Pages. An AvailaBooks admin
 authorizes a book once, at admin.availabooks.org; its author then publishes it there whenever they like.
 
 1. An admin signs in at **admin.availabooks.org** with their own useMyCloud cloud and authorizes the book: its
    repository and its address (slug) on availabooks.org. That lists it too, without a pull request to `catalog.json`.
-2. In Author Tools the author clicks **Publish**. Author Tools builds `manuscript`, puts it on a website in the
-   author's cloud, and replaces the book repo's `site` branch with the same build (one commit, no history).
+2. In Author Tools the author clicks **Stage**. Author Tools builds `manuscript`, replaces the book repo's `site`
+   branch with the build (one commit, no history) and puts it on the book's GitHub Pages: the review copy.
 3. The author clicks **Publish to availabooks.org**. Author Tools posts the repository and the `site` commit to
    publish.availabooks.org.
 4. The publisher checks the book is listed (`catalog.json` or an admin's list) and the commit is the head of the
@@ -94,6 +94,7 @@ and start a deploy, and a deploy only ever copies approved builds of listed book
 | 5 Dec | Narration copied from book repos' `audio` branches to R2 after each deploy; Fithian's Journal & Letters listed |
 | 7 Dec | Moved into availabooks/availabooks as `site/`. Publishes each book's build from Author Tools with a Pagefind index; system files from `runtime/`. Book repos need no secret (a dispatch token would have let any listed book's repo push to the platform). Books are staged on their own GitHub Pages and published by moving a `published` branch, which publish.availabooks.org deploys at once; a 30-minute check is the backup |
 | 16 Dec | Books' default home is now the author's own cloud (Author Tools), not GitHub Pages. availabooks.org takes a book an AvailaBooks admin authorized at admin.availabooks.org (signed in with their own useMyCloud cloud, one of `ADMIN_HUBS`): the publisher records the approved commit when its author publishes (KV `APPROVALS`; `GET /approved`, `GET /catalog`), and `assemble.mjs` copies only approved commits, of `catalog.json`'s books and the admins', keeping the live commit for books published before. availabooks.org/admin redirects to the admin page |
+| 16 Dec | Staging on GitHub Pages is back, for every book: the author reads the review copy there, then publishes exactly that build, to availabooks.org (authorized books, unchanged here) or to their own cloud |
 
 Listed books: Interpretation (`availabooks/interpretation`) and Fithian's Journal & Letters (`availabooks/fithian`).
 

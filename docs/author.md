@@ -31,9 +31,9 @@ what is still open. Status as of December 2026.
 | Watching the AI work (`js/ai-presence.js`, `js/views/preview-ai.js`, `js/views/ai-connect.js`, `preview-host/public/book-ai.js`) | The AI is the author's own (Claude, ChatGPT and so on), connected through their cloud and the authoring package; nothing about it is built into Availabooks. The package's `focus` tool names a paragraph and a note, and `write_file` and `delete_file` announce each save. Each can carry `ai`, the name the AI gives itself, because the hub doesn't say which AI is calling; the page says "Your AI" until it has one. A pill in the middle of the header, on every screen, is the only place that shows the connection or how to make it, and says only what is known: "Connect your AI" while this tab can't hear an AI, "Ready for your AI" while it listens (the hub can't say whether an AI is attached), and a green circle with the AI's initial once an AI has reached this tab in the last 30 minutes (a `focus`, a save, a preview it asked for, or a `current_view`). Clicking it opens a window: when not connected, the steps (connect your AI via UseMyCloud (MCP), which also lets this page hear it if it can't yet; then a prompt to paste into the AI that names the book, the draft shown and the chapter in view and asks it to select that chapter's title with `focus`, or with no book open asks it for `current_view`; the window's status turns "connected" when it answers) and when an AI last reached the page; when connected, the AI's name, when it was last heard, the cloud it comes through and the last three things it did here, with a link to the activity log and the steps a click away. The activity log is the full record: every preview the AI asks for, every `current_view`, focus and save goes in it, in purple, named by the AI (`describeAiMessage`). In the preview, the paragraph glows with "<name> is thinking about this" and its note, the preview opens the chapter the AI is on, and the card beside it (shown only while the AI is doing something there) says what the AI is on and, when the AI is working on another draft than the one shown, says so with a button to show it. When it saves, the preview is built again quietly (the one on screen stays, the card says "Building the preview", the new one replaces it on the same page and scroll), and the paragraphs that changed (found by comparing the chapter's blocks with what the preview showed) are typed out with a mark that stays until clicked, and listed with Undo. A page is addressed by where the build put it: at the top for a one-version book, under a version folder otherwise, and only when the page exists (a missing page would replace the book with "This preview isn't here any more"). The preview also checks the branch every 10 seconds, for assistants that push straight to GitHub. New writing waits while the author types; if both changed a paragraph the existing Keep mine / Keep the AI's choice applies. One channel listener serves builds and these announcements, because each listener resumes from a position kept per channel. Announcements are data: they can highlight or refresh a preview, never change the book. The other way round, the package's `current_view` (0.6.0) asks the tab what the author is viewing (`view.request`); the tab answers at once with the screen, book, branch and tab, the chapter open in the editor dialog with its selection, and on Preview the page, chapter, paragraphs on screen and selected words, which the book page gives (`ab-view`). It leaves the page only when the AI asks, and the log says so each time |
 | `build/` | **The book build library**: book files in, site files out, with pandoc.wasm. Runs unchanged in a browser (a Web Worker here) and in Node (tests, `scripts/build-local.mjs`) |
 | `preview-host/` | preview.availabooks.org: where previews run, on an origin of their own so a previewed book's scripts can't reach Author Tools or the author's GitHub token. Static files on Cloudflare: a page that takes builds only from Author Tools, and a service worker that serves them from Cache Storage. Images and narration are still downloaded by Author Tools, which passes them on |
-| `js/publish.js`, `js/github.js`, `js/live-watch.js` | Merge into `manuscript`; Publish (build, put it on a website in the author's useMyCloud hub, save it to the `site` branch in one commit); publish to availabooks.org (for a book an AvailaBooks admin authorized: publish.availabooks.org approves the `site` commit, then `published` points at it; watch for it going live) |
+| `js/publish.js`, `js/github.js`, `js/live-watch.js` | Merge into `manuscript`; Stage (build, save it to the `site` branch in one commit, put that on the book's GitHub Pages as the review copy); Publish the staged build: to availabooks.org for a book an AvailaBooks admin authorized (publish.availabooks.org approves the `site` commit, then `published` points at it; watch for it going live), otherwise to a website in the author's useMyCloud hub |
 | `instructions/` | What AI assistants follow: the house writing guide (`skill/`, installed in each book as `.claude/skills/availabooks/`), the managed block of each book's `AGENTS.md`, and a new book's starter files |
-| `instructions/workflows/` | `pages.yml`, which earlier versions installed in book repos to put the `site` branch on the book's GitHub Pages. Nothing starts it now |
+| `instructions/workflows/` | `pages.yml`, which Stage installs in each book's `manuscript` to put the `site` branch on the book's GitHub Pages (the review copy) |
 | `js/audio/`, `extension/`, `page-narration/` | Narration: the book's clips in reading order (from the staged build's `clip-order.json`), each with its words and an Upload button; the commit queue for the book's `audio` branch; and two Chrome extensions that make clips with VoiceWave and send them to the Audio step: VoiceWave Narration (a side panel that narrates the whole book) and Page Narration (on the staged book's own pages, marking which paragraphs have audio, in the voices `config.json` names) |
 | `js/vault.js` | Optionally keeps the author's GitHub token in their own useMyCloud hub (below) |
 | `js/deep-link.js` | Links that open one book on one branch, and can start its preview build: `?repo=owner/book&branch=…&step=preview&build=1`. The page reads the link once, at sign-in, and takes it out of the address bar |
@@ -46,41 +46,51 @@ what is still open. Status as of December 2026.
 2. **Preview** picks the newest draft, builds the whole book in a Web Worker, and shows it, building again whenever the
    AI saves to that branch. The check's problems (broken links, figure references, missing images) are listed in plain
    words, each with a fix request the author copies into their AI.
-   The preview's Publish button opens **Publish**: a timeline of steps 3 to 5. Publishing to the author's cloud comes
-   first; publishing to availabooks.org is an option after it, so readers there only ever get a version the author
-   could read first. The check's problems stop publishing unless the author goes ahead anyway. Merging a branch is
-   still there on its own under Technical details.
-3. **Merge into manuscript** merges the draft into `manuscript` (part of Publish when a draft is chosen).
-4. **Publish** builds `manuscript` the same way and puts it on a website in the author's own useMyCloud hub, at
-   `https://site-<name>.<their-subdomain>.workers.dev` (the hub's websites, published through the SDK's
-   `cloud.websites` with the `websites` scope; only files the hub doesn't have are sent). A hub without a File
-   Vault keeps websites in its database, 5 MB a file and 200 MB in all (hub 0.50.0); Author Tools checks
-   each file against the hub's limit first, and names any too big, with a pointer to the File Vault. That is where readers find
-   the book, and the Publish screen shows its address. The same build then replaces the `site` branch (one commit, no
-   history; unchanged files reuse their blobs), a record in the repository of what is online. The website's name and
-   address are kept in the author's hub (`book-site.<owner>~<repo>` in Author Tools' store).
-5. **Publish to availabooks.org** (optional) is offered for a book an AvailaBooks admin authorized at
-   admin.availabooks.org (or listed in `site/catalog.json`). publish.availabooks.org checks the book is authorized and
-   approves the `site` commit; then the `published` branch points at it. availabooks.org deploys only approved commits, so readers there get exactly the version on the author's cloud,
-   usually 2 to 3 minutes later; the page says when it's live.
+   The preview's Publish button opens **Publish**: a timeline of steps 3 to 5. Staging comes first, for every book, so
+   nothing goes live before the author has read the review copy; publishing then takes exactly the staged build. The
+   check's problems stop staging unless the author goes ahead anyway. Merging a branch is still there on its own under
+   Technical details.
+3. **Merge into manuscript** merges the draft into `manuscript` (part of staging when a draft is chosen).
+4. **Stage** builds `manuscript` the same way, replaces the `site` branch with the build (one commit, no history;
+   unchanged files reuse their blobs) and puts it on the book's GitHub Pages, at `https://<owner>.github.io/<repo>/`:
+   the review copy. It installs `pages.yml` in `manuscript` first (so the build is of `manuscript` as it ends up),
+   turns Pages on (deployed by GitHub Actions) and starts the workflow. GitHub Pages trouble (a private repository on
+   GitHub's Free plan, a book over 1 GB, a workflow GitHub can't start yet) is a note, not a stop: the build is staged
+   and can still be published. A book an admin authorized is built for availabooks.org (narration from
+   audio.availabooks.org, so no clips in the build); any other book carries its clips in `audio/`. The build's links
+   are relative, so the same files work under `/<repo>/` on GitHub Pages and at the root of a cloud website.
+5. **Publish** takes the staged build as it is, and builds nothing:
+   - **to availabooks.org**, for a book an AvailaBooks admin authorized at admin.availabooks.org (or listed in
+     `site/catalog.json`): publish.availabooks.org checks the book is authorized and
+     approves the `site` commit; then the `published` branch points at it. availabooks.org deploys only approved
+     commits, so readers there get exactly the review copy, usually 2 to 3 minutes later; the page says when it's live.
+   - **to the author's own cloud**, for any other book: the `site` branch's files go on a website in the author's
+     useMyCloud hub, at `https://site-<name>.<their-subdomain>.workers.dev` (the hub's websites, published through the
+     SDK's `cloud.websites` with the `websites` scope, asked for once with "Let Author Tools publish"; only files the
+     hub doesn't have are sent, and each file is downloaded from GitHub once per browser, then cached). A hub without
+     a File Vault keeps websites in its database, 5 MB a file and 200 MB in all (hub 0.50.0); Author Tools checks each
+     file's size against the hub's limit before downloading anything, and names any too big, with a pointer to the
+     File Vault. The website's name and address, and which `site` commit it has, are kept in the author's hub
+     (`book-site.<owner>~<repo>` in Author Tools' store).
 
 ## Design choices
 
 - **Nothing to install.** Authors need a browser, a GitHub account and an AI assistant. The VS Code extension and the
   separate audio manager were retired in favour of this one page.
-- **One build for every copy.** The build that makes the preview is the build that's published, to the author's cloud
-  and to availabooks.org alike, so the preview is exact and no CI runs pandoc. The `site` branch is the hand-off:
-  Author Tools writes it with the same build it puts on the author's cloud, and availabooks.org copies it once the
-  author publishes there. Golden tests compare the build with the old pandoc + pandoc-crossref builder's
+- **One build for every copy.** The build that makes the preview is the build that's staged and published, on GitHub
+  Pages, the author's cloud and availabooks.org alike, so the preview is exact and no CI runs pandoc. The `site` branch
+  is the hand-off: Stage writes it, GitHub Pages shows it as the review copy, and Publish copies it as it is to the
+  author's cloud or (once approved) availabooks.org. Golden tests compare the build with the old pandoc + pandoc-crossref builder's
   output.
-- **The author's own cloud is the book's home (16 Dec 2026).** A book is published as a website in the author's
-  useMyCloud hub, which the author owns and pays nothing for (a public website runs no Worker, so its page views are
-  free). availabooks.org is an option on top, for books AvailaBooks authorizes, and readers there get exactly the version on the
-  author's cloud: publishing there builds nothing, it approves a commit.
-- **GitHub Pages is retired (16 Dec 2026).** Stage used to put the `site` branch on the book's GitHub Pages, as the
-  book itself (unlisted books) or a review copy (listed ones). The author's cloud now does both jobs, so Author Tools no
-  longer installs or starts `pages.yml`. A copy already on GitHub Pages stays as it was and isn't updated; the overview
-  tells the author of such a book to publish once to put it in their cloud. Turning Pages off is left to the author.
+- **Stage on GitHub Pages, then publish on Cloudflare (decided 16 Dec 2026).** Every book is staged first: its review
+  copy is on the book's GitHub Pages, where the author (and anyone they share it with) reads it before anything goes
+  live. Publishing then puts exactly that staged build on a Cloudflare platform: availabooks.org for a book an
+  AvailaBooks admin authorized, otherwise a website in the author's own useMyCloud hub, which the author owns and pays
+  nothing for (a public website runs no Worker, so its page views are free). A book goes to one or the other, never
+  both. Publishing builds nothing, so readers get the very build the author read.
+- **(Superseded, 16 Dec 2026) GitHub Pages retired.** For a few hours on 16 Dec, Publish built the book and put it
+  straight on the author's cloud, and Stage and `pages.yml` were gone. That left no copy to read before readers got
+  it, so staging on GitHub Pages came back, for every book, as the step before publishing.
 - **availabooks.org takes books an admin authorized, checked on a server.** The author's GitHub token can move any
   branch of their book, so the browser can't be what keeps a book off availabooks.org. An AvailaBooks admin authorizes
   a book once, at admin.availabooks.org, signed in with their own useMyCloud cloud; publish.availabooks.org records the
@@ -95,7 +105,8 @@ what is still open. Status as of December 2026.
 - **Screens for a subject-matter author, not steps for a developer.** The first version was eight numbered steps that
   opened and closed. Authors don't think in steps: they want to know where their book stands and what to do next. So the
   page is a shelf of books, each with a status (new writing, up to date, review copy shared), and a book's home that shows
-  the one next step (the AI wrote something, so preview it; it looks right, so publish it). Preview and Publish follow
+  the one next step (the AI wrote something, so preview it; it looks right, so stage it; the review copy is right, so
+  publish it). Preview and Publish follow
   the newest draft without asking which branch; branches, the separate merge, stage and publish buttons, and the raw
   files are under Settings, Advanced. Nothing is committed because a page was opened: the AI's instructions stay a
   one-click update, and every save is the author's.
@@ -193,6 +204,7 @@ what is still open. Status as of December 2026.
 | 16 Dec | The AI pill moved to the right of the header, beside the author's avatar: the two working on the book. Once an AI is connected, its window has **Choose a picture**: the image is cropped to the middle square and shrunk in the browser to 96 × 96 WebP (JPEG where WebP isn't available), at most 24,000 characters as a data: URL, typically 2–5 KB (`js/picture.js`), and kept in Author Tools' own store in the author's cloud as `ai-picture.<name>` (`vault.saveAiPicture`; the authoring package can't take it: a page can only reach it while one of its tools is waiting, and a site can't read an app's data). Whenever that AI is connected again, by the name it gives, the pill, its window and the preview's AI card show the picture. The authoring package's `preview` and `current_view` take `ai` too (as `focus`, `write_file` and `delete_file` do) and pass it on, so the page knows which AI is calling whatever it uses |
 | 16 Dec | **Books are published to the author's own cloud.** Publish builds the book and puts it on a website in the author's useMyCloud hub (hub websites, SDK `cloud.websites`, scope `websites`, asked for once with "Let Author Tools publish"), and shows its address; the build is saved to the `site` branch too. GitHub Pages is no longer used: Stage, `pages.yml` and the GitHub Pages runs are gone, and a book already there is asked to publish once to its cloud. Publishing to availabooks.org is an option for books an AvailaBooks admin authorized at admin.availabooks.org (no code to type); publish.availabooks.org approves the commit and availabooks.org deploys only approved commits. Technical details keep only Merge |
 | 16 Dec | Everything the author's AI does here (previews it asks for, `current_view`, focus, saves and deletes) goes in the activity log, in purple, with the AI's name. The pill's details show the last three and link to the log; the list of changes with Undo stays beside the preview |
+| 16 Dec | **Staging on GitHub Pages is back, for every book.** Publish is two steps again: **Stage** builds the book, saves it to the `site` branch and puts it on the book's GitHub Pages (installing `pages.yml`, turning Pages on), the review copy; **Publish** takes exactly the staged build, to availabooks.org for a book an admin authorized, otherwise to a website in the author's cloud (downloaded from the `site` branch, sizes checked against the hub's limits first). Pages trouble is a note, not a stop. The overview's next step after staging is "Your review copy is ready"; the header links the review copy |
 
 ## Open questions
 

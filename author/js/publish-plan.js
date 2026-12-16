@@ -1,9 +1,8 @@
 // Where a book stands on the way out, as the Publish screen's timeline
-// (js/views/publish.js): add the draft's writing to the book, then publish it
-// to the author's own cloud, a website at its own address where readers find
-// it. Publishing to availabooks.org is an option after that, for a book an
-// AvailaBooks admin authorized; readers there get exactly the build on the
-// author's cloud.
+// (js/views/publish.js): add the draft's writing to the book, stage it (a
+// review copy on the book's GitHub Pages, for every book), then publish that
+// staged version: to availabooks.org for a book an AvailaBooks admin
+// authorized, otherwise to a website in the author's own cloud.
 // No DOM and no network here, so it can be tested in Node.
 
 import { MANUSCRIPT_BRANCH } from "./github.js";
@@ -27,15 +26,16 @@ import { MANUSCRIPT_BRANCH } from "./github.js";
  * @param {number} facts.aheadBy - The draft's commits manuscript doesn't have (0 for manuscript).
  * @param {string[]} [facts.files] - The files the draft changes.
  * @param {string | null} facts.manuscript - manuscript's head commit.
- * @param {{ url: string, commit: string, siteCommit?: string | null } | null} facts.cloud - The book's website in the
- *   author's cloud, as last published (vault.loadBookSite).
- * @param {CloudReady} [facts.cloudReady]
- * @param {{ sha: string } | null} [facts.staged] - The site branch's build info (listed books).
+ * @param {{ sha: string, commit: string | null, target: string | null } | null} facts.staged - The site branch's build info.
+ * @param {string | null} [facts.stagedUrl] - The review copy on GitHub Pages, or null when Pages is off.
+ * @param {boolean} facts.listed - An AvailaBooks admin authorized the book: it publishes to availabooks.org.
  * @param {{ sha: string } | null} [facts.published] - The published branch's build info (listed books).
- * @param {boolean} facts.listed - availabooks.org lists the book.
+ * @param {{ url: string, siteCommit?: string | null } | null} [facts.cloud] - The book's website in the author's
+ *   cloud, as last published (vault.loadBookSite; other books).
+ * @param {CloudReady} [facts.cloudReady]
  * @returns {{ title: string, steps: { id: string, title: string, state: StepState, text: string }[], next: string | null, finished: boolean }}
  */
-export function publishTimeline({ branch, aheadBy, files = [], manuscript, cloud, cloudReady = "ready", staged = null, published = null, listed }) {
+export function publishTimeline({ branch, aheadBy, files = [], manuscript, staged = null, stagedUrl = null, listed, published = null, cloud = null, cloudReady = "ready" }) {
   const steps = [];
   const mergeNeeded = branch !== MANUSCRIPT_BRANCH && aheadBy > 0;
   if (branch !== MANUSCRIPT_BRANCH) {
@@ -44,19 +44,47 @@ export function publishTimeline({ branch, aheadBy, files = [], manuscript, cloud
       title: "Add the new writing to your book",
       state: mergeNeeded ? "todo" : "done",
       text: mergeNeeded
-        ? `${changedNote(files)} on ${branch}. Publishing adds ${files.length === 1 ? "it" : "them"} to your book.`
+        ? `${changedNote(files)} on ${branch}. Staging adds ${files.length === 1 ? "it" : "them"} to your book.`
         : "This writing is in your book.",
     });
   }
 
-  // The website is of the book as it is now.
-  const fresh = !mergeNeeded && Boolean(cloud) && cloud.commit === manuscript;
-  const step = { id: "cloud", title: "Publish to your cloud" };
-  if (fresh) {
+  // The staged build is of the book as it is now, made for where it publishes.
+  const fresh = !mergeNeeded && Boolean(staged) && staged.commit === manuscript && (!staged.target || staged.target === (listed ? "availabooks" : "pages"));
+  steps.push({
+    id: "stage",
+    title: "Stage a review copy",
+    state: fresh ? "done" : "current",
+    text: fresh
+      ? stagedUrl
+        ? "Your review copy is on GitHub Pages. Read it there: nothing goes live until you publish."
+        : "Your book is staged, but there's no review copy on GitHub Pages to look at. You can still publish it."
+      : staged
+        ? "Your book has changed since you staged it. Staging builds and checks it again and puts the new review copy on GitHub Pages."
+        : "Build and check your book, and put a review copy on GitHub Pages to read before anything goes live.",
+  });
+
+  const step = { id: "publish", title: listed ? "Publish to availabooks.org" : "Publish to your cloud" };
+  if (!fresh) {
+    Object.assign(step, {
+      state: "locked",
+      text: listed
+        ? "AvailaBooks has authorized this book for availabooks.org. Stage it first: publishing puts exactly the staged version there."
+        : "Stage it first: publishing puts exactly the staged version online at its own address in your cloud.",
+    });
+  } else if (listed) {
+    const live = published?.sha === staged.sha;
+    Object.assign(step, {
+      state: live ? "done" : "current",
+      text: live
+        ? "Readers on availabooks.org have this version."
+        : "AvailaBooks has authorized this book for availabooks.org. Readers there see the staged version 2 to 3 minutes after you publish it.",
+    });
+  } else if (cloud?.siteCommit === staged.sha) {
     Object.assign(step, { state: "done", text: "Your book is online at its own address in your cloud. Share it with anyone." });
   } else {
     const blocked = {
-      allow: "First let Author Tools publish websites in your cloud (you do this once). Then publishing builds your book and puts it online there.",
+      allow: "First let Author Tools publish websites in your cloud (you do this once). Then publishing puts the staged version online there.",
       update: "Your cloud needs an update before it can publish websites. Update it from its dashboard, then come back.",
       hosting: "Your cloud can't put websites online yet. Turn on app hosting in its dashboard (Developers tab), then come back.",
       unsupported: "Your cloud is one useMyCloud runs for you, and those can't publish websites yet, so Author Tools can't put your book online there.",
@@ -66,31 +94,14 @@ export function publishTimeline({ branch, aheadBy, files = [], manuscript, cloud
       text:
         blocked ||
         (cloud
-          ? "Your book has changed since you last published it. Publishing builds it and puts the new version at its address."
-          : "Build your book and put it online at its own address in your cloud, where readers find it. Nothing is online until you do."),
+          ? "Your cloud has an older version. Publishing puts the staged version at the same address."
+          : "Put the staged version online at its own address in your cloud, where readers find it."),
     });
   }
   steps.push(step);
 
-  // availabooks.org takes exactly the build on the author's cloud (the site branch), once AvailaBooks
-  // authorized the book (admin.availabooks.org).
-  const ready = fresh && listed && Boolean(cloud.siteCommit) && staged?.sha === cloud.siteCommit;
-  const live = ready && published?.sha === staged.sha;
-  steps.push({
-    id: "publish",
-    title: "Also publish to availabooks.org",
-    state: !listed || !ready ? "locked" : live ? "done" : "option",
-    text: !listed
-      ? "availabooks.org, AvailaBooks' library of free books, takes a book once AvailaBooks has authorized it. Ask AvailaBooks if you'd like yours there."
-      : !ready
-        ? "Optional. AvailaBooks has authorized this book for availabooks.org. Publish to your cloud first: availabooks.org gets exactly that version."
-        : live
-          ? "Readers on availabooks.org have this version."
-          : "Optional. AvailaBooks has authorized this book for availabooks.org. Readers there see this version 2 to 3 minutes after you publish it.",
-  });
-
   const next = steps.find((s) => s.state === "current")?.id || null;
-  const finished = steps.every((s) => s.state !== "current" && s.state !== "todo");
+  const finished = steps.every((s) => s.state !== "current" && s.state !== "todo" && s.state !== "locked");
   return {
     title: finished ? "Your book is published" : mergeNeeded ? "Publish the new writing" : "Publish your book",
     steps,
@@ -107,15 +118,27 @@ export function changedNote(files) {
 }
 
 /**
- * Which part of publishing a line of its progress belongs to: building until the book is built and
- * checked, then sending it to the cloud, then (listed books) saving the build for availabooks.org; null
- * for a line that only counts ("3 of 40"), which stays with the part it is in.
- * @param {string} text - What publishToCloud reported (js/publish.js).
- * @returns {"build" | "cloud" | "save" | null}
+ * Which part of staging a line of its progress belongs to: building until the book is built and
+ * checked, then saving it to the site branch, then putting it on GitHub Pages; null for a line that
+ * only counts ("3 of 40"), which stays with the part it is in.
+ * @param {string} text - What stage reported (js/publish.js).
+ * @returns {"build" | "save" | "pages" | null}
  */
-export function publishPart(text) {
+export function stagePart(text) {
   if (/^\d+ of \d+$/.test(text)) return null;
-  if (/^(Comparing with the last saved|Saving the build)/.test(text)) return "save";
-  if (/^(Gathering the book's|Preparing the files|Sending to your cloud|Putting it online)/.test(text)) return "cloud";
+  if (/^(Comparing with the last staged|Saving the build)/.test(text)) return "save";
+  if (/^(Turning on GitHub Pages|Let .* deploy to GitHub Pages|Starting the GitHub Pages)/.test(text)) return "pages";
   return "build";
+}
+
+/**
+ * Which part of publishing to the author's cloud a line belongs to: gathering the staged files, then
+ * sending them; null for a count.
+ * @param {string} text - What publishStagedToCloud reported (js/publish.js).
+ * @returns {"gather" | "cloud" | null}
+ */
+export function cloudPart(text) {
+  if (/^\d+ of \d+$/.test(text)) return null;
+  if (/^(Preparing the files|Sending to your cloud|Putting it online)/.test(text)) return "cloud";
+  return "gather";
 }

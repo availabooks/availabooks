@@ -25,7 +25,7 @@ import { NOT_DRAFTS, bookTitle, coverColor, draftBranches, editedAgo, shelfStatu
 import { createFileEditor } from "./file-editor.js";
 import { createChapterDialog } from "./chapters.js";
 import { checkConfigText, isBookConfig } from "./book-config.js";
-import { fetchCatalog, forgetOldPreviews, loadAudio, publishTarget } from "./preview/host.js";
+import { fetchCatalog, forgetOldPreviews, loadAudio, pagesUrl, publishTarget } from "./preview/host.js";
 import { mergeIntoManuscript, withNarrationOn } from "./publish.js";
 import { stepList } from "./steps.js";
 import { readDeepLink, withoutDeepLink } from "./deep-link.js";
@@ -260,6 +260,7 @@ const publishView = createPublishView({
   log,
   repo: () => state.repo,
   branch: () => state.branch,
+  bundle: loadBundle,
   isBusy: () => state.busy,
   busy,
   // Connects the cloud again with the "websites" scope (keeping the others); the hub's window opens from the click.
@@ -1086,17 +1087,21 @@ async function renderTarget() {
   if (state.repo !== repo) return;
   state.target = where;
   const listed = where.target === "availabooks";
-  // The book's website in the author's cloud, where it is published (null: not yet).
-  const cloud = vault.connected ? await vault.loadBookSite(repo).catch(() => null) : null;
+  // Not listed: the book's website in the author's cloud, where it is published (null: not yet). Its review
+  // copy is on GitHub Pages, when Pages is on.
+  const [cloud, pages] = await Promise.all([
+    !listed && vault.connected ? vault.loadBookSite(repo).catch(() => null) : null,
+    state.gh.pages(repo).catch(() => undefined),
+  ]);
   if (state.repo !== repo) return;
   renderTargetChip(listed ? "On availabooks.org" : cloud ? "In your cloud" : "Not online yet", listed || cloud ? "ok" : "");
   $("repo-target").title = where.known ? "Where readers find this book" : "availabooks.org's catalog couldn't be read; publishing checks again";
   $("repo-site").hidden = !cloud && !listed;
-  $("repo-site-link").href = cloud?.url || where.url;
-  $("repo-site-link").textContent = listed && !cloud ? "On availabooks.org ↗" : "View your book ↗";
-  $("repo-staged").hidden = !(listed && cloud);
-  $("repo-staged-link").href = where.url;
-  $("repo-staged-link").textContent = "on availabooks.org ↗";
+  $("repo-site-link").href = listed ? where.url : cloud?.url || "";
+  $("repo-site-link").textContent = listed ? "On availabooks.org ↗" : "View your book ↗";
+  $("repo-staged").hidden = !pages;
+  $("repo-staged-link").href = pagesUrl(repo);
+  $("repo-staged-link").textContent = "review copy ↗";
 }
 
 /** The chip by the book's title saying where readers find it. */
