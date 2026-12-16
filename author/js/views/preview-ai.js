@@ -9,6 +9,7 @@
 // Nothing here changes the book. Undo saves an edit of the author's own, like any other.
 
 import { bus, changesBetween, chapterAt, findPassage, pageFor } from "../ai-presence.js";
+import { paintAvatar } from "./ai-connect.js";
 import { previewMadeAt } from "../preview/host.js";
 
 const $ = (id) => document.getElementById(id);
@@ -231,7 +232,7 @@ export function createPreviewAi(app) {
     card.hidden = !show;
     if (!show) return;
     $("watch-title").textContent = name;
-    $("watch-avatar").textContent = s.aiName ? s.aiName.charAt(0).toUpperCase() : "AI";
+    paintAvatar($("watch-avatar"), s.aiName, s.aiName ? app.aiPicture?.(s.aiName) : null);
     card.classList.toggle("active", Date.now() - s.lastActive < 120_000);
 
     const now = $("watch-now");

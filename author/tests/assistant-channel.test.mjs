@@ -260,6 +260,6 @@ test("Author Tools answers the AI's view requests (app.js passes describe)", asy
   const { readFile } = await import("node:fs/promises");
   const app = await readFile(new URL("../js/app.js", import.meta.url), "utf8");
   const call = app.slice(app.indexOf("answerPreviewRequests({"), app.indexOf("answerPreviewRequests({") + 1500);
-  assert.match(call, /describe: \(\) =>/);
+  assert.match(call, /describe: \(\w*\) =>/);
   assert.match(call, /describeView\(\)/);
 });

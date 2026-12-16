@@ -164,6 +164,7 @@ export function createPreviewView(app) {
   // ----- Watching the AI work ------------------------------------------------
 
   const ai = createPreviewAi({
+    aiPicture: (name) => app.aiPicture?.(name) || null,
     frame: () => $("preview-frame"),
     previewOrigin: previewOriginFor(location),
     built: () => (showingNow() ? built : null),

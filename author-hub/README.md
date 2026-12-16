@@ -118,8 +118,9 @@ Tools tab connected to the same cloud with the `channel` scope (useMyCloud hub 0
 after they commit. Neither waits for a reply, they live two minutes, and a failure to send is logged but never fails the write.
 Author Tools shows them in the preview and in its header (`author/js/ai-presence.js`).
 
-`ai` is the name the AI gives itself ("Claude", "ChatGPT"): the three tools take it as an optional argument because the
-hub doesn't tell an app which AI is calling. It is cleaned to letters, digits, spaces and a few marks, up to 40, here
+`ai` is the name the AI gives itself ("Claude", "ChatGPT"): `focus`, `write_file`, `delete_file`, `preview` and
+`current_view` take it as an optional argument because the hub doesn't tell an app which AI is calling. Author Tools
+uses it to name the AI and to show the picture the author chose for it. It is cleaned to letters, digits, spaces and a few marks, up to 40, here
 and again by the page; without it, Author Tools says "Your AI".
 
 `current_view` posts `view.request` `{ jobId }` (it lives 30 seconds) and waits up to 8 seconds for `view.result`

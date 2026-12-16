@@ -13,6 +13,26 @@
 // AI's name is the one it gave itself.
 
 import { connectPrompt } from "../ai-presence.js";
+import { shrinkPicture } from "../picture.js";
+
+/**
+ * Shows an AI in a round avatar: the picture the author chose for it, or its initial ("AI" before it has a name).
+ * @param {HTMLElement} el
+ * @param {string} name
+ * @param {string | null} [image] - a data: URL
+ */
+export function paintAvatar(el, name, image) {
+  if (image && image.startsWith("data:image/")) {
+    const img = el.querySelector("img") || document.createElement("img");
+    img.alt = "";
+    if (img.src !== image) img.src = image;
+    el.replaceChildren(img);
+    el.classList.add("has-picture");
+  } else {
+    el.replaceChildren(document.createTextNode(name ? name.charAt(0).toUpperCase() : "AI"));
+    el.classList.remove("has-picture");
+  }
+}
 
 /** An AI heard this recently is connected; after that the pill says the page is ready for it again. */
 export const CONNECTED_MS = 30 * 60_000;
@@ -48,6 +68,8 @@ export function agoText(at, now = Date.now()) {
  *   hubName: () => string,
  *   mcpUrl: () => string,
  *   showLog: () => void,
+ *   picture: (name: string) => (string | null),
+ *   savePicture: (name: string, image: string | null) => Promise<void>,
  *   place: () => ({ repo: string | null, branch: string | null, chapter: object | null }),
  *   log: (text: string, kind?: string) => void,
  * }} app
@@ -64,7 +86,8 @@ export function createAiConnect(app) {
     pill.hidden = state === "hidden";
     pill.className = `ai-pill ${state}`;
     const name = app.aiName() || "Your AI";
-    $("ai-pill-avatar").textContent = app.aiName() ? app.aiName().charAt(0).toUpperCase() : "AI";
+    // The AI's own picture, once it has reached this tab; until then, a plain avatar.
+    paintAvatar($("ai-pill-avatar"), app.aiName(), state === "connected" ? app.picture(app.aiName()) : null);
     const text = state === "connected" ? `${name} is connected` : state === "ready" ? "Ready for your AI" : "Connect your AI";
     $("ai-pill-text").textContent = text;
     pill.setAttribute("aria-label", state === "connected" ? `${text}. Show the connection` : `${text}. Show how to connect`);
@@ -88,6 +111,15 @@ export function createAiConnect(app) {
     // Connected: what's known about the connection.
     $("aic-details").hidden = !connected;
     if (connected) {
+      const named = Boolean(app.aiName());
+      const image = named ? app.picture(app.aiName()) : null;
+      paintAvatar($("aic-avatar"), app.aiName(), image);
+      $("aic-picture").disabled = !named;
+      $("aic-picture").textContent = image ? "Change picture" : "Choose a picture";
+      $("aic-picture-remove").hidden = !image;
+      $("aic-picture-hint").textContent = named
+        ? `Shown whenever ${app.aiName()} connects. It's made small (96 × 96) and kept in your cloud.`
+        : "Your AI hasn't given its name yet, so a picture can't be kept for it. It will once it says what it's working on.";
       const facts = [fact("AI", app.aiName() || "Not named yet (it names itself when it calls focus or saves)"), fact("Last heard", agoText(app.heardAt(), now))];
       if (app.hubName()) facts.push(fact("Through", `Your cloud, ${app.hubName()} (the Availabooks author app)`));
       facts.push(fact("This tab", "Listening. Your AI can build previews here, show what it's working on, and see what you're viewing."));
@@ -142,6 +174,37 @@ export function createAiConnect(app) {
 
   pill.addEventListener("click", open);
   $("aic-close").addEventListener("click", () => dialog.close());
+  // A picture for the connected AI: shrunk here, then kept in the author's cloud under its name.
+  $("aic-picture").addEventListener("click", () => $("aic-picture-file").click());
+  $("aic-picture-file").addEventListener("change", async (event) => {
+    const input = event.target;
+    const file = input.files?.[0];
+    input.value = "";
+    const name = app.aiName();
+    if (!file || !name) return;
+    $("aic-picture-error").textContent = "";
+    $("aic-picture").disabled = true;
+    try {
+      await app.savePicture(name, await shrinkPicture(file));
+      app.log(`Saved a picture for ${name}.`, "ok");
+    } catch (err) {
+      $("aic-picture-error").textContent = err.message;
+    } finally {
+      $("aic-picture").disabled = false;
+      render();
+    }
+  });
+  $("aic-picture-remove").addEventListener("click", async () => {
+    const name = app.aiName();
+    $("aic-picture-error").textContent = "";
+    try {
+      await app.savePicture(name, null);
+      app.log(`Removed the picture for ${name}.`, "ok");
+    } catch (err) {
+      $("aic-picture-error").textContent = err.message;
+    }
+    render();
+  });
   $("aic-log").addEventListener("click", () => {
     dialog.close();
     app.showLog();
