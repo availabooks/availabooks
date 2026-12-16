@@ -32,7 +32,7 @@ import { requestDeploy, watchLive } from "./live-watch.js";
 import { readDeepLink, withoutDeepLink } from "./deep-link.js";
 import { answerPreviewRequests, channelNamesFor } from "./assistant-channel.js";
 import { createAiConnect } from "./views/ai-connect.js";
-import { AI_EDITED, AI_FOCUS, announce as announceAi, aiHeardAt, bus as aiBus, cleanAiName, connectedAiName } from "./ai-presence.js";
+import { AI_EDITED, AI_FOCUS, announce as announceAi, aiHeardAt, bus as aiBus, cleanAiName, connectedAiName, describeAiMessage } from "./ai-presence.js";
 import { PAGES_WORKFLOW, installedVersion, managedBlock, newBookFiles, slugify } from "./instructions.js";
 
 const TOKEN_KEY = "author-tools.token";
@@ -1229,6 +1229,8 @@ function noteAiContact(what, ai, sentAt) {
   aiContact = { at: new Date(at).toISOString(), ai: cleanAiName(ai) || aiContact?.ai || null };
   tabHeardAt = Math.max(tabHeardAt, at);
   aiActivity.unshift({ at, what });
+  // The activity log is the full record of what the AI did here; the pill's details show the last few.
+  log(`${cleanAiName(ai) || connectedAiName() || aiContact.ai || "Your AI"}: ${what}.`, "ai");
   aiActivity.length = Math.min(aiActivity.length, 20);
   aiConnect.render();
   if (aiContactTimer) return; // the save already waiting takes the newest
@@ -1290,13 +1292,12 @@ async function startAssistant() {
         // What the author is viewing, when the AI asks (its current_view tool).
         describe: () => {
           noteAiContact("Looked at what you're viewing");
-          log("Your AI looked at what you're viewing.");
           return describeView();
         },
         // What the assistant is looking at and has saved (its focus tool, write_file): shown in the preview.
         otherTypes: [AI_FOCUS, AI_EDITED],
         onOther: (msg) => {
-          noteAiContact(aiDid(msg), msg.body?.ai, msg.createdAt);
+          noteAiContact(describeAiMessage(msg), msg.body?.ai, msg.createdAt);
           announceAi(msg, log);
         },
       });
@@ -1317,13 +1318,6 @@ function stopAssistantNow() {
   renderAssistant();
 }
 
-/** What a focus or save message from the AI was, in a few words, for the pill's details. */
-function aiDid(msg) {
-  const path = String(msg.body?.path || "").replace(/^chapters\//, "");
-  if (msg.type === AI_EDITED) return path ? `Saved ${path}` : "Saved a file";
-  return path ? `Worked on ${path}` : "Said what it's working on";
-}
-
 /** How the AI reaches this page: "ready", "connect", "allow", "install" or "unknown" (not signed in). */
 function aiConnection() {
   if (stopAssistant) return "ready";
@@ -1342,6 +1336,12 @@ const aiConnect = createAiConnect({
   activity: () => aiActivity,
   hubName: () => vault.hubName,
   mcpUrl: () => vault.mcpUrl,
+  // The activity log, opened and in view: the full record of what the AI did.
+  showLog: () => {
+    const step = document.querySelector('details.step[data-step="log"]');
+    step.open = true;
+    step.scrollIntoView({ behavior: "smooth", block: "start" });
+  },
   place: () => {
     const built = preview.built();
     return {

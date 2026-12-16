@@ -26,6 +26,7 @@
         activity: () => st.activity,
         hubName: () => "alice",
         mcpUrl: () => "https://cloud-hub.alice.workers.dev/mcp",
+        showLog: () => (window.logShown = true),
         place: () => ({ repo: "alice/sql", branch: "manuscript", chapter: null }),
         log: console.log,
       });

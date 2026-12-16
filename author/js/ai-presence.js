@@ -271,3 +271,17 @@ export function announce(msg, log = () => {}, now = Date.now()) {
     bus.dispatchEvent(new CustomEvent("edited", { detail: edited }));
   }
 }
+
+/** What a focus or save message from the AI was, in a few words, for the activity log and the pill's details. */
+export function describeAiMessage(msg) {
+  const body = msg.body || {};
+  const path = String(body.path || "").slice(0, 300);
+  const where = [body.repo, body.branch].filter((x) => typeof x === "string" && x).join(", ");
+  const at = where ? ` (${where})` : "";
+  if (msg.type === AI_EDITED) {
+    if (!path) return "Saved a file";
+    return `${body.action === "delete" ? "Deleted" : "Saved"} ${path}${at}`;
+  }
+  const note = typeof body.note === "string" && body.note.trim() ? `: ${body.note.trim().slice(0, 120)}` : "";
+  return path ? `Working on ${path}${at}${note}` : `Said what it's working on${note}`;
+}
