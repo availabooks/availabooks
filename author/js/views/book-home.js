@@ -138,14 +138,22 @@ export function createBookHome(app) {
   /** Everything the overview needs, from GitHub and availabooks.org's catalog. */
   async function loadFacts(repo) {
     const gh = app.gh();
-    const [{ branches, drafts }, manuscriptFiles, where, staged] = await Promise.all([
+    const vault = app.vault?.();
+    const [{ branches, drafts }, manuscriptFiles, where, staged, cloud] = await Promise.all([
       loadDrafts(gh, repo),
       gh.branchFiles(repo, MANUSCRIPT_BRANCH),
       publishTarget(repo, {}),
       buildInfo(gh, repo, SITE_BRANCH).catch((err) => {
-        app.log(`Couldn't read ${repo}'s review copy: ${err.message}`, "err");
+        app.log(`Couldn't read ${repo}'s last build: ${err.message}`, "err");
         return null;
       }),
+      // The book's website in the author's cloud: null when it has none; undefined when that isn't known.
+      vault?.connected
+        ? vault.loadBookSite(repo).catch((err) => {
+            app.log(`Couldn't read where ${repo} is published in your cloud: ${err.message}`, "err");
+            return undefined;
+          })
+        : undefined,
     ]);
     const names = new Set(branches.map((b) => b.name));
     const listed = where.target === "availabooks";
@@ -174,9 +182,10 @@ export function createBookHome(app) {
       chapters,
       draft,
       changed: draft ? changedChapters(chapters, draft.files) : [],
-      step: nextStep({ manuscript, draft, staged, published, listed }),
+      step: nextStep({ manuscript, draft, staged, published, listed, cloud }),
       listed,
       where,
+      cloud,
       hasNarration: names.has(AUDIO_BRANCH),
       narrationOn: config?.audioEnabled === true,
     };
@@ -215,13 +224,13 @@ export function createBookHome(app) {
   }
 
   function renderNextStep(facts) {
-    const { step, draft, changed, repo, where, listed } = facts;
+    const { step, draft, changed, repo, where, listed, cloud } = facts;
     const title = $("next-title");
     const text = $("next-text");
     const actions = $("next-actions");
     $("next-step").removeAttribute("aria-busy");
     $("next-step").dataset.kind = step.kind;
-    $("next-progress").hidden = !["new-writing", "changed", "review-copy"].includes(step.kind);
+    $("next-progress").hidden = !["new-writing", "changed", "to-cloud", "review-copy"].includes(step.kind);
     [...$("next-progress").children].forEach((li, i) => {
       li.className = i < step.stage ? "done" : i === step.stage ? "current" : "";
       if (i === step.stage) li.setAttribute("aria-current", "step");
@@ -269,12 +278,24 @@ export function createBookHome(app) {
       title.textContent = "Your book has changes that aren't online yet";
       text.replaceChildren(paragraph("New writing has been added to the book since it last went online. Preview it, then publish it."));
       actions.append(button("Preview and publish", () => app.preview(MANUSCRIPT_BRANCH)));
+    } else if (step.kind === "to-cloud") {
+      title.textContent = "Put your book in your cloud";
+      text.replaceChildren(
+        paragraph(
+          "Books now go online from your own cloud, at an address of their own. Publish once to put this book there. ",
+          listed ? "availabooks.org keeps the version it has until you publish there again." : "Its old copy on GitHub Pages stays as it was, but isn't updated any more.",
+        ),
+      );
+      actions.append(button("Publish to your cloud", () => app.publish()));
     } else if (step.kind === "review-copy") {
-      title.textContent = "Your review copy is ready to publish";
-      text.replaceChildren(paragraph("The review copy has writing readers on availabooks.org don't see yet. Read it through, then publish it."));
+      title.textContent = "Ready for availabooks.org, if you like";
+      text.replaceChildren(
+        paragraph(
+          "This version is online in your cloud. Readers on availabooks.org don't have it yet: publishing there takes the authorization code AvailaBooks gave you.",
+        ),
+      );
       actions.append(button("Publish to availabooks.org", () => app.publish()));
-      const staged = document.getElementById("repo-staged-link")?.href;
-      if (staged) actions.append(link("Read the review copy ↗", staged));
+      if (cloud?.url) actions.append(link("Read it in your cloud ↗", cloud.url));
     } else {
       title.textContent = "Your book is up to date";
       text.replaceChildren(
@@ -283,7 +304,9 @@ export function createBookHome(app) {
           "When you want more, ask your AI for the next chapter.",
         ),
       );
-      actions.append(link("View your book ↗", where.url));
+      const url = cloud?.url || (listed ? where.url : null);
+      if (url) actions.append(link("View your book ↗", url));
+      if (listed && cloud?.url) actions.append(link("On availabooks.org ↗", where.url));
     }
   }
 

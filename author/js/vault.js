@@ -11,6 +11,11 @@
 // the same cloud can ask this page to build previews (js/assistant-channel.js). Hubs before 0.27.0
 // refuse a scope they don't know, so the first connection asks only for "data"; once connected, the
 // page asks the hub whether it has channels (supportsChannels) and offers to connect again with them.
+//
+// With { websites: true }, connect() also asks for the "websites" scope, so Publish can put the book on a
+// website in the author's own cloud (js/publish.js). Hubs that don't know the scope refuse it, so it is asked
+// for only when the author presses Publish's "Let Author Tools publish", once supportsWebsites() says the hub
+// has it. Connecting again keeps every scope the hub already granted, so allowing one doesn't drop another.
 
 import { UseMyCloud, normalizeHubUrl } from "./vendor/usemycloud.js";
 
@@ -18,6 +23,23 @@ const COLLECTION = "author-tools";
 const KEY = "github-token";
 /** When the author's AI last reached this page through the authoring package: { at, ai }. */
 const CONTACT_KEY = "ai-contact";
+/** A book's website in the author's cloud, by repository: "book-site.<owner>~<name>" = { name, url, commit, builtAt, slug, listed, siteCommit }. */
+const BOOK_SITE_PREFIX = "book-site.";
+/** The hub version that first let connected sites publish websites (the "websites" scope). */
+export const WEBSITES_HUB_VERSION = "0.48.0";
+
+/** The key part for a repository: GitHub names use only letters, digits, "-", "_" and ".", so "~" can't clash. */
+export const bookKey = (repo) => String(repo || "").replace("/", "~");
+
+/** Whether a hub version is at least another ("0.48.0" style; anything unreadable is older). */
+export function versionAtLeast(version, wanted) {
+  const parts = (v) => String(v || "").split(/[.-]/).slice(0, 3).map((n) => Number.parseInt(n, 10));
+  const [a, b] = [parts(version), parts(wanted)];
+  if (a.length < 3 || a.some((n) => !Number.isFinite(n))) return false;
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
+  return true;
+}
+
 /** A picture the author chose for one of their AIs, by its name: "ai-picture.<pictureKey(name)>" = { ai, image, savedAt }. */
 const PICTURE_PREFIX = "ai-picture.";
 
@@ -70,8 +92,9 @@ export function hubName(address) {
 
 /**
  * @param {object} [cloud] - A UseMyCloud instance (tests pass a stand-in).
+ * @param {{ fetchImpl?: typeof fetch }} [options]
  */
-export function createVault(cloud = new UseMyCloud({ scopes: ["data"], encrypt: true })) {
+export function createVault(cloud = new UseMyCloud({ scopes: ["data"], encrypt: true }), { fetchImpl = (...args) => fetch(...args) } = {}) {
   const store = () => cloud.db.collection(COLLECTION);
 
   return {
@@ -100,6 +123,11 @@ export function createVault(cloud = new UseMyCloud({ scopes: ["data"], encrypt: 
       }
       return hub ? `${hub.replace(/\/+$/, "")}/mcp` : "";
     },
+    /** Whether this connection lets the page publish websites in the cloud. */
+    get canPublishWebsites() {
+      return cloud.connected && (cloud.grantedScopes || []).includes("websites");
+    },
+
     /** Whether this connection lets the page answer apps in the cloud (connected after channels came in). */
     get canUseChannels() {
       return cloud.connected && (cloud.grantedScopes || []).includes("channel");
@@ -115,9 +143,54 @@ export function createVault(cloud = new UseMyCloud({ scopes: ["data"], encrypt: 
      * @param {string} [hub]
      * @param {{ channels?: boolean }} [options] - also ask for the "channel" scope (hub 0.27.0 or later)
      */
-    connect(hub, { channels = false } = {}) {
-      cloud.scopes = channels ? ["data", "channel"] : ["data"];
+    connect(hub, { channels = false, websites = false } = {}) {
+      const keep = cloud.connected ? cloud.grantedScopes || [] : [];
+      const wanted = new Set(["data", ...keep, ...(channels ? ["channel"] : []), ...(websites ? ["websites"] : [])]);
+      cloud.scopes = [...wanted];
       return cloud.connect(hub || undefined);
+    },
+
+    /**
+     * Whether the connected hub can publish websites for this page: "ready" (allowed), "allow" (the hub has
+     * websites; connect again with them), "update" (the hub is too old), "hosting" (app hosting or the File
+     * Vault is off; reason says which), or "unknown" (the hub couldn't be asked).
+     * @returns {Promise<{ state: "ready" | "allow" | "update" | "hosting" | "unknown", reason?: string, quota?: number, used?: number }>}
+     */
+    async websiteSupport() {
+      if (!cloud.connected) return { state: "unknown" };
+      if ((cloud.grantedScopes || []).includes("websites")) {
+        try {
+          const site = (await cloud.me())?.capabilities?.websites;
+          if (site && !site.available) return { state: "hosting", reason: site.reason || "hosting_not_connected" };
+          return { state: "ready", ...(site ? { quota: site.quota, used: site.used } : {}) };
+        } catch (err) {
+          console.warn(`Couldn't ask your cloud about websites: ${err.message}`);
+          return { state: "ready" };
+        }
+      }
+      try {
+        const response = await fetchImpl(`${String(cloud.hub).replace(/\/+$/, "")}/version`, { cache: "no-store" });
+        if (!response.ok) return { state: "unknown" };
+        const info = await response.json();
+        return info?.features?.websites || versionAtLeast(info?.version, WEBSITES_HUB_VERSION) ? { state: "allow" } : { state: "update" };
+      } catch {
+        return { state: "unknown" };
+      }
+    },
+
+    /** Publishes a website in the author's cloud (SDK cloud.websites.publish). */
+    publishWebsite(name, files, options) {
+      return cloud.websites.publish(name, files, options);
+    },
+
+    /** The book's website in the author's cloud, as last published from Author Tools, or null. */
+    async loadBookSite(repo) {
+      const value = await store().get(BOOK_SITE_PREFIX + bookKey(repo));
+      return value && typeof value.name === "string" && typeof value.url === "string" ? value : null;
+    },
+
+    async saveBookSite(repo, record) {
+      await store().put(BOOK_SITE_PREFIX + bookKey(repo), record);
     },
 
     /** Whether the connected hub has channels (0.27.0 or later). */

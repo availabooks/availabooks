@@ -11,11 +11,14 @@
 // With { encrypt: true }, values and files are locked in the browser before they
 // are sent, with a key only the visitor's own devices can unlock.
 
-export const SDK_VERSION = '0.8.0';
+export const SDK_VERSION = '0.9.0';
 
 const SESSION_KEY = 'usemycloud:session';
 const HUB_KEY = 'usemycloud:hub';
-const SCOPES = ['data', 'files', 'ai', 'channel'];
+// A connectLink() waiting for its return page: { state, hub, access, at }.
+const PENDING_KEY = 'usemycloud:pending-connect';
+const PENDING_MS = 30 * 60 * 1000;
+const SCOPES = ['data', 'files', 'ai', 'channel', 'websites'];
 const NAME_RE = /^[A-Za-z0-9._~-]{1,128}$/;
 const SUBDOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 // Aliases: the hub picks a current model, so sites keep working as Cloudflare retires models.
@@ -398,7 +401,7 @@ function encodePath(path) {
 export class UseMyCloud extends EventTarget {
   /**
    * @param {object} [options]
-   * @param {string[]} [options.scopes]  what to ask for: any of "data", "files", "ai", "channel" (default ["data"])
+   * @param {string[]} [options.scopes]  what to ask for: any of "data", "files", "ai", "channel", "websites" (default ["data"])
    * @param {boolean} [options.encrypt]  lock values and files in the browser before saving them (default false)
    * @param {Storage} [options.storage]  where to remember the connection (default localStorage)
    * @param {Storage} [options.sharedStorage]  where to keep a shared-computer connection (default sessionStorage)
@@ -419,6 +422,7 @@ export class UseMyCloud extends EventTarget {
     this.db = new CloudDb(this);
     this.files = new CloudFiles(this);
     this.ai = new CloudAi(this);
+    this.websites = new CloudWebsites(this);
     this.worker = new CloudWorker(this);
   }
 
@@ -570,32 +574,11 @@ export class UseMyCloud extends EventTarget {
         const data = event.data;
         if (!data || data.state !== state) return;
         if (data.type === 'usemycloud:connected' && typeof data.token === 'string') {
-          const scopes = Array.isArray(data.scopes) ? data.scopes.filter((s) => SCOPES.includes(s)) : this.scopes;
-          const session = { hub, token: data.token, scopes };
-          if (data.shared) {
-            session.shared = true;
-            if (Number.isFinite(data.expiresAt)) session.expiresAt = data.expiresAt;
+          try {
+            finish(resolve, this._connected(hub, data, !!access));
+          } catch (err) {
+            finish(reject, err);
           }
-          if (access && (data.access === 'granted' || data.access === 'not_granted')) {
-            session.access = { status: data.access, kid: typeof data.accessKid === 'string' ? data.accessKid : null };
-            if (data.access === 'granted' && typeof data.accessKey === 'string') session.access.key = data.accessKey;
-          }
-          if (this.encrypt) {
-            let raw = null;
-            try {
-              raw = fromB64(data.siteKey);
-            } catch {
-              /* missing or malformed */
-            }
-            if (!raw || raw.length !== 32) {
-              finish(reject, new CloudError('encryption_unavailable', 'This cloud cannot encrypt data yet. Ask its owner to update it.'));
-              return;
-            }
-            session.key = data.siteKey;
-            session.keyId = data.keyId;
-          }
-          this._save(session);
-          finish(resolve, { hub, scopes, sharedComputer: !!session.shared });
         } else if (data.type === 'usemycloud:denied') {
           finish(reject, new CloudError('denied', 'You chose not to connect this site.'));
         }
@@ -621,6 +604,116 @@ export class UseMyCloud extends EventTarget {
       }, 400);
       win.addEventListener('message', onMessage);
     });
+  }
+
+  /**
+   * Saves the connection the hub sent (from the pop-up, or the return page) and says what it is.
+   * @returns {{hub: string, scopes: string[], sharedComputer: boolean}}
+   */
+  _connected(hub, data, askedAccess) {
+    const scopes = Array.isArray(data.scopes) ? data.scopes.filter((s) => SCOPES.includes(s)) : this.scopes;
+    const session = { hub, token: data.token, scopes };
+    if (data.shared) {
+      session.shared = true;
+      if (Number.isFinite(data.expiresAt)) session.expiresAt = data.expiresAt;
+    }
+    if (askedAccess && (data.access === 'granted' || data.access === 'not_granted')) {
+      session.access = { status: data.access, kid: typeof data.accessKid === 'string' ? data.accessKid : null };
+      if (data.access === 'granted' && typeof data.accessKey === 'string') session.access.key = data.accessKey;
+    }
+    if (this.encrypt) {
+      let raw = null;
+      try {
+        raw = fromB64(data.siteKey);
+      } catch {
+        /* missing or malformed */
+      }
+      if (!raw || raw.length !== 32) throw new CloudError('encryption_unavailable', 'This cloud cannot encrypt data yet. Ask its owner to update it.');
+      session.key = data.siteKey;
+      session.keyId = data.keyId;
+    }
+    this._save(session);
+    return { hub, scopes, sharedComputer: !!session.shared };
+  }
+
+  /**
+   * Connecting without a pop-up, for pages that run where `window.opener` doesn't work (an Office add-in's dialog, an
+   * app's WebView) or that would rather move the whole page. Returns the hub's /connect address; open it however suits
+   * (`location.assign(url)`, Office's `displayDialogAsync(url)`). After the visitor allows the site, their hub sends the
+   * browser to `returnTo` on this site's origin, with the connection in the URL fragment; that page calls
+   * completeConnect(). The site lists `returnTo` in `/.well-known/usemycloud-connect.json` (`{"return": ["/connected.html"]}`)
+   * so no one else can send a connection anywhere else on it. Needs a cloud updated to hub 0.41.0 or later.
+   * @param {string} [hubInput] cloud name or hub address; defaults to lastHub
+   * @param {{returnTo: string, sharedComputer?: boolean, access?: object}} options returnTo: a path on this origin, such as "/connected.html"
+   * @returns {{url: string, state: string}}
+   */
+  connectLink(hubInput, { returnTo, sharedComputer = false, access } = {}) {
+    const hub = normalizeHubUrl(hubInput ?? this.lastHub);
+    if (typeof returnTo !== 'string' || !/^\/(?!\/)[A-Za-z0-9._~!$&'()*+,;=:@%/-]{0,300}$/.test(returnTo)) {
+      throw new CloudError('invalid_return', 'returnTo must be a path on this site, such as "/connected.html", without ? or #.');
+    }
+    const win = this._win;
+    if (!win) throw new CloudError('no_window', 'connectLink() only works in a browser.');
+    const state = randomState();
+    const query = new URLSearchParams({ origin: win.location.origin, scopes: this.scopes.join(','), state, return: returnTo });
+    if (this.encrypt) query.set('keys', '1');
+    if (sharedComputer) query.set('shared', '1');
+    if (access) query.set('access', accessRequest(access, hub));
+    try {
+      this._storage.setItem(PENDING_KEY, JSON.stringify({ state, hub, access: !!access, at: Date.now() }));
+    } catch {
+      /* storage blocked: completeConnect() will say so */
+    }
+    return { url: `${hub}/connect?${query}`, state };
+  }
+
+  /**
+   * On the return page (or wherever it is passed to): finishes a connectLink() connection. Reads the fragment the hub
+   * sent (`fragment`: "#…", a full URL, or the current page's hash by default, which is then cleared). Resolves like
+   * connect(); rejects "denied" if the visitor chose not to connect, or "state_mismatch" if it isn't the answer to
+   * this browser's last connectLink().
+   * @param {string} [fragment]
+   * @returns {Promise<{hub: string, scopes: string[], sharedComputer: boolean}>}
+   */
+  async completeConnect(fragment) {
+    const win = this._win;
+    let text = fragment;
+    if (text === undefined) {
+      text = win?.location?.hash || '';
+      // The token shouldn't stay in the address bar or the history.
+      if (text) win.history?.replaceState?.(null, '', win.location.pathname + win.location.search);
+    }
+    text = String(text);
+    const at = text.indexOf('#');
+    const p = new URLSearchParams(at >= 0 ? text.slice(at + 1) : text);
+    let pending = null;
+    try {
+      pending = JSON.parse(this._storage.getItem(PENDING_KEY) || 'null');
+    } catch {
+      /* none */
+    }
+    if (!pending || !p.get('state') || p.get('state') !== pending.state || Date.now() - pending.at > PENDING_MS) {
+      throw new CloudError('state_mismatch', 'This isn’t the answer to a connection this page started. Connect again.');
+    }
+    try {
+      this._storage.removeItem(PENDING_KEY);
+    } catch {
+      /* ignore */
+    }
+    if (p.get('type') === 'denied') throw new CloudError('denied', 'You chose not to connect this site.');
+    if (p.get('type') !== 'connected' || !p.get('token')) throw new CloudError('invalid_answer', 'The cloud’s answer was incomplete. Connect again.');
+    const data = {
+      token: p.get('token'),
+      scopes: (p.get('scopes') || '').split(',').filter(Boolean),
+      shared: p.get('shared') === '1',
+      expiresAt: p.has('expiresAt') ? Number(p.get('expiresAt')) : undefined,
+      siteKey: p.get('siteKey') || undefined,
+      keyId: p.get('keyId') || undefined,
+      access: p.get('access') || undefined,
+      accessKid: p.get('accessKid') || undefined,
+      accessKey: p.get('accessKey') || undefined,
+    };
+    return this._connected(pending.hub, data, pending.access);
   }
 
   /**
@@ -1228,6 +1321,114 @@ class CloudAi {
   /** The models this hub allows. */
   async models() {
     return (await this._cloud.request('/api/v1/ai')).models;
+  }
+}
+
+const WEBSITE_BATCH = 40 * 1024 * 1024; // base64 characters in one upload request
+
+/** Standard base64 with padding, which is what the hub stores and Cloudflare expects. */
+function plainB64(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 24576) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 24576));
+  return btoa(s);
+}
+
+const hexOf = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+
+/** A website file as the hub knows it: Cloudflare's asset hash and git's blob id, worked out here. */
+async function websiteFile(path, data) {
+  if (typeof path !== 'string' || !path) throw new CloudError('invalid_path', 'Each website file needs a path, like "index.html".');
+  const bytes = await toBytes(data);
+  const b64 = plainB64(bytes);
+  const base = path.split('/').pop();
+  const dot = base.lastIndexOf('.');
+  const hash = hexOf(await crypto.subtle.digest('SHA-256', textEnc.encode(b64 + (dot > 0 ? base.slice(dot + 1) : ''))));
+  const head = textEnc.encode(`blob ${bytes.length}\0`);
+  const all = new Uint8Array(head.length + bytes.length);
+  all.set(head);
+  all.set(bytes, head.length);
+  return { path: path.replace(/^\/+/, ''), size: bytes.length, hash: hash.slice(0, 32), gitSha: hexOf(await crypto.subtle.digest('SHA-1', all)), b64 };
+}
+
+function websiteEntries(files) {
+  if (files instanceof Map) return [...files.entries()];
+  if (Array.isArray(files)) return files.map((f) => [f && f.path, f && f.content]);
+  if (files && typeof files === 'object') return Object.entries(files);
+  throw new CloudError('invalid_files', 'Give the website’s files as a list of {path, content}, an object or a Map.');
+}
+
+/**
+ * Websites this site publishes in the visitor's cloud (needs the "websites" scope), at
+ * https://site-<name>.<their-subdomain>.workers.dev. The site sees and changes only websites it made.
+ */
+class CloudWebsites {
+  constructor(cloud) {
+    this._cloud = cloud;
+  }
+
+  /** @returns {Promise<{name, title, url, access, status, publishedAt, unpublishedChanges, lastError}[]>} */
+  async list() {
+    return (await this._cloud.request('/api/v1/websites')).websites;
+  }
+
+  get(name) {
+    return this._cloud.request(`/api/v1/websites/${encodeURIComponent(name)}`);
+  }
+
+  delete(name) {
+    return this._cloud.request(`/api/v1/websites/${encodeURIComponent(name)}`, { method: 'DELETE' });
+  }
+
+  /**
+   * Publishes a whole website. Only files the cloud doesn't already have are uploaded.
+   * @param {string} name lowercase letters, digits and dashes, e.g. "my-novel"
+   * @param {{path: string, content: string|Blob|ArrayBuffer|Uint8Array}[] | Record<string, any> | Map<string, any>} files
+   * @param {{title?: string, access?: 'public'|'private', onProgress?: (p: {stage: string, done?: number, total?: number}) => void}} [options]
+   * @returns {Promise<{name, title, url, access, status, publishedAt, uploaded}>}
+   */
+  async publish(name, files, { title, access, onProgress } = {}) {
+    const say = (p) => {
+      try {
+        if (onProgress) onProgress(p);
+      } catch {
+        /* the page's problem, not the upload's */
+      }
+    };
+    const base = `/api/v1/websites/${encodeURIComponent(name)}`;
+    const entries = websiteEntries(files);
+    say({ stage: 'preparing', done: 0, total: entries.length });
+    const list = [];
+    for (const [path, content] of entries) list.push(await websiteFile(path, content));
+    const { missing } = await this._cloud.request(`${base}/missing`, { method: 'POST', json: { hashes: list.map((f) => f.hash) } });
+    const want = new Set(missing);
+    const send = list.filter((f) => want.delete(f.hash));
+    let done = 0;
+    say({ stage: 'uploading', done, total: send.length });
+    while (send.length) {
+      const form = new FormData();
+      const paths = {};
+      let chars = 0;
+      while (send.length && (chars === 0 || chars + send[0].b64.length <= WEBSITE_BATCH)) {
+        const f = send.shift();
+        paths[f.hash] = f.path;
+        form.append(f.hash, new Blob([f.b64], { type: 'text/plain' }), f.hash);
+        chars += f.b64.length;
+        done++;
+      }
+      form.append('paths', JSON.stringify(paths));
+      await this._cloud.request(`${base}/blobs`, { method: 'POST', body: form });
+      say({ stage: 'uploading', done, total: done + send.length });
+    }
+    await this._cloud.request(`${base}/draft`, {
+      method: 'POST',
+      json: { title, files: list.map(({ path, size, hash, gitSha }) => ({ path, size, hash, gitSha })) },
+    });
+    for (;;) {
+      say({ stage: 'publishing' });
+      const r = await this._cloud.request(`${base}/publish`, { method: 'POST', json: access ? { access } : {} });
+      if (!r.pending) return r;
+      say({ stage: 'publishing', remaining: r.remaining });
+    }
   }
 }
 

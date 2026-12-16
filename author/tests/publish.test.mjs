@@ -1,12 +1,12 @@
 // js/publish.js: naming blobs as git does, planning the site branch's tree so
-// unchanged pages, images and clips aren't uploaded again, starting pages.yml,
-// and publishing a staged build.
+// unchanged pages, images and clips aren't uploaded again, the files a book's
+// website in the author's cloud gets, and publishing a saved build to
+// availabooks.org with an authorization code.
 
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { gitBlobSha, planSite, publishStaged, PublishError, startPagesWorkflow, withNarrationOn } from "../js/publish.js";
-import { GitHubError } from "../js/github.js";
+import { cloudPublishMessage, gitBlobSha, planSite, publishToAvailabooks, PublishError, websiteFiles, websiteName, withNarrationOn } from "../js/publish.js";
 
 test("gitBlobSha matches git hash-object", () => {
   for (const text of ["", "hello\n", "<p>héllo — wörld</p>\n".repeat(50)]) {
@@ -71,37 +71,46 @@ test("withNarrationOn adds audioEnabled and keeps the rest; null when it's alrea
   assert.ok(withNarrationOn('{"audioEnabled": false}'));
 });
 
-function dispatchFake({ status = null, defaultBranch = "manuscript" } = {}) {
-  return {
-    async dispatchWorkflow() {
-      if (status) throw new GitHubError("GitHub: Not Found", status);
-    },
-    async repo() {
-      return { default_branch: defaultBranch };
-    },
+test("websiteName makes a hub name from the slug, at most 40 characters", () => {
+  assert.equal(websiteName("fithian"), "fithian");
+  assert.equal(websiteName("Intro_to SQL!"), "intro-to-sql");
+  assert.equal(websiteName(""), "book");
+  const long = websiteName("a".repeat(30) + "-" + "b".repeat(30));
+  assert.ok(long.length <= 40 && !long.endsWith("-"));
+  assert.equal(websiteName("a".repeat(50), "-2").length, 40);
+  assert.ok(websiteName("a".repeat(50), "-2").endsWith("-2"));
+});
+
+test("websiteFiles: the built pages, plus the pictures and clips the build reuses, downloaded once", async () => {
+  const site = {
+    files: [["index.html", "<p>hi</p>"]],
+    copies: [["images/a.png", "images/a.png"], ["v2/images/a.png", "images/a.png"]],
+    clips: [["audio/k3f9.mp3", "k3f9"]],
   };
-}
-
-test("startPagesWorkflow: started is no warning", async () => {
-  assert.equal(await startPagesWorkflow(dispatchFake(), "a/b"), null);
-});
-
-test("startPagesWorkflow: for a book only on GitHub Pages, a workflow GitHub can't find is an error saying what to do", async () => {
+  const asked = [];
+  const files = await websiteFiles({
+    site,
+    source: { images: { "images/a.png": "imgsha" } },
+    audio: { files: { "k3f9.mp3": { sha: "clipsha" } } },
+    blobs: async (shas) => {
+      asked.push(...shas);
+      return new Map(shas.map((sha) => [sha, new TextEncoder().encode(sha)]));
+    },
+  });
+  assert.deepEqual([...files.keys()], ["index.html", "images/a.png", "v2/images/a.png", "audio/k3f9.mp3"]);
+  assert.equal(files.get("index.html"), "<p>hi</p>");
+  assert.equal(new TextDecoder().decode(files.get("audio/k3f9.mp3")), "clipsha");
+  assert.deepEqual(asked, ["imgsha", "imgsha", "clipsha"]);
   await assert.rejects(
-    startPagesWorkflow(dispatchFake({ status: 404, defaultBranch: "draft" }), "a/b"),
-    (err) => err instanceof PublishError && /saved in the site branch/.test(err.message) && /Make manuscript the default branch/.test(err.message),
+    websiteFiles({ site, source: { images: {} }, audio: null, blobs: async () => new Map() }),
+    (err) => err instanceof PublishError && /images\/a\.png.*audio\/k3f9\.mp3/.test(err.message),
   );
-  await assert.rejects(startPagesWorkflow(dispatchFake({ status: 404 }), "a/b"), /hasn.t noticed pages.yml yet/);
 });
 
-test("startPagesWorkflow: for a listed book it only warns, since the book can still be published", async () => {
-  const warning = await startPagesWorkflow(dispatchFake({ status: 404, defaultBranch: "draft" }), "a/b", { listed: true });
-  assert.match(warning, /default branch, which is draft, not manuscript/);
-  assert.match(warning, /still publish it/);
-});
-
-test("startPagesWorkflow: other errors still stop staging", async () => {
-  await assert.rejects(startPagesWorkflow(dispatchFake({ status: 403 }), "a/b", { listed: true }), /Not Found/);
+test("cloudPublishMessage says what to do in the author's cloud", () => {
+  assert.match(cloudPublishMessage({ code: "hosting_not_connected" }), /app hosting/);
+  assert.match(cloudPublishMessage({ code: "scope_required" }), /Let Author Tools publish/);
+  assert.equal(cloudPublishMessage({ code: "quota_exceeded", message: "This site can keep 50 MB" }), "This site can keep 50 MB");
 });
 
 /** A GitHub stand-in with a site branch holding a build made as `slug`, recording setBranch calls. */
@@ -114,7 +123,7 @@ function stagedFake({ slug = "fithian", staged = true } = {}) {
       return { files: { "build.json": { sha: "b1" } }, commitSha: "staged-sha" };
     },
     async blobText() {
-      return JSON.stringify({ slug, target: "pages", commit: "src-sha", builtAt: "2026-12-07T20:00:00Z" });
+      return JSON.stringify({ slug, target: "availabooks", commit: "src-sha", builtAt: "2026-12-07T20:00:00Z" });
     },
     async setBranch(repo, branch, sha) {
       moved.push([repo, branch, sha]);
@@ -122,22 +131,51 @@ function stagedFake({ slug = "fithian", staged = true } = {}) {
   };
 }
 
-test("publishStaged points the published branch at the staged build, and only for a listed book", async () => {
+test("publishToAvailabooks: the publisher approves the saved build with the code, then published points at it", async () => {
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify({ books: [{ slug: "fithian", repository: "availabooks/fithian" }] }));
   try {
     const gh = stagedFake();
-    const result = await publishStaged({ gh, repo: "availabooks/fithian" });
+    const asked = [];
+    const approve = async (...args) => {
+      asked.push(args);
+      return { status: "deploying", expires: "2027-01-01T00:00:00.000Z" };
+    };
+    const result = await publishToAvailabooks({ gh, repo: "availabooks/fithian", code: "7K2M-QX9D-0RT4-HV8N", approve });
+    assert.deepEqual(asked, [["availabooks/fithian", "staged-sha", "7K2M-QX9D-0RT4-HV8N"]]);
     assert.deepEqual(gh.moved, [["availabooks/fithian", "published", "staged-sha"]]);
     assert.equal(result.siteCommit, "staged-sha");
     assert.equal(result.slug, "fithian");
-    assert.equal(result.commit, "src-sha");
+    assert.equal(result.deploy, "deploying");
+    assert.equal(result.expires, "2027-01-01T00:00:00.000Z");
 
-    await assert.rejects(publishStaged({ gh: stagedFake({ staged: false }), repo: "availabooks/fithian" }), /Nothing is staged yet/);
-    await assert.rejects(publishStaged({ gh: stagedFake({ slug: "other" }), repo: "availabooks/fithian" }), /made as 'other'.*Stage it again/);
+    await assert.rejects(publishToAvailabooks({ gh: stagedFake({ staged: false }), repo: "availabooks/fithian", code: "x", approve }), /Publish the book to your cloud first/);
+    await assert.rejects(publishToAvailabooks({ gh: stagedFake({ slug: "other" }), repo: "availabooks/fithian", code: "x", approve }), /made as 'other'/);
     const unlisted = stagedFake();
-    await assert.rejects(publishStaged({ gh: unlisted, repo: "someone/book" }), /doesn't list someone\/book/);
+    await assert.rejects(publishToAvailabooks({ gh: unlisted, repo: "someone/book", code: "x", approve }), /doesn't list this book/);
     assert.deepEqual(unlisted.moved, []);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("publishToAvailabooks: a refused code moves nothing and says why", async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ books: [{ slug: "fithian", repository: "availabooks/fithian" }] }));
+  try {
+    for (const [status, words] of [
+      ["code-wrong", /isn't right for this book/],
+      ["code-expired", /expired/],
+      ["code-missing", /Type the authorization code/],
+      ["unreachable", /Couldn't reach/],
+    ]) {
+      const gh = stagedFake();
+      await assert.rejects(
+        publishToAvailabooks({ gh, repo: "availabooks/fithian", code: "x", approve: async () => ({ status }) }),
+        (err) => err instanceof PublishError && err.status === status && words.test(err.message),
+      );
+      assert.deepEqual(gh.moved, [], status);
+    }
   } finally {
     globalThis.fetch = realFetch;
   }

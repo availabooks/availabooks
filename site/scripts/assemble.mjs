@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Assembles availabooks.org into dist/: every book in catalog.json (a copy of its repo's `published`
-// branch, plus a search index), the system files from
+// Assembles availabooks.org into dist/: every book in catalog.json (a copy of the build
+// publish.availabooks.org approved for it, plus a search index), the system files from
 // runtime/, and the generated pages. Runs the same on Windows, macOS and Linux (GitHub Actions).
 //
 //   node scripts/assemble.mjs [--out dist] [--only <slug>] [--local-system-files]
@@ -11,6 +11,12 @@
 //
 // BOOKS_TOKEN (optional): a GitHub token that can read the book repositories. Without it, git uses
 // whatever credentials this machine already has (public book repos need none).
+//
+// Which build of each book: the commit publish.availabooks.org approved when its author published
+// with an authorization code (GET /approved, publisher/src/index.js). A book with no approval yet
+// keeps the build the live site already serves (its deploy.json), so books published before codes
+// stay up. Moving a book's `published` branch alone changes nothing here. If the approvals can't be
+// read, nothing is assembled: falling back to the branches would skip the codes.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -32,9 +38,11 @@ const SLUG_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 // Files that must not be published.
 const SKIP_NAMES = new Set([".wrangler", "node_modules", ".git", ".DS_Store"]);
-// Author Tools' Stage builds a book into its `site` branch (and onto the book's GitHub Pages); Publish
-// points `published` at a staged commit. availabooks.org copies only `published`.
+// Author Tools builds a book into its `site` branch; publishing to availabooks.org points `published`
+// at that commit and asks publish.availabooks.org to approve it.
 export const PUBLISHED_BRANCH = "published";
+export const APPROVED_URL = process.env.AVAILABOOKS_APPROVED || "https://publish.availabooks.org/approved";
+export const LIVE_DEPLOY_JSON = process.env.AVAILABOOKS_DEPLOY_JSON || "https://availabooks.org/deploy.json";
 // A staged build serves narration from its own audio/ folder and says so in each page; here
 // narration comes from audio.availabooks.org (R2), so both are dropped.
 const CLIP_BASE_META = /<meta name="availabooks-clip-base" content="[^"]*">\r?\n?/;
@@ -102,6 +110,45 @@ export function readCatalog(file) {
   return books;
 }
 
+/** JSON from a URL, or null when it can't be read. */
+export async function readJson(url, fetchImpl = fetch) {
+  try {
+    const response = await fetchImpl(url, { cache: "no-store" });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Which commit of each book availabooks.org serves: the approved one, else the one the live site
+ * serves now (books published before codes), else none (listed, not published yet).
+ * @param {{ slug: string, repository: string }[]} books
+ * @param {{ books: Record<string, { commit: string }> } | null} approved - GET /approved
+ * @param {{ books?: Record<string, { published?: string | null }> } | null} live - the live deploy.json
+ * @returns {Record<string, string | null>} slug -> commit
+ */
+export function bookCommits(books, approved, live) {
+  if (!approved?.books) {
+    throw new Error(`Couldn't read the approved builds from ${APPROVED_URL}, so nothing is assembled (the branches alone aren't enough).`);
+  }
+  const commits = {};
+  for (const book of books) {
+    const approval = approved.books[book.repository.toLowerCase()];
+    if (approval?.commit) commits[book.slug] = approval.commit;
+    else if (live === null) {
+      throw new Error(`Couldn't read ${LIVE_DEPLOY_JSON}, which records the build of ${book.slug} (published before codes), so nothing is assembled.`);
+    } else commits[book.slug] = live.books?.[book.slug]?.published || null;
+  }
+  return commits;
+}
+
+/** What to assemble: each listed book's commit (bookCommits), read from the publisher and the live site. */
+export async function approvedCommits(books, fetchImpl = fetch) {
+  const [approved, live] = await Promise.all([readJson(APPROVED_URL, fetchImpl), readJson(LIVE_DEPLOY_JSON, fetchImpl)]);
+  return bookCommits(books, approved, live);
+}
+
 /** The commits a book repo's published and audio branches point at (null for a branch it doesn't have). */
 export function branchHeads(url) {
   const heads = { published: null, audio: null };
@@ -115,18 +162,19 @@ export function branchHeads(url) {
 
 /**
  * What a deploy of these books would publish, in a form two deploys can be compared by: the
- * deployer's own inputs (this checkout's site/ and runtime/ trees, the Pagefind version) and each
- * book's published and audio commits. Published as /deploy.json, so a scheduled check can tell whether
- * anything changed since the live deploy without building it (scripts/changed.mjs).
+ * deployer's own inputs (this checkout's site/ and runtime/ trees, the Pagefind version), each
+ * book's approved commit (as "published") and its audio commit. Published as /deploy.json, so a
+ * scheduled check can tell whether anything changed since the live deploy without building it
+ * (scripts/changed.mjs).
  * @param {{ slug: string, repository: string }[]} books
- * @param {{ urlFor?: (book: object) => string }} [options]
+ * @param {{ commits: Record<string, string | null>, urlFor?: (book: object) => string }} options - commits: bookCommits
  */
-export function fingerprint(books, { urlFor = (book) => repositoryUrl(book.repository) } = {}) {
+export function fingerprint(books, { commits, urlFor = (book) => repositoryUrl(book.repository) }) {
   const repoRoot = path.resolve(SITE_ROOT, "..");
   const [site, runtime] = run("git", ["-C", repoRoot, "rev-parse", "HEAD:site", "HEAD:runtime"]).split(/\s+/);
   const heads = {};
   for (const book of [...books].sort((a, b) => a.slug.localeCompare(b.slug))) {
-    heads[book.slug] = { repository: book.repository, ...branchHeads(urlFor(book)) };
+    heads[book.slug] = { repository: book.repository, published: commits[book.slug] || null, audio: branchHeads(urlFor(book)).audio };
   }
   return { deployer: { site, runtime, pagefind: PAGEFIND_VERSION }, books: heads };
 }
@@ -184,34 +232,35 @@ export function useSharedNarration(siteDir) {
 }
 
 /**
- * Copies one book's published branch into the cache and indexes it, or reuses the cached copy of
- * the same commit. Returns { dir, details }: dir/site is the book, details its catalog entry; or
- * null when the book has no published branch (listed, but not published yet).
+ * Copies one book's approved build (a commit of its repository) into the cache and indexes it, or
+ * reuses the cached copy of the same commit. Returns { dir, details }: dir/site is the book, details
+ * its catalog entry; or null when it has no approved build (listed, but not published yet).
  * @param {{ slug: string, repository: string }} book
- * @param {{ workDir: string, cacheDir: string, url?: string }} options - url overrides the
- *   repository's clone address (tests use a local repository).
+ * @param {{ workDir: string, cacheDir: string, commit: string | null, url?: string }} options - url
+ *   overrides the repository's clone address (tests use a local repository).
  */
-export function fetchBook(book, { workDir, cacheDir, url = repositoryUrl(book.repository) }) {
-  const sha = branchHeads(url).published;
+export function fetchBook(book, { workDir, cacheDir, commit: sha, url = repositoryUrl(book.repository) }) {
   if (!sha) {
-    log(`${book.slug}: not published yet (no ${PUBLISHED_BRANCH} branch), so it isn't on the site`);
+    log(`${book.slug}: not published yet (no approved build), so it isn't on the site`);
     return null;
   }
   const bookCache = path.join(cacheDir, book.slug);
   const key = (commit) => path.join(bookCache, `${commit}-pagefind-${PAGEFIND_VERSION}`);
   const cached = key(sha);
   if (fs.existsSync(path.join(cached, "done"))) {
-    log(`${book.slug}: unchanged (${PUBLISHED_BRANCH} ${sha.slice(0, 7)}), using the cached copy`);
+    log(`${book.slug}: unchanged (${sha.slice(0, 7)}), using the cached copy`);
     return { dir: cached, details: JSON.parse(fs.readFileSync(path.join(cached, "catalog.json"), "utf8")) };
   }
 
-  log(`${book.slug}: copying ${book.repository}@${PUBLISHED_BRANCH} ${sha.slice(0, 7)}`);
+  log(`${book.slug}: copying ${book.repository}@${sha.slice(0, 7)}`);
   const clone = path.join(workDir, book.slug);
   fs.rmSync(clone, { recursive: true, force: true });
-  fs.mkdirSync(path.dirname(clone), { recursive: true });
-  run("git", ["clone", "--quiet", "--depth", "1", "--branch", PUBLISHED_BRANCH, url, clone]);
+  fs.mkdirSync(clone, { recursive: true });
+  // Exactly the approved commit, whatever the branches point at now.
+  run("git", ["-C", clone, "init", "--quiet"]);
+  run("git", ["-C", clone, "fetch", "--quiet", "--depth", "1", url, sha]);
+  run("git", ["-C", clone, "checkout", "--quiet", "--detach", "FETCH_HEAD"]);
   const cloned = run("git", ["-C", clone, "rev-parse", "HEAD"]);
-  if (cloned !== sha) log(`${book.slug}: ${PUBLISHED_BRANCH} moved to ${cloned.slice(0, 7)} while copying; using that`);
 
   const infoFile = path.join(clone, "build.json");
   const details = checkBuildInfo(fs.existsSync(infoFile) ? JSON.parse(fs.readFileSync(infoFile, "utf8")) : null, book);
@@ -271,7 +320,7 @@ function checkLimits(outDir) {
   return files.length;
 }
 
-function main() {
+async function main() {
   const args = parseArgs(process.argv.slice(2));
   const workDir = path.join(SITE_ROOT, ".work");
   const cacheDir = path.join(SITE_ROOT, ".cache", "books");
@@ -280,11 +329,12 @@ function main() {
   fs.rmSync(args.out, { recursive: true, force: true });
   fs.mkdirSync(args.out, { recursive: true });
 
-  // Before copying, so a branch that moves meanwhile makes the next check deploy again.
-  const deployed = fingerprint(books);
+  const commits = await approvedCommits(books);
+  // Before copying, so audio that moves meanwhile makes the next check deploy again.
+  const deployed = fingerprint(books, { commits });
   const listed = [];
   for (const book of books) {
-    const fetched = fetchBook(book, { workDir, cacheDir });
+    const fetched = fetchBook(book, { workDir, cacheDir, commit: commits[book.slug] });
     if (!fetched) continue;
     const { dir, details } = fetched;
     copyTree(path.join(dir, "site"), path.join(args.out, book.slug));
@@ -308,10 +358,8 @@ function main() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    main();
-  } catch (error) {
+  main().catch((error) => {
     log(`error: ${redact(error.message)}`);
     process.exit(1);
-  }
+  });
 }

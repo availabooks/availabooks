@@ -20,9 +20,10 @@ as of Dec 7, 2026.
 | --- | --- | --- |
 | author.availabooks.org | The author app (`author/`) | This repo's GitHub Pages |
 | availabooks.org | Every listed book, the reader's system files (`/dev/`, `/stable/`), the catalog | One assets-only Cloudflare Worker on the availabooks@gmail.com account, Workers Free plan |
-| publish.availabooks.org | Starts the availabooks.org deploy when an author publishes (`publisher/`) | A small Worker script on the same account |
+| publish.availabooks.org | Checks an author's authorization code when they publish a listed book, records the approved build and starts the availabooks.org deploy (`publisher/`) | A small Worker script with a KV namespace on the same account |
 | audio.availabooks.org | Narration clips | R2 bucket `availabooks-audio`, a copy of each book repo's `audio` branch |
-| `<owner>.github.io/<book>/` | A book's staged copy: the book itself if it isn't listed, a copy to review and share if it is | The book repo's GitHub Pages |
+| `site-<name>.<author's subdomain>.workers.dev` | A book, published by its author: the book itself, and for a listed book the version availabooks.org can take | A website in the author's own useMyCloud hub, in their own Cloudflare account |
+| `<owner>.github.io/<book>/` | Books staged before 16 Dec 2026: no longer updated | The book repo's GitHub Pages |
 
 Readers' notes and settings live in their own Google Drive (through Teather) or their own useMyCloud hub; AvailaBooks
 keeps none of it.
@@ -33,10 +34,10 @@ keeps none of it.
 | --- | --- |
 | `runtime/` | What every book page loads: the template, styles, `system.js`, the reader store, notes, narration and the practice components. `system/` is served as `/dev/`; `stable/` is a frozen copy of the last stable files from availabooks/book-tools; `modules/` holds the sources Vite bundles into `system/` |
 | `build/` | The book build library: book files in, site files out, with pandoc.wasm. Runs in the author's browser and in Node |
-| `author/` | The author app: preview any branch and edit it in place, watch the author's own AI work in the preview, merge into `manuscript`, stage and publish, keep the book's AI instructions current, narrate ([author.md](author.md)) |
-| `site/` | Assembles and deploys availabooks.org from the listed books' `published` branches ([site.md](site.md)) |
-| `publisher/` | publish.availabooks.org: starts that deploy when an author publishes |
-| `instructions/` | What AI assistants follow when writing a book, installed into book repos, and the workflows Publish installs |
+| `author/` | The author app: preview any branch and edit it in place, watch the author's own AI work in the preview, merge into `manuscript`, publish to the author's cloud and (with a code) availabooks.org, keep the book's AI instructions current, narrate ([author.md](author.md)) |
+| `site/` | Assembles and deploys availabooks.org from the listed books' approved builds ([site.md](site.md)) |
+| `publisher/` | publish.availabooks.org: checks authorization codes, records approved builds, starts that deploy |
+| `instructions/` | What AI assistants follow when writing a book, installed into book repos |
 | `extension/` | The VoiceWave Narration Chrome extension (side panel: narrate a whole book) |
 | `page-narration/` | The Page Narration Chrome extension (narration marks and one-click clips on a staged book's pages) |
 
@@ -44,13 +45,14 @@ keeps none of it.
 
 1. The author's assistant pushes work to a branch of the book repo. In the author app the author previews it (the
    same build as publishing, in the browser) and merges it into `manuscript`.
-2. **Stage** builds `manuscript`, replaces the book's `site` branch with the result (with a `build.json` saying what
-   it was built from), and deploys it to the book's GitHub Pages. For a book not in `site/catalog.json`, that's where
-   readers find it. For a listed book it's a staged copy, at an address the author can share for review.
-3. **Publish**, for a listed book, points its `published` branch at the staged commit and asks
-   publish.availabooks.org to deploy. availabooks.org's deploy workflow copies each listed book's `published`
-   branch, adds a Pagefind index, deploys, and copies new narration to R2, usually 2 to 3 minutes later; the author
-   app says when the book is live. A check every 30 minutes is the backup.
+2. **Publish** builds `manuscript` and puts it on a website in the author's own useMyCloud hub (the hub's websites,
+   through the SDK's `cloud.websites`), at an address the page shows: that is where readers find the book. The same
+   build replaces the book's `site` branch (with a `build.json` saying what it was built from).
+3. **Publish to availabooks.org**, an option for a book in `site/catalog.json`, takes an authorization code from
+   AvailaBooks. publish.availabooks.org checks it, approves the `site` commit and starts the deploy; then `published`
+   points at the commit. availabooks.org's deploy workflow copies each listed book's approved commit, adds a Pagefind
+   index, deploys, and copies new narration to R2, usually 2 to 3 minutes later; the author app says when the book is
+   live. A check every 30 minutes is the backup.
 
 ## Design choices
 
@@ -60,12 +62,15 @@ keeps none of it.
 - **One build.** The browser build is the preview and what readers get; nothing rebuilds a book later.
 - **Static, free at any size.** availabooks.org is static files with no Worker script, so reading costs no Worker
   requests on Cloudflare's Free plan (the publisher runs only when an author publishes). Nothing a reader does needs an AvailaBooks server.
-- **Stage, then publish.** A listed book's staged copy on its own GitHub Pages is what the author reviews and shares;
-  Publish builds nothing, so availabooks.org gets exactly that copy. A book that only lives on GitHub Pages just stages.
-- **The catalog is the gate, and book repos hold no AvailaBooks secrets.** Listing a book is a pull request to
-  `site/catalog.json`. GitHub's `repository_dispatch` would need a token with Contents: write here, which would let
-  anyone with write access to any listed book push to the runtime and the author app. Instead Author Tools calls
-  publish.availabooks.org, whose token can only start the deploy, and the deploy only copies listed books.
+- **The author's cloud first, availabooks.org as an option (16 Dec 2026).** A book's home is a website in its
+  author's own useMyCloud hub; availabooks.org takes exactly that build, with a code, and builds nothing. GitHub Pages
+  is no longer used: the author's cloud is both the book and the copy to review.
+- **The catalog and a code are the gate, checked on a server, and book repos hold no AvailaBooks secrets.** Listing a
+  book is a pull request to `site/catalog.json`; each publish there needs an authorization code that
+  publish.availabooks.org checks, and the deploy copies only the commits it approved, so an author's own GitHub access
+  can't put a build on availabooks.org. GitHub's `repository_dispatch` would need a token with Contents: write here,
+  which would let anyone with write access to any listed book push to the runtime and the author app. Instead Author
+  Tools calls publish.availabooks.org, whose token can only start the deploy.
 - **No grading.** Practice is checked in the browser and kept in the reader's own storage.
 
 ## How it fits the other projects

@@ -1,0 +1,102 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Publish screen smoke test</title>
+<link rel="stylesheet" href="../../css/app.css" />
+<!--
+  The Publish screen (js/views/publish.js) with stand-ins for GitHub, the author's cloud and
+  availabooks.org, to look at without signing in. Serve the app (npm run serve) and open
+  /tests/browser/publish-smoke.html?case=<name>:
+    new          an unlisted book, never published, cloud ready
+    allow        the cloud has websites, but hasn't let Author Tools publish
+    update       the cloud is too old
+    listed       a listed book on the cloud, availabooks.org optional (try a code: GOOD-CODE passes)
+    live         a listed book, on availabooks.org too
+    draft        new writing on a draft of an unlisted book
+  "Publish" runs the real publish over these stand-ins, which have no book to read, so it shows the
+  stopped view. window.result() says what the timeline shows.
+-->
+<body style="padding:1rem; max-width: 52rem">
+  <a id="pub-back" href="#" class="back-link">← Back to the preview</a>
+  <section id="pub-main" class="publish-main" aria-labelledby="pub-title" aria-busy="true">
+    <h2 id="pub-title" class="display"></h2>
+    <p id="pub-intro" class="pub-intro"></p>
+    <ol id="pub-timeline" class="timeline" aria-live="polite"></ol>
+    <p id="pub-copied" class="hint" role="status"></p>
+  </section>
+  <pre id="log" class="hint"></pre>
+  <script type="importmap">{ "imports": { "availabooks-build/": "../../build/" } }</script>
+  <script type="module">
+    import { createPublishView } from "../../js/views/publish.js";
+
+    const which = new URLSearchParams(location.search).get("case") || "new";
+    const listed = which === "listed" || which === "live";
+    const repo = listed ? "availabooks/fithian" : "alice/my-book";
+    const cloudUrl = listed ? "https://site-fithian.alice.workers.dev" : "https://site-my-book.alice.workers.dev";
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    // availabooks.org: its catalog, its deploy.json, and publish.availabooks.org.
+    const realFetch = window.fetch;
+    window.fetch = async (url, init) => {
+      const u = String(url);
+      const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+      if (u.endsWith("catalog.json")) return json({ books: [{ slug: "fithian", repository: "availabooks/fithian" }] });
+      if (u === "https://availabooks.org/deploy.json") return json({ books: { fithian: { published: which === "live" ? "s1" : "s0" } } });
+      if (u === "https://publish.availabooks.org/") {
+        await sleep(800);
+        const { code } = JSON.parse(init.body);
+        return code.replace(/\W/g, "").toUpperCase() === "GOODCODE"
+          ? json({ status: "deploying", slug: "fithian", expires: new Date(Date.now() + 30 * 86400000).toISOString() })
+          : json({ status: "code-wrong" }, 403);
+      }
+      return realFetch(url, init);
+    };
+
+    let cloudRecord =
+      which === "new" || which === "allow" || which === "update" || which === "draft"
+        ? null
+        : { name: listed ? "fithian" : "my-book", url: cloudUrl, commit: "m1", builtAt: new Date(Date.now() - 3600_000).toISOString(), siteCommit: "s1" };
+    let scopeGranted = !["allow", "update"].includes(which);
+
+    const buildJson = (sha) => ({ files: { "build.json": { sha } }, commitSha: sha });
+    const gh = {
+      compare: async () => ({ aheadBy: which === "draft" ? 2 : 0, files: ["chapters/03-results.md", "chapters/04-more.md"] }),
+      headSha: async () => "m1",
+      branchFiles: async (r, branch) =>
+        branch === "site" && cloudRecord ? buildJson("s1") : branch === "published" && which === "live" ? buildJson("s1") : { files: {}, commitSha: null },
+      blobText: async () => JSON.stringify({ slug: "fithian", target: "availabooks", commit: "m1", builtAt: new Date().toISOString() }),
+      setBranch: async () => {},
+      merge: async () => ({ merged: true, sha: "m2" }),
+    };
+    const vault = {
+      connected: true,
+      loadBookSite: async () => cloudRecord,
+      saveBookSite: async (r, rec) => (cloudRecord = rec),
+      websiteSupport: async () => ({ state: which === "update" ? "update" : scopeGranted ? "ready" : "allow" }),
+    };
+
+    const logEl = document.getElementById("log");
+    const view = createPublishView({
+      gh: () => gh,
+      vault: () => vault,
+      log: (text, kind = "") => (logEl.textContent += `${kind ? `[${kind}] ` : ""}${text}\n`),
+      repo: () => repo,
+      branch: () => (which === "draft" ? "draft" : "manuscript"),
+      isBusy: () => false,
+      busy: () => {},
+      allowWebsites: async () => {
+        await sleep(500);
+        scopeGranted = true;
+      },
+      hubUrl: () => "https://cloud-hub.alice.workers.dev",
+      tab: () => {},
+    });
+    view.show();
+
+    window.result = () =>
+      JSON.stringify({
+        title: document.getElementById("pub-title").textContent,
+        steps: [...document.querySelectorAll(".tl-step")].map((li) => `${li.dataset.step}:${li.className.replace("tl-step ", "")}`),
+        buttons: [...document.querySelectorAll(".tl-actions button, .tl-actions a, .pub-code button")].map((b) => b.textContent),
+      });
+  </script>
+</body>

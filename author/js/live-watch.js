@@ -1,27 +1,32 @@
-// After a listed book is published (its published branch moved to a staged build): asking
-// availabooks.org to deploy it now, and noticing when it's live. publish.availabooks.org (the
-// repository's publisher/ Worker) starts the deploy when the book's published commit isn't live yet;
-// availabooks.org publishes /deploy.json, which records each book's published commit. If the request
-// fails, availabooks.org's 30-minute scheduled check still picks the book up.
+// Publishing a listed book to availabooks.org: asking publish.availabooks.org (the repository's
+// publisher/ Worker) to approve its saved build with the author's authorization code, and noticing when
+// it's live. The publisher checks the code on its side, records the approved commit and starts the
+// deploy; availabooks.org serves only approved builds, and publishes /deploy.json, which records each
+// book's commit. If starting the deploy fails, availabooks.org's 30-minute scheduled check picks the
+// approved build up.
 
 export const DEPLOY_JSON = "https://availabooks.org/deploy.json";
 export const PUBLISHER = "https://publish.availabooks.org/";
 
 /**
- * Asks availabooks.org to deploy a just-published book.
- * @returns {Promise<"deploying" | "live" | "not-listed" | "not-published" | "unreachable">}
+ * Asks availabooks.org to approve and deploy a book's saved build.
+ * @param {string} repository - "owner/name"
+ * @param {string} commit - the site branch's commit
+ * @param {string} code - the authorization code, as typed
+ * @returns {Promise<{ status: "deploying" | "live" | "approved" | "code-missing" | "code-wrong" | "code-expired" |
+ *   "not-listed" | "not-staged" | "codes-off" | "unreachable", slug?: string, expires?: string }>}
  */
-export async function requestDeploy(repository, fetchImpl = fetch) {
+export async function requestApproval(repository, commit, code, fetchImpl = fetch) {
   try {
     const response = await fetchImpl(PUBLISHER, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ repository }),
+      body: JSON.stringify({ repository, commit, code: String(code || "").trim() }),
     });
     const body = await response.json().catch(() => ({}));
-    return body.status || "unreachable";
+    return { ...body, status: body.status || "unreachable" };
   } catch {
-    return "unreachable";
+    return { status: "unreachable" };
   }
 }
 

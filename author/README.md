@@ -34,32 +34,32 @@ Availabooks authoring package in the same hub (`js/assistant-channel.js`, `../au
    GitHub token. While the tab is open it checks the branch every 30 seconds and builds again when the AI saves.
    The check's problems (broken links, figure references, missing images and so on) are listed in plain words, each
    with "Show me" and a fix request to copy into the author's AI; the check's own words are under Technical details.
-   **Publish** (from the preview's Publish button) is a timeline of steps 3 to 5 below, each unlocking the
-   next (`js/publish-plan.js`): add the new writing, make the review copy (merge, build, save and wait for GitHub
-   Pages, each part shown as it happens), then publish that copy to availabooks.org, which stays locked until the
-   copy is made. The check's problems stop the review copy, with the problems in plain words, a fix request, and
-   "Make it anyway"; a book that doesn't build stops it. The steps are still there one at a time under Technical
-   details.
+   **Publish** (from the preview's Publish button) is a timeline of steps 3 to 5 below (`js/publish-plan.js`): add
+   the new writing, publish to the author's cloud (merge, build, put it online, save it to the repository, each part
+   shown as it happens), then, as an option for a listed book, publish that version to availabooks.org with an
+   authorization code. The check's problems stop publishing, with the problems in plain words, a fix request, and
+   "Publish anyway"; a book that doesn't build stops it. Merging a branch on its own is still under Technical details.
 3. **Merge into manuscript** merges the branch into `manuscript`.
-4. **Stage** builds `manuscript` the same way and replaces the `site` branch with the build (one commit, no history; unchanged pages, images and narration
-   clips reuse their blobs). Then it starts the book's `pages.yml`, which adds the Pagefind search index and deploys
-   to the repository's GitHub Pages. Stage installs `pages.yml` on `manuscript` if it's missing, before building, so the build is of
-   `manuscript` as it ends up; it runs on
-   `workflow_dispatch` from `manuscript`, because the `site` branch has no workflow files. If the repository's
-   `github-pages` environment only lets certain branches deploy and `manuscript` isn't one (left from older setups),
-   Stage adds it (this needs the token's Administration permission; without it, Stage warns and says where to add
-   it by hand). For a book not in
-   `site/catalog.json`, that's where readers find it, and the build serves its narration from its own `audio/`
-   folder. A listed book's build plays narration from audio.availabooks.org instead (every availabooks.org deploy
-   copies the `audio` branch there), so its staged copy stays small and is the same build availabooks.org serves.
-5. **Publish** (books listed in `site/catalog.json` only) points the book's `published` branch at the staged
-   commit, so availabooks.org serves exactly what the author reviewed on GitHub Pages, and asks
-   publish.availabooks.org to deploy it (`js/live-watch.js`). The page then watches availabooks.org's
-   `deploy.json` and says when the book is live. If the request fails, availabooks.org's 30-minute check picks it up.
+4. **Publish** builds `manuscript` the same way and puts it on a website in the author's useMyCloud hub
+   (`vault.publishWebsite`, the SDK's `cloud.websites.publish`), at `https://site-<name>.<subdomain>.workers.dev`.
+   The first time, the page asks the hub for the `websites` scope ("Let Author Tools publish"); a hub without
+   websites (before 0.48.0) or without app hosting and the File Vault is told what to do in its dashboard. Only files
+   the hub doesn't have are sent. The website's name comes from the book's slug (`-2` and so on if it's taken), and
+   the name, address and commit are kept in the hub as `book-site.<owner>~<repo>`. Then the same build replaces the
+   `site` branch (one commit, no history; unchanged pages, images and narration clips reuse their blobs). For a book
+   not in `site/catalog.json` the build serves its narration from its own `audio/` folder (sent to the cloud too). A
+   listed book's build plays narration from audio.availabooks.org instead (every availabooks.org deploy copies the
+   `audio` branch there), so it's the same build availabooks.org serves.
+5. **Publish to availabooks.org** (books listed in `site/catalog.json` only, optional) asks for the authorization
+   code AvailaBooks gave the author and sends it, with the `site` commit, to publish.availabooks.org
+   (`js/live-watch.js`). The publisher checks the code and approves that commit; then Author Tools points the book's
+   `published` branch at it, so availabooks.org serves exactly what is on the author's cloud. The page then watches
+   availabooks.org's `deploy.json` and says when the book is live. A wrong or expired code is said in plain words
+   and the form stays.
 
-The build is the only build: the preview is exactly what gets staged and published, and no CI runs pandoc. A private
-book repository has no GitHub Pages on GitHub's Free plan, so a listed private book has no staged copy, but can still
-be published.
+The build is the only build: the preview is exactly what gets published, and no CI runs pandoc. GitHub Pages is no
+longer used: books staged on it before 16 Dec 2026 keep that copy, which isn't updated, and `pages.yml`
+(`instructions/workflows/`) is no longer installed or started.
 
 ## What's here
 
@@ -72,7 +72,7 @@ be published.
 | `js/steps-ui.js`, `js/steps.js` | The progress list a build or publish shows as it runs |
 | `js/deep-link.js` | Links that open one book on one branch (`?repo=owner/book&branch=…&step=preview&build=1`), read once at sign-in. The authoring package's `preview` tool (`../author-hub/`) makes them |
 | `js/assistant-channel.js` | Builds previews the AI assistant asks for over a useMyCloud channel from the authoring package (`../author-hub/`), and replies with the check's results. Needs the `channel` scope, which the page asks for only after the hub says it has channels (0.27.0 or later) and the author chooses Allow in the AI pill's connect window |
-| `js/vendor/usemycloud.js` | The useMyCloud client SDK (0.8.0), copied from `useMyCloud/packages/client-sdk/src/usemycloud.js` |
+| `js/vendor/usemycloud.js` | The useMyCloud client SDK (0.9.0, with `cloud.websites`), copied from `useMyCloud/packages/client-sdk/src/usemycloud.js` |
 | `js/file-editor.js` | Edits one file on a branch and saves it as one commit, refusing if the file changed on GitHub meanwhile. Used for `config.json`, `AGENTS.md` and chapters |
 | `js/chapters.js` | The Chapters step: the branch's `chapters/*.md`, the editor, and New chapter |
 | `js/book-config.js` | What makes a repository a book (`availabooksVersion`), the checks on an edited `config.json` (including `narration`, from `build/narration-config.js`), and `withNarrationVoice`, which sets one narration voice in `config.json`'s text |
