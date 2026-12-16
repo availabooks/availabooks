@@ -18,6 +18,19 @@ const COLLECTION = "author-tools";
 const KEY = "github-token";
 /** When the author's AI last reached this page through the authoring package: { at, ai }. */
 const CONTACT_KEY = "ai-contact";
+/** A picture the author chose for one of their AIs, by its name: "ai-picture.<pictureKey(name)>" = { ai, image, savedAt }. */
+const PICTURE_PREFIX = "ai-picture.";
+
+/** The key part for an AI's name: lowercase letters, digits and dashes, so "Claude" and "claude " share one picture. */
+export function pictureKey(name) {
+  return String(name || "")
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+}
 
 const MESSAGES = {
   popup_blocked: "Your browser blocked the sign-in window. Allow pop-ups for this page and try again.",
@@ -133,6 +146,32 @@ export function createVault(cloud = new UseMyCloud({ scopes: ["data"], encrypt: 
 
     async saveAiContact({ at, ai }) {
       await store().put(CONTACT_KEY, { at, ai: ai || null });
+    },
+
+    /** The pictures the author chose for their AIs: { [pictureKey]: { ai, image } }. */
+    async loadAiPictures() {
+      const out = {};
+      for (const { key, value } of await store().all({ prefix: PICTURE_PREFIX })) {
+        if (value && typeof value.image === "string" && value.image.startsWith("data:image/")) {
+          out[key.slice(PICTURE_PREFIX.length)] = { ai: typeof value.ai === "string" ? value.ai : "", image: value.image };
+        }
+      }
+      return out;
+    },
+
+    /** Saves the picture for an AI (a small data: URL, see js/picture.js); image null deletes it. */
+    async saveAiPicture(ai, image) {
+      const key = pictureKey(ai);
+      if (!key) throw new Error("Your AI hasn't given its name yet, so a picture can't be kept for it.");
+      if (!image) {
+        try {
+          await store().delete(PICTURE_PREFIX + key);
+        } catch (err) {
+          if (err?.code !== "not_found") throw err;
+        }
+        return;
+      }
+      await store().put(PICTURE_PREFIX + key, { ai, image, savedAt: new Date().toISOString() });
     },
 
     /** Deletes the saved token; nothing saved is not an error. */

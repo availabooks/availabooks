@@ -119,17 +119,21 @@ export function viewBody(jobId, view) {
  *
  * @param {object} options
  * @param {{ listen: Function, post: Function, installed: Function }} options.channel - cloud.channel(PACKAGE_ID)
- * @param {(repo: string, branch: string) => Promise<object>} options.build - builds and checks a branch; resolves with
+ * @param {(repo: string, branch: string, ai?: string) => Promise<object>} options.build - builds and checks a branch (ai:
+ *   the name the asking AI gave, unchecked); resolves with
  *   resultBody's outcome, or rejects with an Error whose message the assistant can pass on to the author
  * @param {(text: string, kind?: string) => void} [options.log]
  * @param {string[]} [options.otherTypes] - other messages to listen for on the same channel (the AI's announcements,
  *   js/ai-presence.js). One listener serves all of them: each one resumes from a position kept per channel, so two
  *   listeners would lose each other's place.
  * @param {(msg: object) => void} [options.onOther] - called with each of those, without waiting for a build
- * @param {() => Promise<object> | object} [options.describe] - what this tab shows now, for the AI's current_view; without
+ * @param {(ai?: string) => Promise<object> | object} [options.describe] - what this tab shows now, for the AI's current_view; without
  *   it, view requests go unanswered
  * @returns {Promise<(() => void) | null>} stop, or null when the package isn't installed in this cloud
  */
+/** The name the asking AI gave in a request, as sent (the page cleans it), or undefined. */
+const aiOf = (msg) => (typeof msg.body?.ai === "string" ? msg.body.ai.slice(0, 80) : undefined);
+
 export async function answerPreviewRequests({ channel, build, log = () => {}, otherTypes = [], onOther = () => {}, describe = null }) {
   if (!(await channel.installed())) return null;
   let queue = Promise.resolve();
@@ -142,7 +146,7 @@ export async function answerPreviewRequests({ channel, build, log = () => {}, ot
     }
     const { jobId, repo, branch } = request;
     try {
-      const outcome = await build(repo, branch);
+      const outcome = await build(repo, branch, aiOf(msg));
       await channel.post(RESULT, resultBody(jobId, outcome), { replyTo: msg.id, ttlSeconds: RESULT_TTL });
     } catch (err) {
       log(`Couldn't preview ${repo} ${branch} for your assistant: ${err.message}`, "err");
@@ -155,7 +159,7 @@ export async function answerPreviewRequests({ channel, build, log = () => {}, ot
     const jobId = typeof msg.body?.jobId === "string" && JOB.test(msg.body.jobId) ? msg.body.jobId : null;
     if (!jobId) return;
     try {
-      const view = await describe();
+      const view = await describe(aiOf(msg));
       await channel.post(VIEW_RESULT, viewBody(jobId, view), { replyTo: msg.id, ttlSeconds: VIEW_TTL });
     } catch (err) {
       log(`Couldn't tell your AI what you're viewing: ${err.message}`, "err");

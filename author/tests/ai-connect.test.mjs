@@ -42,3 +42,20 @@ test("describeAiMessage says what the AI did, for the activity log", async () =>
   );
   assert.equal(describeAiMessage({ type: AI_FOCUS, body: null }), "Said what it's working on");
 });
+
+test("pictureKey gives one key per AI name, whatever its case or spacing", async () => {
+  const { pictureKey } = await import("../js/vault.js");
+  assert.equal(pictureKey("Claude"), "claude");
+  assert.equal(pictureKey(" claude "), "claude");
+  assert.equal(pictureKey("GitHub Copilot"), "github-copilot");
+  assert.equal(pictureKey("Clàude 4.5"), "claude-4-5");
+  assert.equal(pictureKey(""), "");
+  assert.equal(pictureKey("!!!"), "");
+});
+
+test("centerSquare cuts the middle square of a picture", async () => {
+  const { centerSquare } = await import("../js/picture.js");
+  assert.deepEqual(centerSquare(400, 300), { sx: 50, sy: 0, side: 300 });
+  assert.deepEqual(centerSquare(300, 500), { sx: 0, sy: 100, side: 300 });
+  assert.deepEqual(centerSquare(96, 96), { sx: 0, sy: 0, side: 96 });
+});

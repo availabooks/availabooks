@@ -15,8 +15,13 @@
       import { createAiConnect } from "../../js/views/ai-connect.js";
       const html = await (await fetch("../../index.html")).text();
       const doc = new DOMParser().parseFromString(html, "text/html");
-      document.getElementById("bar").append(doc.getElementById("ai-pill"));
+      const right = Object.assign(document.createElement("div"), { className: "topbar-right" });
+      right.append(doc.getElementById("ai-pill"), doc.getElementById("user-box"));
+      right.querySelector("#user-box").hidden = false;
+      right.querySelector("#user-avatar").src = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#e08a3c"/></svg>');
+      document.getElementById("bar").append(Object.assign(document.createElement("span"), { className: "brand", textContent: "Availabooks" }), right);
       document.getElementById("dialogs").append(doc.getElementById("ai-connect"));
+      const pictures = {};
       const st = { connection: "allow", heardAt: 0, activity: [], name: "" };
       const ui = createAiConnect({
         connection: () => st.connection,
@@ -27,6 +32,8 @@
         hubName: () => "alice",
         mcpUrl: () => "https://cloud-hub.alice.workers.dev/mcp",
         showLog: () => (window.logShown = true),
+        picture: (name) => pictures[name.toLowerCase()] || null,
+        savePicture: async (name, image) => { if (image) pictures[name.toLowerCase()] = image; else delete pictures[name.toLowerCase()]; },
         place: () => ({ repo: "alice/sql", branch: "manuscript", chapter: null }),
         log: console.log,
       });
@@ -39,7 +46,7 @@
         ui.render();
       };
       $("old").onclick = () => { st.heardAt = Date.now() - 40 * 60_000; ui.render(); };
-      Object.assign(window, { st, ui });
+      Object.assign(window, { st, ui, pictures });
       $("result").textContent = "ready";
     </script>
   </body>

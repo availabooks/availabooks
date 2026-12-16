@@ -14,12 +14,6 @@
         <span class="brand-name">Availabooks</span>
         <span class="subtitle">for authors</span>
       </a>
-      <!-- The author's AI, on every screen: the one place to connect it and to see that it is (js/views/ai-connect.js). -->
-      <button id="ai-pill" type="button" class="ai-pill" aria-haspopup="dialog" hidden>
-        <span id="ai-pill-avatar" class="ai-avatar" aria-hidden="true">AI</span>
-        <span id="ai-pill-text">Connect your AI</span>
-        <span class="ai-dot" aria-hidden="true"></span>
-      </button>
       <div class="topbar-right">
         <!-- The author's cloud this page is connected to, by its own name (js/vault.js hubName). -->
         <span id="hub-pill" class="pill pill-on hub-pill" role="status" hidden>
@@ -27,6 +21,13 @@
         </span>
         <span id="ext-status" class="pill pill-off" title="The VoiceWave Narration extension sends narration clips to this page">Extension not connected</span>
         <a href="start.html">Help</a>
+        <!-- The two working on the book, side by side: the author's AI (js/views/ai-connect.js), the one place to connect
+             it and to see that it is, and the author. -->
+        <button id="ai-pill" type="button" class="ai-pill" aria-haspopup="dialog" hidden>
+          <span id="ai-pill-avatar" class="ai-avatar" aria-hidden="true">AI</span>
+          <span id="ai-pill-text">Connect your AI</span>
+          <span class="ai-dot" aria-hidden="true"></span>
+        </button>
         <details id="user-box" class="user-menu" hidden>
           <summary aria-label="Your account">
             <img id="user-avatar" alt="" />
@@ -235,6 +236,19 @@
         </div>
         <!-- Connected: what's known about the connection. -->
         <div id="aic-details" class="aic-details" hidden>
+          <!-- The AI's picture: chosen here, shown in the header whenever this AI connects (js/picture.js shrinks it). -->
+          <div class="aic-picture-row">
+            <span id="aic-avatar" class="ai-avatar aic-avatar" aria-hidden="true">AI</span>
+            <div>
+              <div class="button-row">
+                <button id="aic-picture" type="button" class="secondary">Choose a picture</button>
+                <button id="aic-picture-remove" type="button" class="link-button" hidden>Remove picture</button>
+              </div>
+              <input id="aic-picture-file" type="file" accept="image/*" hidden />
+              <p id="aic-picture-hint" class="hint"></p>
+              <p id="aic-picture-error" class="error" role="alert"></p>
+            </div>
+          </div>
           <dl id="aic-facts" class="aic-facts"></dl>
           <h3 id="aic-recent-title" class="eyebrow">What it did</h3>
           <ul id="aic-recent" class="aic-recent"></ul>

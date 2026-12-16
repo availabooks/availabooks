@@ -167,7 +167,7 @@ input:not([type]) {
   flex: 1;
 }
 
-/* The pill in the middle of the header (js/views/ai-connect.js): "Connect your AI", then "Ready for your AI", then,
+/* The AI's pill, at the right of the header beside the author's avatar (js/views/ai-connect.js): "Connect your AI", then "Ready for your AI", then,
    once an AI has reached this tab, a small green circle. Each opens the connect window, or the connection's details. */
 .ai-pill {
   flex: none;
@@ -201,12 +201,22 @@ input:not([type]) {
 .ai-pill.ready .ai-avatar { background: #aab1bf; }
 .ai-pill.setup .ai-dot { display: none; }
 .ai-pill.ready .ai-dot { animation: none; background: #c9cfdb; }
-/* Connected: a green circle, the AI's initial in it. */
-.ai-pill.connected { padding: 3px; gap: 0; border-color: #a7dcb6; background: #e8f6ec; }
+/* Connected: the AI's picture (or initial) in a green ring, the same size as the author's avatar beside it. */
+.ai-pill.connected { padding: 1px; gap: 0; border: 2px solid #1f9d4c; background: #fff; }
+.ai-pill.connected .ai-avatar { width: 32px; height: 32px; font-size: 0.85rem; }
 .ai-pill.connected #ai-pill-text { display: none; }
 .ai-pill.connected .ai-avatar { background: #1f9d4c; }
 .ai-pill.connected .ai-dot { display: none; }
-.ai-pill.connected:hover { border-color: #1f9d4c; }
+.ai-pill.connected:hover { box-shadow: 0 0 0 3px #d3f0dc; }
+/* The two working on the book sit together. */
+.ai-pill:not([hidden]) + .user-menu { margin-left: -0.5rem; }
+/* A picture the author chose fills the round avatar. */
+.ai-avatar.has-picture { background: #fff; overflow: hidden; }
+.ai-avatar.has-picture img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.aic-picture-row { display: flex; gap: 1rem; align-items: flex-start; margin-bottom: 1rem; }
+.ai-avatar.aic-avatar { flex: none; width: 64px; height: 64px; font-size: 1.4rem; }
+.aic-picture-row .hint { margin: 0.4rem 0 0; }
+.aic-picture-row .error:empty { display: none; }
 
 /* The connection's details, in the connect window. */
 .aic-details { margin: 0 0 1rem; }

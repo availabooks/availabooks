@@ -672,3 +672,19 @@ test("current_view says no_tab with no tab listening, and no_answer from a tab t
   const { call } = setup(); // a hub without channels
   assert.equal((await call("current_view")).status, "no_tab");
 });
+
+test("current_view and preview pass the AI's name to Author Tools, so it can show that AI's picture", async () => {
+  const seen = [];
+  const { call, open, hub, env } = setupWithAuthorTools(async (repo, branch, ai) => (seen.push(["build", ai]), { problems: [] }), {
+    describe: async (ai) => (seen.push(["view", ai]), { screen: "books" }),
+  });
+  await open();
+  await call("current_view", { ai: "Claude<script>" });
+  assert.equal(hub.messages[0].body.ai, "Claudescript");
+  assert.equal((await env.CLOUD.data.get("status", "author-tools-contact"))?.ai, "Claudescript");
+  await call("preview", { repo: "alice/book", branch: "draft/x", ai: "Claude" });
+  assert.equal(hub.messages.find((m) => m.type === "preview.request").body.ai, "Claude");
+  assert.deepEqual(seen, [["view", "Claudescript"], ["build", "Claude"]]);
+  await call("current_view");
+  assert.equal(hub.messages.filter((m) => m.type === "view.request").at(-1).body.ai, undefined);
+});

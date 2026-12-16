@@ -10,7 +10,7 @@
 // the foot of every screen.
 
 import { createGitHub, MANUSCRIPT_BRANCH, PUBLISHED_BRANCH, SITE_BRANCH } from "./github.js";
-import { createVault, vaultMessage } from "./vault.js";
+import { createVault, pictureKey, vaultMessage } from "./vault.js";
 import { createAudioPanel } from "./audio/panel.js";
 import { createSteps } from "./steps-ui.js";
 import { BOOK_TABS, createViews, routeHash } from "./views.js";
@@ -236,6 +236,8 @@ const home = createBookHome({
 });
 
 const preview = createPreviewView({
+  // The picture the author chose for the AI, for the preview's AI card.
+  aiPicture: (name) => aiPicture(name),
   gh: () => state.gh,
   log,
   repo: () => state.repo,
@@ -461,6 +463,7 @@ async function signIn(token, { store }) {
   renderHubPill();
   log(`Signed in to GitHub as ${user.login} (${SOURCE_LABELS[store]}).`, "ok");
   loadAiContact();
+  loadAiPictures();
   const reposLoaded = loadRepos();
   // A link that names a book (js/deep-link.js) opens it; otherwise the screen the address or the last visit names.
   const link = deepLink;
@@ -552,6 +555,7 @@ async function signOut({ forget = false } = {}) {
   clearStoredToken();
   Object.assign(state, { gh: null, user: null, token: null, tokenSource: null, repo: null, branch: null, repos: [] });
   aiContact = null;
+  aiPictures = {};
   aiActivity.length = 0;
   tabHeardAt = 0;
   aiConnect.render();
@@ -1242,6 +1246,25 @@ function noteAiContact(what, ai, sentAt) {
   }, Math.max(0, aiContactSaved + AI_CONTACT_SAVE_MS - Date.now()));
 }
 
+// The pictures the author chose for their AIs, kept in their cloud by the AI's name (js/vault.js): shown in the header
+// pill, its window and the preview's AI card whenever that AI is the one connected.
+let aiPictures = {}; // { [pictureKey]: { ai, image } }
+
+async function loadAiPictures() {
+  try {
+    aiPictures = await vault.loadAiPictures();
+    aiConnect.render();
+  } catch (err) {
+    console.warn(`Couldn't read your AIs' pictures: ${vaultMessage(err)}`);
+  }
+}
+
+/** The picture for an AI by its name, or null. */
+function aiPicture(name) {
+  const key = pictureKey(name);
+  return (key && aiPictures[key]?.image) || null;
+}
+
 /** Reads when the AI last reached this page from the author's cloud, for the overview. */
 async function loadAiContact() {
   try {
@@ -1284,14 +1307,14 @@ async function startAssistant() {
     for (const name of channelNamesFor(location)) {
       stopAssistant = await answerPreviewRequests({
         channel: vault.channel(name),
-        build: (repo, branch) => {
-          noteAiContact(`Asked for a preview of ${repo} (${branch})`);
+        build: (repo, branch, ai) => {
+          noteAiContact(`Asked for a preview of ${repo} (${branch})`, ai);
           return buildForAssistant(repo, branch);
         },
         log,
         // What the author is viewing, when the AI asks (its current_view tool).
-        describe: () => {
-          noteAiContact("Looked at what you're viewing");
+        describe: (ai) => {
+          noteAiContact("Looked at what you're viewing", ai);
           return describeView();
         },
         // What the assistant is looking at and has saved (its focus tool, write_file): shown in the preview.
@@ -1336,6 +1359,14 @@ const aiConnect = createAiConnect({
   activity: () => aiActivity,
   hubName: () => vault.hubName,
   mcpUrl: () => vault.mcpUrl,
+  picture: aiPicture,
+  async savePicture(name, image) {
+    if (!vault.connected) throw new Error("Connect to your cloud first: pictures are kept there.");
+    await vault.saveAiPicture(name, image);
+    const key = pictureKey(name);
+    if (image) aiPictures[key] = { ai: name, image };
+    else delete aiPictures[key];
+  },
   // The activity log, opened and in view: the full record of what the AI did.
   showLog: () => {
     const step = document.querySelector('details.step[data-step="log"]');
