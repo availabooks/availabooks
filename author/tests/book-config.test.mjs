@@ -97,3 +97,43 @@ test("a chapter's title changes in every version, and nothing else does", async 
   assert.equal(withChapterTitle(text, "full", "9.html", "X"), null);
   assert.throws(() => withChapterTitle(text, "full", "1.html", "  "), /needs a title/);
 });
+
+test("withNewChapter lists a new chapter in every version, before appendices, and names its file", async () => {
+  const { withNewChapter } = await import("../js/book-config.js");
+  const text = `{
+    "availabooksVersion": 1,
+    "versions": {
+        "full": { "chapters": [
+            { "id": "intro", "title": "Intro", "filename": "1.html" },
+            { "id": "joins", "title": "Joins", "filename": "2.html" },
+            { "id": "extra", "title": "Extra", "filename": "A.html", "appendix": true }
+        ] },
+        "short": { "chapters": [ { "id": "intro", "title": "Intro", "filename": "1.html" } ] }
+    }
+}
+`;
+  const paths = ["config.json", "chapters/01-intro.md", "chapters/02-joins.md", "chapters/09-extra.md", "images/a.png"];
+  const out = withNewChapter(text, "  Joins, Again! ", paths);
+  assert.equal(out.id, "joins-again");
+  assert.equal(out.path, "chapters/10-joins-again.md");
+  assert.equal(out.markdown, "Coming soon.\n");
+  const config = JSON.parse(out.text);
+  assert.deepEqual(config.versions.full.chapters.map((c) => c.id), ["intro", "joins", "joins-again", "extra"]);
+  assert.deepEqual(config.versions.full.chapters[2], { id: "joins-again", title: "Joins, Again!", filename: "3.html" });
+  assert.deepEqual(config.versions.short.chapters[1], { id: "joins-again", title: "Joins, Again!", filename: "2.html" });
+  assert.ok(out.text.startsWith('{\n    "availabooksVersion"'), "keeps the file's indent");
+  assert.ok(out.text.endsWith("}\n"));
+});
+
+test("withNewChapter picks an id no chapter or file already has, and refuses an empty title", async () => {
+  const { withNewChapter } = await import("../js/book-config.js");
+  const text = JSON.stringify({ availabooksVersion: 1, versions: { default: { chapters: [{ id: "joins", title: "Joins", filename: "1.html" }] } } });
+  const out = withNewChapter(text, "Joins", ["chapters/1-joins.md", "chapters/2-x-joins-2.md"]);
+  assert.equal(out.id, "joins-3");
+  assert.equal(out.path, "chapters/03-joins-3.md");
+  const empty = withNewChapter(JSON.stringify({ availabooksVersion: 1 }), "First", []);
+  assert.equal(empty.path, "chapters/01-first.md");
+  assert.deepEqual(JSON.parse(empty.text).versions, { default: { chapters: [{ id: "first", title: "First", filename: "1.html" }] } });
+  assert.throws(() => withNewChapter(text, "   ", []), /needs a title/);
+  assert.throws(() => withNewChapter("not json", "X", []), /isn't valid JSON/);
+});
