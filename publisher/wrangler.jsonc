@@ -22,10 +22,10 @@
 		// with a pull request; the merge redeploys the publisher.
 		"ADMIN_HUBS": "https://cloud-hub.thegove.workers.dev"
 	},
-	// Each book's approved build and the books admins authorized. No id: wrangler deploy makes the
-	// namespace the first time.
+	// Each book's approved build and the books admins authorized: "availabooks-publisher-approvals", made by
+	// the first deploy (16 Dec 2026). Pinned so a deploy never makes a second, empty one.
 	"kv_namespaces": [
-		{ "binding": "APPROVALS" }
+		{ "binding": "APPROVALS", "id": "8431d70f0a1e49fe883c554d23175d95" }
 	],
 	"observability": { "enabled": true }
 }

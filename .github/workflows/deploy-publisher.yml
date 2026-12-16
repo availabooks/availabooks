@@ -6,7 +6,7 @@ name: Deploy publish.availabooks.org
 # publisher/, or by hand, then sets the Worker's GITHUB_TOKEN from the repository secret
 # PUBLISHER_GITHUB_TOKEN (a fine-grained token, resource owner availabooks, only availabooks/availabooks,
 # Actions: Read and write). Run it by hand after changing that secret. The first deploy makes the
-# APPROVALS KV namespace, so CLOUDFLARE_API_TOKEN needs Workers KV Storage: Edit.
+# APPROVALS KV namespace (its id is now in wrangler.jsonc); CLOUDFLARE_API_TOKEN needs Workers KV Storage: Edit.
 
 on:
   push:
