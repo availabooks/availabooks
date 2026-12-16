@@ -167,7 +167,8 @@ input:not([type]) {
   flex: 1;
 }
 
-/* The pill in the middle of the header: the author's AI is connected. */
+/* The pill in the middle of the header (js/views/ai-connect.js): "Connect your AI", then "Ready for your AI", then,
+   once an AI has reached this tab, a small green circle. Each opens the connect window, or the connection's details. */
 .ai-pill {
   flex: none;
   display: inline-flex;
@@ -179,17 +180,44 @@ input:not([type]) {
   border-radius: 999px;
   background: #f3effd;
   color: #4a2fa0;
+  font: inherit;
   font-size: 0.95rem;
   font-weight: 600;
   white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s, padding 0.2s;
 }
+.ai-pill:hover { border-color: #b9a6ee; }
+.ai-pill:focus-visible { outline: 2px solid #7c4ddc; outline-offset: 2px; }
 .ai-pill[hidden] { display: none; }
 .ai-pill .ai-avatar { width: 28px; height: 28px; font-size: 0.8rem; }
 .ai-pill .ai-dot { margin-top: 0; }
-/* Listening, but no AI heard yet: quiet, not "connected". */
-.ai-pill.waiting { background: #f3f4f7; border-color: #e1e4ea; color: #5b6477; }
-.ai-pill.waiting .ai-avatar { background: #aab1bf; }
-.ai-pill.waiting .ai-dot { animation: none; background: #c9cfdb; }
+/* Not set up yet, or listening with no AI heard: quiet, not "connected". */
+.ai-pill.setup,
+.ai-pill.ready { background: #f3f4f7; border-color: #e1e4ea; color: #3d4556; }
+.ai-pill.setup:hover,
+.ai-pill.ready:hover { background: #eceef3; border-color: #c9cfdb; }
+.ai-pill.setup .ai-avatar,
+.ai-pill.ready .ai-avatar { background: #aab1bf; }
+.ai-pill.setup .ai-dot { display: none; }
+.ai-pill.ready .ai-dot { animation: none; background: #c9cfdb; }
+/* Connected: a green circle, the AI's initial in it. */
+.ai-pill.connected { padding: 3px; gap: 0; border-color: #a7dcb6; background: #e8f6ec; }
+.ai-pill.connected #ai-pill-text { display: none; }
+.ai-pill.connected .ai-avatar { background: #1f9d4c; }
+.ai-pill.connected .ai-dot { display: none; }
+.ai-pill.connected:hover { border-color: #1f9d4c; }
+
+/* The connection's details, in the connect window. */
+.aic-details { margin: 0 0 1rem; }
+.aic-details[hidden] { display: none; }
+.aic-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.4rem 1rem; margin: 0 0 1rem; }
+.aic-facts > div { display: contents; }
+.aic-facts dt { color: var(--muted, #5b6477); }
+.aic-facts dd { margin: 0; }
+.aic-recent { margin: 0.4rem 0 1rem; padding-left: 1.1rem; line-height: 1.5; }
+#aic-last { margin: 0 0 1rem; }
+#aic-last[hidden], #aic-status[hidden], #aic-steps[hidden], #aic-show-steps[hidden], #aic-recent-title[hidden] { display: none; }
 
 #user-box {
   display: inline-flex;
@@ -1814,13 +1842,7 @@ a.button.dark {
   flex-direction: column;
   gap: 0.85rem;
 }
-.home-side .ai-start[hidden],
-.home-side .ai-last[hidden] { display: none; }
-.home-side .ai-last {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
+.home-side .ai-start[hidden] { display: none; }
 
 .home-side p {
   margin: 0;

@@ -8,7 +8,7 @@
 //
 // Nothing here changes the book. Undo saves an edit of the author's own, like any other.
 
-import { bus, changesBetween, chapterAt, connectPrompt, findPassage, pageFor } from "../ai-presence.js";
+import { bus, changesBetween, chapterAt, findPassage, pageFor } from "../ai-presence.js";
 import { previewMadeAt } from "../preview/host.js";
 
 const $ = (id) => document.getElementById(id);
@@ -35,12 +35,9 @@ export function createPreviewAi(app) {
     building: false, // a preview is being built, with the AI's changes: the card says so
     incoming: false, // the AI saved, and the build for it hasn't started
     deferred: false, // new writing is waiting for the author to stop typing
-    connection: "unknown", // "ready" | "connect" | "allow" | "install" | "unknown"
-    opened: false, // the connect steps have been opened for the author once
     lastActive: 0,
     focusTimer: 0,
     heardAt: 0, // when the AI last announced anything (a focus or a save)
-    connectOpenedAt: 0, // when the connect window was opened, to tell an answer to its prompt from older news
     aiName: "", // what the AI called itself in its last announcement; "Your AI" until it says
     page: "", // the book page the author is on: /p/<preview>/<version>/<file>
     elsewhere: null, // { repo, branch, path, note, saved }: what the AI is on, when it isn't the book and branch shown
@@ -229,34 +226,13 @@ export function createPreviewAi(app) {
   function render() {
     const card = $("watch-card");
     const name = aiName();
-    const show = s.connection !== "unknown" || s.changes.length || s.focus || s.building || s.incoming;
+    // Only while the AI is doing something here: whether it's connected is the header pill's to say.
+    const show = s.changes.length || s.focus || s.building || s.incoming;
     card.hidden = !show;
     if (!show) return;
     $("watch-title").textContent = name;
     $("watch-avatar").textContent = s.aiName ? s.aiName.charAt(0).toUpperCase() : "AI";
-    const active = s.connection === "ready" && Date.now() - s.lastActive < 120_000;
-    card.classList.toggle("active", active);
-    $("watch-sub").textContent =
-      s.connection === "ready" ? (s.heardAt ? "Connected" : "Waiting for your AI") : s.connection === "unknown" ? "" : "Not connected";
-    // Connecting: a button opens the steps and the prompt; once the AI has been heard it's a quiet link instead.
-    const heard = s.heardAt > 0;
-    const open = $("watch-connect-open");
-    open.hidden = s.connection === "unknown";
-    open.className = heard ? "link-button" : "primary";
-    open.textContent = heard ? "Connection steps" : "Connect your AI";
-    // In the window: what this page still needs before its AI can reach it.
-    const needsSteps = s.connection === "connect" || s.connection === "allow" || s.connection === "install";
-    $("watch-connect-page").hidden = !needsSteps;
-    $("watch-connect-form").hidden = s.connection !== "connect";
-    $("watch-connect-allow").hidden = s.connection !== "allow";
-    $("watch-connect-install").hidden = s.connection !== "install";
-    const answered = s.heardAt >= s.connectOpenedAt && s.connectOpenedAt > 0;
-    $("aic-status").classList.toggle("active", answered);
-    $("aic-status-text").textContent = answered
-      ? `${s.aiName || "Your AI"} is connected.`
-      : needsSteps
-        ? "Finish step 1 first."
-        : "Waiting for your AI…";
+    card.classList.toggle("active", Date.now() - s.lastActive < 120_000);
 
     const now = $("watch-now");
     const working = s.building || s.incoming;
@@ -320,30 +296,6 @@ export function createPreviewAi(app) {
     render();
   }
 
-  /** Opens the connect window: the prompt names the book, the draft shown and the chapter in view. */
-  function openConnect() {
-    const built = app.built();
-    const repo = built?.repo || app.repo();
-    const branch = built?.branch || app.branch();
-    const chapter = built ? chapterAt(built.texts, s.page.replace(/^\/p\/[^/]+\//, "")) : null;
-    $("aic-prompt").value = connectPrompt({ repo, branch, chapter });
-    $("aic-copied").textContent = "";
-    s.connectOpenedAt = Date.now();
-    render();
-    $("ai-connect").showModal();
-  }
-  $("watch-connect-open").addEventListener("click", openConnect);
-  $("aic-close").addEventListener("click", () => $("ai-connect").close());
-  $("aic-copy").addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText($("aic-prompt").value);
-      $("aic-copied").textContent = "Copied. Paste it into your AI.";
-    } catch (err) {
-      app.log(`Couldn't copy to the clipboard: ${err.message}`, "err");
-      $("aic-copied").textContent = "Your browser didn't let this page copy. Select the words and copy them yourself.";
-    }
-  });
-
   $("watch-elsewhere-show").addEventListener("click", () => {
     const e = s.elsewhere;
     if (!e) return;
@@ -372,6 +324,11 @@ export function createPreviewAi(app) {
   }
 
   return {
+    /** The chapter in view in the preview (or the book's first), for the prompt that connects an AI; null if none is built. */
+    chapterShown() {
+      const built = app.built();
+      return built ? chapterAt(built.texts, s.page.replace(/^\/p\/[^/]+\//, "")) : null;
+    },
     /**
      * What the author sees in the book page, for the AI's current_view: the page and chapter, the paragraphs on screen
      * and the words selected. { loaded: false } when no page is showing or it doesn't answer.
@@ -451,14 +408,6 @@ export function createPreviewAi(app) {
       if (!d || !built || built.repo !== d.repo || built.branch !== d.branch) return;
       s.waiting = null;
       showFocus(d);
-      render();
-    },
-    /**
-     * How the AI reaches this page: "ready"; "connect" (the page isn't connected to a cloud); "allow" (connected, but the
-     * author hasn't allowed channels); "install" (allowed, but the package isn't in the cloud); or "unknown".
-     */
-    setConnection(state) {
-      s.connection = state;
       render();
     },
     /** Another book is opening. */
