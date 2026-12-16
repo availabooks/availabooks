@@ -30,3 +30,15 @@ test("connectPrompt with no book open asks the AI for current_view", () => {
   assert.match(text, /current_view/);
   assert.ok(!text.includes("null"));
 });
+
+test("describeAiMessage says what the AI did, for the activity log", async () => {
+  const { describeAiMessage, AI_EDITED, AI_FOCUS } = await import("../js/ai-presence.js");
+  const at = { repo: "me/sql", branch: "claude/x" };
+  assert.equal(describeAiMessage({ type: AI_EDITED, body: { ...at, path: "chapters/02-joins.md" } }), "Saved chapters/02-joins.md (me/sql, claude/x)");
+  assert.equal(describeAiMessage({ type: AI_EDITED, body: { ...at, path: "a.md", action: "delete" } }), "Deleted a.md (me/sql, claude/x)");
+  assert.equal(
+    describeAiMessage({ type: AI_FOCUS, body: { ...at, path: "chapters/01-a.md", note: " Tightening the intro " } }),
+    "Working on chapters/01-a.md (me/sql, claude/x): Tightening the intro",
+  );
+  assert.equal(describeAiMessage({ type: AI_FOCUS, body: null }), "Said what it's working on");
+});

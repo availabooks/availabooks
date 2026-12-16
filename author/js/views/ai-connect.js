@@ -47,6 +47,7 @@ export function agoText(at, now = Date.now()) {
  *   activity: () => { at: number, what: string }[],
  *   hubName: () => string,
  *   mcpUrl: () => string,
+ *   showLog: () => void,
  *   place: () => ({ repo: string | null, branch: string | null, chapter: object | null }),
  *   log: (text: string, kind?: string) => void,
  * }} app
@@ -91,11 +92,13 @@ export function createAiConnect(app) {
       if (app.hubName()) facts.push(fact("Through", `Your cloud, ${app.hubName()} (the Availabooks author app)`));
       facts.push(fact("This tab", "Listening. Your AI can build previews here, show what it's working on, and see what you're viewing."));
       $("aic-facts").replaceChildren(...facts);
-      const recent = app.activity().slice(0, 6);
+      // The last few; the activity log has them all.
+      const recent = app.activity().slice(0, 3);
       $("aic-recent-title").hidden = !recent.length;
       $("aic-recent").replaceChildren(
         ...recent.map((a) => Object.assign(document.createElement("li"), { textContent: `${a.what} · ${agoText(a.at, now)}` })),
       );
+      $("aic-log").hidden = !recent.length;
     }
 
     // Not connected (or asked for): the steps.
@@ -139,6 +142,10 @@ export function createAiConnect(app) {
 
   pill.addEventListener("click", open);
   $("aic-close").addEventListener("click", () => dialog.close());
+  $("aic-log").addEventListener("click", () => {
+    dialog.close();
+    app.showLog();
+  });
   $("aic-show-steps").addEventListener("click", () => {
     stepsShown = true;
     renderDialog();

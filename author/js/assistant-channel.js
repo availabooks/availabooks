@@ -141,7 +141,6 @@ export async function answerPreviewRequests({ channel, build, log = () => {}, ot
       return;
     }
     const { jobId, repo, branch } = request;
-    log(`Your AI assistant asked for a preview of ${repo} ${branch}.`);
     try {
       const outcome = await build(repo, branch);
       await channel.post(RESULT, resultBody(jobId, outcome), { replyTo: msg.id, ttlSeconds: RESULT_TTL });

@@ -217,7 +217,7 @@ input:not([type]) {
 .aic-facts dd { margin: 0; }
 .aic-recent { margin: 0.4rem 0 1rem; padding-left: 1.1rem; line-height: 1.5; }
 #aic-last { margin: 0 0 1rem; }
-#aic-last[hidden], #aic-status[hidden], #aic-steps[hidden], #aic-show-steps[hidden], #aic-recent-title[hidden] { display: none; }
+#aic-log[hidden], #aic-last[hidden], #aic-status[hidden], #aic-steps[hidden], #aic-show-steps[hidden], #aic-recent-title[hidden] { display: none; }
 
 #user-box {
   display: inline-flex;
@@ -422,6 +422,11 @@ main {
 
 #log li.ok {
   color: var(--ok);
+}
+
+/* What the author's AI did here (js/app.js noteAiContact). */
+#log li.ai {
+  color: #4a2fa0;
 }
 
 /* UseMyCloud */
