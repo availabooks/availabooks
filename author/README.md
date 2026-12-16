@@ -75,7 +75,7 @@ longer used: books staged on it before 16 Dec 2026 keep that copy, which isn't u
 | `js/steps-ui.js`, `js/steps.js` | The progress list a build or publish shows as it runs |
 | `js/deep-link.js` | Links that open one book on one branch (`?repo=owner/book&branch=…&step=preview&build=1`), read once at sign-in. The authoring package's `preview` tool (`../author-hub/`) makes them |
 | `js/assistant-channel.js` | Builds previews the AI assistant asks for over a useMyCloud channel from the authoring package (`../author-hub/`), and replies with the check's results. Needs the `channel` scope, which the page asks for only after the hub says it has channels (0.27.0 or later) and the author chooses Allow in the AI pill's connect window |
-| `js/vendor/usemycloud.js` | The useMyCloud client SDK (0.10.0 with `cloud.websites`, plus `cloud.token` from useMyCloud PR #89), copied from `useMyCloud/packages/client-sdk/src/usemycloud.js` |
+| `js/vendor/usemycloud.js` | The useMyCloud client SDK (0.11.0, with `cloud.websites` and `cloud.token`), copied from `useMyCloud/packages/client-sdk/src/usemycloud.js` |
 | `js/file-editor.js` | Edits one file on a branch and saves it as one commit, refusing if the file changed on GitHub meanwhile. Used for `config.json`, `AGENTS.md` and chapters |
 | `js/chapters.js` | The Chapters step: the branch's `chapters/*.md`, the editor, and New chapter |
 | `js/book-config.js` | What makes a repository a book (`availabooksVersion`), the checks on an edited `config.json` (including `narration`, from `build/narration-config.js`), and `withNarrationVoice`, which sets one narration voice in `config.json`'s text |

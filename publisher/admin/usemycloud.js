@@ -11,7 +11,7 @@
 // With { encrypt: true }, values and files are locked in the browser before they
 // are sent, with a key only the visitor's own devices can unlock.
 
-export const SDK_VERSION = '0.10.0';
+export const SDK_VERSION = '0.11.0';
 
 const SESSION_KEY = 'usemycloud:session';
 const HUB_KEY = 'usemycloud:hub';

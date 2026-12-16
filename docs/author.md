@@ -54,7 +54,7 @@ what is still open. Status as of December 2026.
 4. **Publish** builds `manuscript` the same way and puts it on a website in the author's own useMyCloud hub, at
    `https://site-<name>.<their-subdomain>.workers.dev` (the hub's websites, published through the SDK's
    `cloud.websites` with the `websites` scope; only files the hub doesn't have are sent). A hub without a File
-   Vault keeps websites in its database, 5 MB a file and 200 MB in all (useMyCloud PR #89); Author Tools checks
+   Vault keeps websites in its database, 5 MB a file and 200 MB in all (hub 0.50.0); Author Tools checks
    each file against the hub's limit first, and names any too big, with a pointer to the File Vault. That is where readers find
    the book, and the Publish screen shows its address. The same build then replaces the `site` branch (one commit, no
    history; unchanged files reuse their blobs), a record in the repository of what is online. The website's name and
@@ -139,7 +139,7 @@ what is still open. Status as of December 2026.
   saved to its `site` branch. Publishing to availabooks.org sends the author's code to publish.availabooks.org
   (`publisher/`), which approves the commit and deploys it straight away; a check every 30 minutes is the backup.
 - **[useMyCloud](https://github.com/availabooks/useMyCloud/blob/main/docs/design.md).** `js/vault.js` uses the
-  useMyCloud client SDK (vendored in `js/vendor/usemycloud.js`, version 0.10.0 with `cloud.websites`, plus `cloud.token` from useMyCloud PR #89) with `encrypt: true`, so the author's
+  useMyCloud client SDK (vendored in `js/vendor/usemycloud.js`, version 0.11.0, with `cloud.websites` and `cloud.token`) with `encrypt: true`, so the author's
   GitHub token follows them to any browser while their hub stores only ciphertext. The grant is tied to the origin
   https://author.availabooks.org, which serves nothing else. Signing in means connecting the hub; the GitHub token step
   shows only after that, when the hub has no token yet, and saves the token there, so the author pastes it once for
