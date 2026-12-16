@@ -1,18 +1,19 @@
 // The book's Publish screen: a timeline of what it takes to get the book out
-// (js/publish-plan.js). Add the draft's writing to the book, then publish it
-// to the author's own cloud: build, check, and put it on a website there, at
-// an address shown here. For a book an AvailaBooks admin authorized (at
-// admin.availabooks.org), publishing to availabooks.org is an option after
-// that; publish.availabooks.org checks the authorization, so readers there get
-// exactly the build on the author's cloud. The check's problems stop publishing, told
-// in plain words with a fix request and "Publish anyway"; a book that doesn't
-// build stops it. Merging a branch on its own is under Technical details (js/app.js).
+// (js/publish-plan.js). Add the draft's writing to the book, then stage it:
+// build, check, save the build to the site branch and put a review copy on the
+// book's GitHub Pages. Then publish exactly that staged version: to
+// availabooks.org for a book an AvailaBooks admin authorized (at
+// admin.availabooks.org; publish.availabooks.org checks the authorization),
+// otherwise to a website in the author's own cloud. The check's problems stop
+// staging, told in plain words with a fix request and "Stage anyway"; a book
+// that doesn't build stops it. Merging a branch on its own is under Technical
+// details (js/app.js).
 
 import { MANUSCRIPT_BRANCH, PUBLISHED_BRANCH, SITE_BRANCH } from "../github.js";
-import { buildInfo, mergeIntoManuscript, publishToAvailabooks, publishToCloud, PublishError } from "../publish.js";
-import { publishTarget } from "../preview/host.js";
+import { buildInfo, mergeIntoManuscript, publishStagedToCloud, publishToAvailabooks, PublishError, stage } from "../publish.js";
+import { pagesUrl, publishTarget } from "../preview/host.js";
 import { requestApproval, watchLive } from "../live-watch.js";
-import { changedNote, publishPart, publishTimeline } from "../publish-plan.js";
+import { changedNote, cloudPart, publishTimeline, stagePart } from "../publish-plan.js";
 import { savedAgo } from "../book-home.js";
 import { fixRequest, plainReport, problemsHeading } from "../check-words.js";
 import { aiLink, chosenAi } from "../ai.js";
@@ -26,6 +27,7 @@ import { forgetDrafts } from "./book-home.js";
  * @param {(text: string, kind?: string) => void} app.log
  * @param {() => string | null} app.repo
  * @param {() => string | null} app.branch - The branch to publish: the one previewed.
+ * @param {() => Promise<object>} app.bundle - gen/instructions.json, for staging (the GitHub Pages workflow).
  * @param {() => boolean} app.isBusy
  * @param {(on: boolean) => void} app.busy
  * @param {() => Promise<void>} app.allowWebsites - Connects the cloud again with the "websites" scope (from a click).
@@ -35,7 +37,8 @@ import { forgetDrafts } from "./book-home.js";
  */
 export function createPublishView(app) {
   const $ = (id) => document.getElementById(id);
-  let facts = null; // { repo, branch, aheadBy, files, manuscript, cloud, cloudReady, staged, published, listed, where }
+  let facts = null; // { repo, branch, aheadBy, files, manuscript, staged, stagedUrl, listed, published, cloud, cloudReady, where }
+  let stageNotes = { repo: null, warnings: [] }; // the last staging's warnings, shown under its step
   // What's happening now, over what's saved: step id -> { state, text?, parts?, extra?, actions? }.
   let overlay = {};
   let overlayRepo = null;
@@ -93,26 +96,42 @@ export function createPublishView(app) {
     option: "Optional",
   };
 
-  /** The button that publishes the cloud's version to availabooks.org. */
-  function publishButton(busy) {
-    const go = button("Publish to availabooks.org", () => runPublish(), "primary");
-    go.id = "pub-publish-go";
-    go.disabled = busy;
-    return go;
-  }
-
   /** What a step shows when nothing is running: links when it's done, its button when it's next. */
   function settled(step) {
     const extra = [];
     const actions = [];
     const busy = running || app.isBusy();
-    const cloud = facts.cloud;
-    if (step.id === "cloud") {
+    const { staged, stagedUrl, cloud } = facts;
+    if (step.id === "stage") {
       if (step.state === "done") {
-        extra.push(el("p", "tl-meta", `Published ${savedAgo(cloud.builtAt)}. At ${cloud.url}`));
+        extra.push(el("p", "tl-meta", `Staged ${savedAgo(staged.builtAt)}.${stagedUrl ? ` At ${stagedUrl} (a new version takes GitHub Pages a minute or two).` : ""}`));
+        if (stageNotes.repo === facts.repo) for (const warning of stageNotes.warnings) extra.push(el("p", "tl-meta", `Note: ${warning}`));
+        if (stagedUrl) actions.push(link("Read the review copy ↗", stagedUrl), copyAddress(stagedUrl));
+      } else {
+        const go = button("Stage", () => runStage(), "primary big");
+        go.id = "pub-stage-go";
+        go.disabled = busy;
+        actions.push(go);
+        if (staged && stagedUrl) actions.push(link("Read the last review copy ↗", stagedUrl));
+      }
+    }
+    if (step.id === "publish" && facts.listed) {
+      if (step.state === "current") {
+        const go = button("Publish to availabooks.org", () => runPublish(), "primary big");
+        go.id = "pub-publish-go";
+        go.disabled = busy;
+        actions.push(go);
+      } else if (step.state === "done") {
+        extra.push(el("p", "tl-meta", `At ${facts.where.url}`));
+        actions.push(link("View it on availabooks.org ↗", facts.where.url), copyAddress(facts.where.url));
+      }
+    }
+    if (step.id === "publish" && !facts.listed) {
+      if (step.state === "done") {
+        extra.push(el("p", "tl-meta", `Published ${savedAgo(cloud.publishedAt || cloud.builtAt)}. At ${cloud.url}`));
         actions.push(link("View your book ↗", cloud.url), copyAddress(cloud.url));
       } else if (step.state === "current") {
-        if (cloud) extra.push(el("p", "tl-meta", `Online now: the version published ${savedAgo(cloud.builtAt)}, at ${cloud.url}`));
+        if (cloud) extra.push(el("p", "tl-meta", `Online now: an older version, at ${cloud.url}`));
         if (facts.cloudReady === "allow") {
           const allow = button("Let Author Tools publish", () => allowWebsites(), "primary big");
           allow.id = "pub-allow-go";
@@ -124,19 +143,14 @@ export function createPublishView(app) {
           if (app.hubUrl()) actions.push(link("Open your cloud's dashboard ↗", app.hubUrl()));
           actions.push(button("Check again", () => refresh(), "secondary"));
         } else {
-          const go = button("Publish", () => runCloud(), "primary big");
+          const go = button("Publish to your cloud", () => runCloud(), "primary big");
           go.id = "pub-cloud-go";
           go.disabled = busy;
           actions.push(go);
         }
         if (cloud) actions.push(link("View what's online ↗", cloud.url));
-      }
-    }
-    if (step.id === "publish") {
-      if (step.state === "option") actions.push(publishButton(busy));
-      else if (step.state === "done") {
-        extra.push(el("p", "tl-meta", `At ${facts.where.url}`));
-        actions.push(link("View it on availabooks.org ↗", facts.where.url), copyAddress(facts.where.url));
+      } else if (cloud) {
+        actions.push(link("View what's online ↗", cloud.url));
       }
     }
     return { extra, actions };
@@ -148,10 +162,10 @@ export function createPublishView(app) {
     $("pub-main").removeAttribute("aria-busy");
     if (!overlay.publish || overlay.publish.state !== "done") $("pub-title").textContent = timeline.title;
     $("pub-intro").textContent =
-      "Publishing puts your book online at its own address in your cloud, where anyone can read it. " +
+      "Staging puts a review copy of your book on GitHub Pages, to read before anything goes live. Publishing then puts exactly that version " +
       (facts.listed
-        ? "AvailaBooks has authorized this book for availabooks.org too: once it's in your cloud, you can publish that same version there."
-        : "Change it as often as you like; readers always see your latest published version.");
+        ? "on availabooks.org, which AvailaBooks has authorized for this book."
+        : "online at its own address in your cloud. (availabooks.org takes a book once AvailaBooks has authorized it.)");
     const focused = document.activeElement?.id;
     $("pub-timeline").replaceChildren(
       ...timeline.steps.map((base, i) => {
@@ -218,18 +232,19 @@ export function createPublishView(app) {
     const vault = app.vault();
     const where = await publishTarget(repo, {});
     const listed = where.target === "availabooks";
-    const [comparison, manuscript, cloud, support, staged, published] = await Promise.all([
+    const [comparison, manuscript, staged, pages, published, cloud, support] = await Promise.all([
       branch !== MANUSCRIPT_BRANCH ? gh.compare(repo, MANUSCRIPT_BRANCH, branch) : null,
       gh.headSha(repo, MANUSCRIPT_BRANCH),
-      vault.connected
+      buildInfo(gh, repo, SITE_BRANCH),
+      gh.pages(repo).catch(() => undefined),
+      listed ? buildInfo(gh, repo, PUBLISHED_BRANCH) : null,
+      !listed && vault.connected
         ? vault.loadBookSite(repo).catch((err) => {
             app.log(`Couldn't read where ${repo} is published in your cloud: ${err.message}`, "err");
             return null;
           })
         : null,
-      vault.websiteSupport(),
-      listed ? buildInfo(gh, repo, SITE_BRANCH) : null,
-      listed ? buildInfo(gh, repo, PUBLISHED_BRANCH) : null,
+      listed ? { state: "ready" } : vault.websiteSupport(),
     ]);
     return {
       repo,
@@ -237,11 +252,13 @@ export function createPublishView(app) {
       aheadBy: comparison?.aheadBy || 0,
       files: comparison?.files || [],
       manuscript,
+      staged,
+      // Pages off (null) means no review copy; unknown (undefined) still shows its address.
+      stagedUrl: pages === null ? null : pagesUrl(repo),
+      listed,
+      published,
       cloud,
       cloudReady: support.state,
-      staged,
-      published,
-      listed,
       where,
     };
   }
@@ -285,9 +302,9 @@ export function createPublishView(app) {
     await refresh();
   }
 
-  // ----- Publishing to the author's cloud -------------------------------------
+  // ----- Staging ---------------------------------------------------------------
 
-  /** The check's problems under the publish step: fix them with the AI, or go ahead anyway. */
+  /** The check's problems under the stage step: fix them with the AI, or go ahead anyway. */
   function problemsView(err) {
     const items = plainReport(err.report, err.config || null, err.paths || []);
     const errors = items.filter((item) => item.severity === "error");
@@ -307,42 +324,42 @@ export function createPublishView(app) {
       const ask = fixRequest(shown, { repo: facts.repo, branch: MANUSCRIPT_BRANCH });
       actions.push(button("Copy a fix request for your AI", () => copy(ask, `Copied. Paste it into ${name}.`), "primary"));
     }
-    if (err.problems) actions.push(button("Publish anyway", () => runCloud({ ignoreProblems: true }), "secondary"));
+    if (err.problems) actions.push(button("Stage anyway", () => runStage({ ignoreProblems: true }), "secondary"));
     actions.push(button("Back to the preview", () => app.tab("preview"), "link-btn"));
     const it = errors.length === 1 ? "it" : "them";
     return {
       text: err.problems
         ? `${problemsHeading(errors).title}: readers would see ${it} broken. Ask your AI to fix ${it}, then try again; or go ahead as it is.`
-        : `The book didn't build, so nothing was published. ${err.message.replace(/^The book didn't build: /, "")}`,
+        : `The book didn't build, so nothing was staged. ${err.message.replace(/^The book didn't build: /, "")}`,
       extra,
       actions,
     };
   }
 
-  async function runCloud({ ignoreProblems = false } = {}) {
+  async function runStage({ ignoreProblems = false } = {}) {
     if (running || app.isBusy() || !facts) return;
-    const { repo, branch, listed } = facts;
+    const { repo, branch } = facts;
     const merge = publishTimeline(facts).steps.find((s) => s.id === "merge")?.state === "todo";
     running = true;
     stopLiveWatch();
-    delete overlay.publish; // a new version: availabooks.org comes after
+    delete overlay.publish; // a new version: publishing comes after
     app.busy(true);
     $("pub-copied").textContent = "";
     const parts = [
       ...(merge ? [part("Adding the new writing", "todo")] : []),
       part("Building and checking the book", "todo"),
-      part("Putting it online in your cloud", "todo"),
-      part(listed ? "Saving this version for availabooks.org" : "Saving a record of it in your book's repository", "todo"),
+      part(`Saving it to the ${SITE_BRANCH} branch`, "todo"),
+      part("Putting the review copy on GitHub Pages", "todo"),
     ];
     const offset = merge ? 1 : 0;
-    const PARTS = { build: 0, cloud: 1, save: 2 };
+    const PARTS = { build: 0, save: 1, pages: 2 };
     let current = 0;
     // Part i is happening (or failed): those before it are done.
     const at = (i, state, note = "") => {
       for (let j = 0; j < i; j++) if (parts[j].state !== "done") parts[j] = { ...parts[j], state: "done", note: "" };
       parts[i] = { ...parts[i], state, note };
       current = i;
-      overlay.cloud = { state: "running", text: "Publishing your book. Each part shows here as it happens.", parts };
+      overlay.stage = { state: "running", text: "Staging your book. Each part shows here as it happens.", parts };
       render();
     };
     let changed = false;
@@ -357,25 +374,29 @@ export function createPublishView(app) {
       }
       at(offset, "doing");
       let reached = 0;
-      const result = await publishToCloud({
+      const result = await stage({
         gh: app.gh(),
-        vault: app.vault(),
         repo,
+        bundle: await app.bundle(),
         ignoreProblems,
         progress: (text, { detail = false } = {}) => {
-          // Building, then the cloud, then saving; never back. A count stays with its part.
-          const which = publishPart(text);
+          // Building, then saving, then GitHub Pages; never back. A count stays with its part.
+          const which = stagePart(text);
           if (which) reached = Math.max(reached, PARTS[which]);
           at(offset + reached, "doing", detail ? text : text.replace(/…$/, ""));
         },
       });
       changed = true;
       for (const warning of result.warnings) app.log(`Warning: ${warning}`);
-      app.log(`Published ${repo} (${MANUSCRIPT_BRANCH} ${result.commit.slice(0, 7)}) to your cloud at ${result.url}.`, "ok");
-      delete overlay.cloud;
+      stageNotes = { repo, warnings: result.stagedUrl ? [] : result.warnings.filter((w) => /GitHub Pages/.test(w)) };
+      app.log(
+        `Staged ${repo} (${MANUSCRIPT_BRANCH} ${result.commit.slice(0, 7)})${result.stagedUrl ? `; the review copy will be at ${result.stagedUrl}` : ""}.`,
+        "ok",
+      );
+      delete overlay.stage;
       delete overlay.merge;
     } catch (err) {
-      app.log(`Publishing ${repo} stopped: ${err.message}`, "err");
+      app.log(`Staging ${repo} stopped: ${err.message}`, "err");
       parts[current] = { ...parts[current], state: "fail", note: err.conflict || err.report ? "" : err.message };
       let view;
       if (err instanceof PublishError && err.report) view = problemsView(err);
@@ -386,19 +407,60 @@ export function createPublishView(app) {
           actions: [button("Copy a request for your AI", () => copy(ask, `Copied. Paste it into ${aiLink(chosenAi(), repo).name}.`), "primary")],
         };
       } else {
-        view = {
-          text: err.message,
-          actions: [
-            ...(err.cloud && app.hubUrl() ? [link("Open your cloud's dashboard ↗", app.hubUrl())] : []),
-            button("Try again", () => runCloud({ ignoreProblems }), "secondary"),
-          ],
-        };
+        view = { text: err.message, actions: [button("Try again", () => runStage({ ignoreProblems }), "secondary")] };
       }
-      overlay.cloud = { state: "fail", parts, ...view };
+      overlay.stage = { state: "fail", parts, ...view };
     } finally {
       running = false;
       app.busy(false);
       if (changed) app.onPublished?.();
+      if (app.repo() === repo) await refresh();
+    }
+  }
+
+  // ----- Publishing to the author's cloud -------------------------------------
+
+  async function runCloud() {
+    if (running || app.isBusy() || !facts) return;
+    const { repo } = facts;
+    running = true;
+    app.busy(true);
+    $("pub-copied").textContent = "";
+    const parts = [part("Gathering the staged version", "doing"), part("Putting it online in your cloud", "todo")];
+    const PARTS = { gather: 0, cloud: 1 };
+    let reached = 0;
+    const show = (state, text, extra = {}) => {
+      overlay.publish = { state, text, parts: [...parts], ...extra };
+      if (app.repo() === repo) render();
+    };
+    show("running", "Publishing the staged version, exactly as it is.");
+    try {
+      const result = await publishStagedToCloud({
+        gh: app.gh(),
+        vault: app.vault(),
+        repo,
+        progress: (text, { detail = false } = {}) => {
+          const which = cloudPart(text);
+          if (which) reached = Math.max(reached, PARTS[which]);
+          for (let j = 0; j < reached; j++) parts[j] = { ...parts[j], state: "done", note: "" };
+          parts[reached] = { ...parts[reached], state: "doing", note: detail ? text : text.replace(/…$/, "") };
+          show("running", "Publishing the staged version, exactly as it is.");
+        },
+      });
+      app.log(`Published ${repo}'s staged version (${MANUSCRIPT_BRANCH} ${(result.commit || "").slice(0, 7)}) to your cloud at ${result.url}.`, "ok");
+      delete overlay.publish;
+    } catch (err) {
+      app.log(`Publishing ${repo} to your cloud stopped: ${err.message}`, "err");
+      parts[reached] = { ...parts[reached], state: "fail", note: "" };
+      show("fail", err.message, {
+        actions: [
+          ...(err.cloud && app.hubUrl() ? [link("Open your cloud's dashboard ↗", app.hubUrl())] : []),
+          button("Try again", () => { delete overlay.publish; runCloud(); }, "secondary"),
+        ],
+      });
+    } finally {
+      running = false;
+      app.busy(false);
       if (app.repo() === repo) await refresh();
     }
   }
@@ -417,7 +479,7 @@ export function createPublishView(app) {
       overlay.publish = { state, text, parts: [...parts], ...extra };
       if (app.repo() === repo) render();
     };
-    show("running", "Publishing the version in your cloud, exactly as it is.");
+    show("running", "Publishing the staged version, exactly as it is.");
     try {
       const result = await publishToAvailabooks({ gh: app.gh(), repo, approve: requestApproval });
       const soon = result.deploy === "deploying" || result.deploy === "live";

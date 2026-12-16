@@ -53,23 +53,23 @@ export function newestDraft(drafts) {
  * @param {string | null} facts.manuscript - manuscript's head commit, null when there's no manuscript branch.
  * @param {object | null} facts.draft - newestDraft's answer.
  * @param {{ commit: string | null, sha: string } | null} facts.staged - The site branch's build info: the last
- *   build published (to the author's cloud since December 2026; to GitHub Pages before).
+ *   build staged (its review copy is on GitHub Pages).
  * @param {{ sha: string } | null} facts.published - The published branch's build info (listed books).
- * @param {boolean} facts.listed - availabooks.org lists the book.
- * @param {{ url: string } | null} [facts.cloud] - The book's website in the author's cloud; null when it has none,
- *   undefined when that isn't known.
+ * @param {boolean} facts.listed - An AvailaBooks admin authorized the book: it publishes to availabooks.org.
+ * @param {{ url: string, siteCommit?: string } | null} [facts.cloud] - The book's website in the author's cloud
+ *   (other books); null when it has none, undefined when that isn't known.
  * @returns {{ kind: string, stage: number }} kind: "no-manuscript", "new-writing", "start", "changed",
- *   "to-cloud", "review-copy" or "up-to-date"; stage: how far along written (0), preview (1), publish (2) it is.
- *   "to-cloud": built before, but not on the author's cloud yet (published before books went there).
- *   "review-copy": on the cloud, with a version availabooks.org doesn't have (publishing there is optional).
+ *   "staged" or "up-to-date"; stage: how far along written (0), preview (1), publish (2) it is.
+ *   "changed": the book has writing that isn't staged yet. "staged": the review copy is of the book as it is,
+ *   but readers don't have it yet: publish it.
  */
 export function nextStep({ manuscript, draft, staged, published, listed, cloud }) {
   if (!manuscript) return { kind: "no-manuscript", stage: 0 };
   if (draft) return { kind: "new-writing", stage: 1 };
   if (!staged && !published) return { kind: "start", stage: 0 };
-  if (staged && staged.commit !== manuscript) return { kind: "changed", stage: 1 };
-  if (cloud === null) return { kind: "to-cloud", stage: 2 };
-  if (listed && staged && published?.sha !== staged.sha) return { kind: "review-copy", stage: 2 };
+  if (!staged || staged.commit !== manuscript) return { kind: "changed", stage: 1 };
+  const out = listed ? published?.sha !== staged.sha : cloud !== undefined && cloud?.siteCommit !== staged.sha;
+  if (out) return { kind: "staged", stage: 2 };
   return { kind: "up-to-date", stage: 3 };
 }
 

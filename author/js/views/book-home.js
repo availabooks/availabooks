@@ -7,7 +7,7 @@ import { MANUSCRIPT_BRANCH, PUBLISHED_BRANCH, SITE_BRANCH, AUDIO_BRANCH } from "
 import { draftBranches } from "../book-status.js";
 import { changedChapters, chapterList, nameList, newestDraft, nextStep, savedAgo } from "../book-home.js";
 import { buildInfo } from "../publish.js";
-import { publishTarget } from "../preview/host.js";
+import { pagesUrl, publishTarget } from "../preview/host.js";
 import { ghost, ghostLines } from "../skeleton.js";
 import { AIS, aiLink, chooseAi, chosenAi } from "../ai.js";
 
@@ -230,7 +230,7 @@ export function createBookHome(app) {
     const actions = $("next-actions");
     $("next-step").removeAttribute("aria-busy");
     $("next-step").dataset.kind = step.kind;
-    $("next-progress").hidden = !["new-writing", "changed", "to-cloud", "review-copy"].includes(step.kind);
+    $("next-progress").hidden = !["new-writing", "changed", "staged"].includes(step.kind);
     [...$("next-progress").children].forEach((li, i) => {
       li.className = i < step.stage ? "done" : i === step.stage ? "current" : "";
       if (i === step.stage) li.setAttribute("aria-current", "step");
@@ -276,26 +276,18 @@ export function createBookHome(app) {
       actions.append(button("Preview what's there now", () => app.preview(MANUSCRIPT_BRANCH), "secondary"));
     } else if (step.kind === "changed") {
       title.textContent = "Your book has changes that aren't online yet";
-      text.replaceChildren(paragraph("New writing has been added to the book since it last went online. Preview it, then publish it."));
+      text.replaceChildren(paragraph("New writing has been added to the book since it was last staged. Preview it, then stage a review copy and publish it."));
       actions.append(button("Preview and publish", () => app.preview(MANUSCRIPT_BRANCH)));
-    } else if (step.kind === "to-cloud") {
-      title.textContent = "Put your book in your cloud";
+    } else if (step.kind === "staged") {
+      title.textContent = "Your review copy is ready";
       text.replaceChildren(
         paragraph(
-          "Books now go online from your own cloud, at an address of their own. Publish once to put this book there. ",
-          listed ? "availabooks.org keeps the version it has until you publish there again." : "Its old copy on GitHub Pages stays as it was, but isn't updated any more.",
+          "The staged version of your book is on GitHub Pages. Read it there; when it's right, publish it ",
+          listed ? "to availabooks.org." : "to your cloud, where readers find it.",
         ),
       );
-      actions.append(button("Publish to your cloud", () => app.publish()));
-    } else if (step.kind === "review-copy") {
-      title.textContent = "Ready for availabooks.org, if you like";
-      text.replaceChildren(
-        paragraph(
-          "This version is online in your cloud. Readers on availabooks.org don't have it yet: you can publish it there from the Publish screen.",
-        ),
-      );
-      actions.append(button("Publish to availabooks.org", () => app.publish()));
-      if (cloud?.url) actions.append(link("Read it in your cloud ↗", cloud.url));
+      actions.append(button(listed ? "Publish to availabooks.org" : "Publish to your cloud", () => app.publish()));
+      actions.append(link("Read the review copy ↗", pagesUrl(facts.repo)));
     } else {
       title.textContent = "Your book is up to date";
       text.replaceChildren(
@@ -304,9 +296,8 @@ export function createBookHome(app) {
           "When you want more, ask your AI for the next chapter.",
         ),
       );
-      const url = cloud?.url || (listed ? where.url : null);
+      const url = listed ? where.url : cloud?.url;
       if (url) actions.append(link("View your book ↗", url));
-      if (listed && cloud?.url) actions.append(link("On availabooks.org ↗", where.url));
     }
   }
 

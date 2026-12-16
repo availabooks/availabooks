@@ -23,8 +23,8 @@ as of Dec 7, 2026.
 | publish.availabooks.org | Approves an authorized book's build when its author publishes it to availabooks.org, and starts the availabooks.org deploy (`publisher/`) | A small Worker script with a KV namespace on the same account |
 | admin.availabooks.org | Where AvailaBooks admins sign in with their own useMyCloud cloud and authorize books for availabooks.org | The same Worker, with the page in `publisher/admin/` |
 | audio.availabooks.org | Narration clips | R2 bucket `availabooks-audio`, a copy of each book repo's `audio` branch |
-| `site-<name>.<author's subdomain>.workers.dev` | A book, published by its author: the book itself, and for a listed book the version availabooks.org can take | A website in the author's own useMyCloud hub, in their own Cloudflare account |
-| `<owner>.github.io/<book>/` | Books staged before 16 Dec 2026: no longer updated | The book repo's GitHub Pages |
+| `<owner>.github.io/<book>/` | Every book's review copy: the staged build, read before anything goes live | The book repo's GitHub Pages |
+| `site-<name>.<author's subdomain>.workers.dev` | A book AvailaBooks hasn't authorized, published by its author: exactly the staged build | A website in the author's own useMyCloud hub, in their own Cloudflare account |
 
 Readers' notes and settings live in their own Google Drive (through Teather) or their own useMyCloud hub; AvailaBooks
 keeps none of it.
@@ -63,9 +63,9 @@ keeps none of it.
 - **One build.** The browser build is the preview and what readers get; nothing rebuilds a book later.
 - **Static, free at any size.** availabooks.org is static files with no Worker script, so reading costs no Worker
   requests on Cloudflare's Free plan (the publisher runs only when an author publishes). Nothing a reader does needs an AvailaBooks server.
-- **The author's cloud first, availabooks.org as an option (16 Dec 2026).** A book's home is a website in its
-  author's own useMyCloud hub; availabooks.org takes exactly that build, once AvailaBooks authorized the book, and builds nothing. GitHub Pages
-  is no longer used: the author's cloud is both the book and the copy to review.
+- **Stage on GitHub Pages, publish on Cloudflare (16 Dec 2026).** Every book is staged first, as a review copy on its
+  GitHub Pages. Publishing puts exactly that staged build live, and builds nothing: on availabooks.org for a book an
+  AvailaBooks admin authorized, otherwise as a website in the author's own useMyCloud hub.
 - **An admin's authorization is the gate, checked on a server, and book repos hold no AvailaBooks secrets.** An admin
   lists and authorizes a book at admin.availabooks.org, signed in with their own useMyCloud cloud (the publisher checks
   the cloud is an admin's and accepts the token, so there's no password); `site/catalog.json` lists books by pull

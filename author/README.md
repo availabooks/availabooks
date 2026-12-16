@@ -35,34 +35,42 @@ Availabooks authoring package in the same hub (`js/assistant-channel.js`, `../au
    The check's problems (broken links, figure references, missing images and so on) are listed in plain words, each
    with "Show me" and a fix request to copy into the author's AI; the check's own words are under Technical details.
    **Publish** (from the preview's Publish button) is a timeline of steps 3 to 5 below (`js/publish-plan.js`): add
-   the new writing, publish to the author's cloud (merge, build, put it online, save it to the repository, each part
-   shown as it happens), then, as an option for a book AvailaBooks authorized, publish that version to
-   availabooks.org. The check's problems stop publishing, with the problems in plain words, a fix request, and
-   "Publish anyway"; a book that doesn't build stops it. Merging a branch on its own is still under Technical details.
+   the new writing, stage it (merge, build, save it to the repository, put the review copy on GitHub Pages, each part
+   shown as it happens), then publish that staged version: to availabooks.org for a book AvailaBooks authorized,
+   otherwise to the author's cloud. The check's problems stop staging, with the problems in plain words, a fix
+   request, and "Stage anyway"; a book that doesn't build stops it. Merging a branch on its own is still under
+   Technical details.
 3. **Merge into manuscript** merges the branch into `manuscript`.
-4. **Publish** builds `manuscript` the same way and puts it on a website in the author's useMyCloud hub
-   (`vault.publishWebsite`, the SDK's `cloud.websites.publish`), at `https://site-<name>.<subdomain>.workers.dev`.
-   The first time, the page asks the hub for the `websites` scope ("Let Author Tools publish"). Whether a hub has
-   websites comes from its `/version` (`features.websites`): a hub without it is asked to update, one useMyCloud runs
-   (`false`) is told it can't, and one without app hosting is told to turn it on. Before sending, each file is checked
-   against the hub's `capabilities.websites.maxFileBytes`: a hub without a File Vault keeps websites in its database
-   (5 MB a file), and a book with bigger files (narration, large pictures) is told which ones and to add a File Vault.
-   Only files the hub doesn't have are sent. The website's name comes from the book's slug (`-2` and so on if it's taken), and
-   the name, address and commit are kept in the hub as `book-site.<owner>~<repo>`. Then the same build replaces the
-   `site` branch (one commit, no history; unchanged pages, images and narration clips reuse their blobs). For a book
-   availabooks.org doesn't list the build serves its narration from its own `audio/` folder (sent to the cloud too). A
-   listed book's build plays narration from audio.availabooks.org instead (every availabooks.org deploy copies the
-   `audio` branch there), so it's the same build availabooks.org serves.
-5. **Publish to availabooks.org** (optional) is offered for a book availabooks.org lists: one an AvailaBooks admin
-   authorized at admin.availabooks.org, or one in `site/catalog.json` (`js/preview/host.js` reads both from
-   publish.availabooks.org/catalog). It sends the `site` commit to publish.availabooks.org (`js/live-watch.js`), which
-   checks the book is authorized and approves that commit; then Author Tools points the book's `published` branch at
-   it, so availabooks.org serves exactly what is on the author's cloud. The page then watches availabooks.org's
-   `deploy.json` and says when the book is live. A book whose authorization was taken back is told so in plain words.
+4. **Stage** (`stage` in `js/publish.js`) installs `pages.yml` (`instructions/workflows/`) in `manuscript` if it's
+   missing or old, builds `manuscript` the same way, replaces the `site` branch with the build (one commit, no history;
+   unchanged pages, images and narration clips reuse their blobs), turns on the repository's GitHub Pages (deployed
+   by GitHub Actions; a `github-pages` environment that doesn't let `manuscript` deploy is fixed when the token can)
+   and starts `pages.yml`, which puts the `site` branch on `https://<owner>.github.io/<repo>/`: the review copy.
+   GitHub Pages trouble (a private repository on GitHub's Free plan, a book over 1 GB, a workflow GitHub can't start
+   yet) is a note under the step, not a stop. A book availabooks.org lists is built for it (narration plays from
+   audio.availabooks.org, which every availabooks.org deploy fills from the `audio` branch, so the build carries no
+   clips); any other book's build serves narration from its own `audio/` folder.
+5. **Publish** takes the staged build as it is:
+   - **to availabooks.org**, for a book availabooks.org lists: one an AvailaBooks admin authorized at
+     admin.availabooks.org, or one in `site/catalog.json` (`js/preview/host.js` reads both from
+     publish.availabooks.org/catalog). It sends the `site` commit to publish.availabooks.org (`js/live-watch.js`),
+     which checks the book is authorized and approves that commit; then Author Tools points the book's `published`
+     branch at it. The page then watches availabooks.org's `deploy.json` and says when the book is live. A book whose
+     authorization was taken back is told so in plain words.
+   - **to the author's cloud**, for any other book (`publishStagedToCloud`): the `site` branch's files go on a website
+     in the author's useMyCloud hub (`vault.publishWebsite`, the SDK's `cloud.websites.publish`), at
+     `https://site-<name>.<subdomain>.workers.dev`. The first time, the page asks the hub for the `websites` scope
+     ("Let Author Tools publish"). Whether a hub has websites comes from its `/version` (`features.websites`): a hub
+     without it is asked to update, one useMyCloud runs (`false`) is told it can't, and one without app hosting is
+     told to turn it on. Each file's size (from the `site` branch's tree) is checked against the hub's
+     `capabilities.websites.maxFileBytes` before anything is downloaded: a hub without a File Vault keeps websites in
+     its database (5 MB a file), and a book with bigger files is told which ones and to add a File Vault. Files are
+     downloaded from GitHub once per browser (`js/blob-cache.js`), and only files the hub doesn't have are sent. The
+     website's name comes from the book's slug (`-2` and so on if it's taken), and the name, address and `site`
+     commit are kept in the hub as `book-site.<owner>~<repo>`.
 
-The build is the only build: the preview is exactly what gets published, and no CI runs pandoc. GitHub Pages is no
-longer used: books staged on it before 16 Dec 2026 keep that copy, which isn't updated, and `pages.yml`
-(`instructions/workflows/`) is no longer installed or started.
+The build is the only build: the preview is exactly what gets staged and published, and no CI runs pandoc. The
+review copy on GitHub Pages and the published copy are the same files.
 
 ## What's here
 

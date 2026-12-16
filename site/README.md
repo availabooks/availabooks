@@ -16,15 +16,16 @@ audio.availabooks.org/audio/<slug>/<id>.mp3
 
 ## Publishing
 
-- **Books:** in [Author Tools](https://author.availabooks.org) an author first **publishes** a book to their own
-  cloud: it builds the book's `manuscript` branch in their browser, puts it on a website in their useMyCloud hub, and
-  replaces the book repo's `site` branch with the same build (with a `build.json` saying what it was built from).
+- **Books:** in [Author Tools](https://author.availabooks.org) an author first **stages** a book: it builds the
+  book's `manuscript` branch in their browser, replaces the book repo's `site` branch with the build (with a
+  `build.json` saying what it was built from) and puts that on the book's GitHub Pages as the review copy.
   For a book an AvailaBooks admin authorized, **Publish to availabooks.org** then sends the `site` commit to
   publish.availabooks.org (`../publisher/`), which checks the book is authorized, records the approved commit and
   starts this repo's deploy workflow with `check: true`; then Author Tools points the book's `published` branch at the commit.
   The deploy copies every listed book's approved commit, drops its `audio/` folder (narration comes from R2), adds a
   Pagefind search index, and is usually live 2 to 3 minutes after Publish. Nothing here builds a book, so what
-  readers get is exactly what the author published to their cloud. Book repos hold no AvailaBooks secrets.
+  readers get is exactly the review copy the author read. Book repos hold no AvailaBooks secrets. (A book that isn't
+  authorized publishes to a website in its author's own useMyCloud cloud instead.)
 - **Authorizing a book:** an admin signs in at [admin.availabooks.org](https://admin.availabooks.org) with their own
   useMyCloud cloud and enters the book's repository and its address (slug). That lists the book and lets its author
   publish it here whenever they like; **Take off** there removes it at the next deploy. The admins' clouds are
@@ -78,8 +79,8 @@ Repository secrets:
 ### Book repos
 
 Nothing to set up: a book only needs to be listed (authorized at admin.availabooks.org, or in `catalog.json`) and an
-approved build, which publishing to availabooks.org in Author Tools makes. Books staged before 16 Dec 2026 carry
-`.github/workflows/pages.yml`, which put the staged copy on the book's GitHub Pages; nothing starts it now.
+approved build, which publishing to availabooks.org in Author Tools makes. Author Tools' Stage installs
+`.github/workflows/pages.yml` in the book's `manuscript`, which puts the staged copy on the book's GitHub Pages.
 
 ### publish.availabooks.org and admin.availabooks.org
 

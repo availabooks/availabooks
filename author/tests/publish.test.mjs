@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { byteSize, cloudPublishMessage, gitBlobSha, planSite, publishToAvailabooks, PublishError, tooBigFiles, tooBigMessage, websiteFiles, websiteName, withNarrationOn } from "../js/publish.js";
+import { cloudPublishMessage, gitBlobSha, planSite, publishStagedToCloud, publishToAvailabooks, PublishError, startPagesWorkflow, tooBigFiles, tooBigMessage, websiteName, withNarrationOn } from "../js/publish.js";
 
 test("gitBlobSha matches git hash-object", () => {
   for (const text of ["", "hello\n", "<p>héllo — wörld</p>\n".repeat(50)]) {
@@ -81,46 +81,113 @@ test("websiteName makes a hub name from the slug, at most 40 characters", () => 
   assert.ok(websiteName("a".repeat(50), "-2").endsWith("-2"));
 });
 
-test("websiteFiles: the built pages, plus the pictures and clips the build reuses, downloaded once", async () => {
-  const site = {
-    files: [["index.html", "<p>hi</p>"]],
-    copies: [["images/a.png", "images/a.png"], ["v2/images/a.png", "images/a.png"]],
-    clips: [["audio/k3f9.mp3", "k3f9"]],
-  };
-  const asked = [];
-  const files = await websiteFiles({
-    site,
-    source: { images: { "images/a.png": "imgsha" } },
-    audio: { files: { "k3f9.mp3": { sha: "clipsha" } } },
-    blobs: async (shas) => {
-      asked.push(...shas);
-      return new Map(shas.map((sha) => [sha, new TextEncoder().encode(sha)]));
-    },
-  });
-  assert.deepEqual([...files.keys()], ["index.html", "images/a.png", "v2/images/a.png", "audio/k3f9.mp3"]);
-  assert.equal(files.get("index.html"), "<p>hi</p>");
-  assert.equal(new TextDecoder().decode(files.get("audio/k3f9.mp3")), "clipsha");
-  assert.deepEqual(asked, ["imgsha", "imgsha", "clipsha"]);
-  await assert.rejects(
-    websiteFiles({ site, source: { images: {} }, audio: null, blobs: async () => new Map() }),
-    (err) => err instanceof PublishError && /images\/a\.png.*audio\/k3f9\.mp3/.test(err.message),
-  );
-});
-
 test("tooBigFiles finds the files the cloud won't take, biggest first", () => {
   const MB = 1024 * 1024;
-  const files = new Map([
-    ["index.html", "<p>é</p>"],
-    ["audio/a.mp3", new Uint8Array(6 * MB)],
-    ["images/b.png", new Uint8Array(9 * MB)],
-    ["audio/c.mp3", new Uint8Array(5 * MB)],
-  ]);
-  assert.equal(byteSize("é"), 2);
-  assert.deepEqual(tooBigFiles(files, 5 * MB), [
+  const sizes = [
+    ["index.html", 300],
+    ["audio/a.mp3", 6 * MB],
+    ["images/b.png", 9 * MB],
+    ["audio/c.mp3", 5 * MB],
+  ];
+  assert.deepEqual(tooBigFiles(sizes, 5 * MB), [
     { path: "images/b.png", bytes: 9 * MB },
     { path: "audio/a.mp3", bytes: 6 * MB },
   ]);
-  assert.deepEqual(tooBigFiles(files, undefined), [], "no limit known: nothing is held back");
+  assert.deepEqual(tooBigFiles(sizes, undefined), [], "no limit known: nothing is held back");
+});
+
+test("startPagesWorkflow: a workflow GitHub can't start is a warning that says why", async () => {
+  const started = [];
+  const ok = { dispatchWorkflow: async (...args) => started.push(args) };
+  assert.equal(await startPagesWorkflow(ok, "alice/demo"), null);
+  assert.deepEqual(started, [["alice/demo", "pages.yml", "manuscript"]]);
+  const missing = {
+    dispatchWorkflow: async () => { throw Object.assign(new Error("Not Found"), { status: 404 }); },
+    repo: async () => ({ default_branch: "main" }),
+  };
+  assert.match(await startPagesWorkflow(missing, "alice/demo"), /default branch, which is main/);
+  const broken = { dispatchWorkflow: async () => { throw Object.assign(new Error("boom"), { status: 500 }); } };
+  await assert.rejects(startPagesWorkflow(broken, "alice/demo"), /boom/);
+});
+
+/** A GitHub stand-in whose site branch holds a staged build for the author's cloud. */
+function cloudStaged({ target = "pages", staged = true, sizes = {} } = {}) {
+  const files = {
+    "index.html": { sha: "h1", size: sizes["index.html"] ?? 20 },
+    "audio/k3f9.mp3": { sha: "c1", size: sizes["audio/k3f9.mp3"] ?? 1000 },
+    "build.json": { sha: "b1", size: 100 },
+  };
+  return {
+    async branchFiles(repo, branch) {
+      if (branch !== "site" || !staged) return { files: {}, commitSha: null };
+      return { files, commitSha: "staged-sha" };
+    },
+    async blobText() {
+      return JSON.stringify({ slug: "demo", target, commit: "src-sha", builtAt: "2026-12-16T20:00:00Z", catalog: { title: "A Demo Book" } });
+    },
+  };
+}
+
+function fakeVault({ limits = { storage: "r2", maxFileBytes: 25 * 1024 * 1024 }, saved = null, publish } = {}) {
+  const calls = { published: [], saved: [] };
+  return {
+    calls,
+    websiteLimits: async () => limits,
+    loadBookSite: async () => saved,
+    saveBookSite: async (repo, record) => calls.saved.push([repo, record]),
+    publishWebsite:
+      publish ||
+      (async (name, files, options) => {
+        calls.published.push({ name, files, options });
+        return { url: `https://site-${name}.alice.workers.dev` };
+      }),
+  };
+}
+
+test("publishStagedToCloud puts exactly the staged files on the author's website, and remembers it", async () => {
+  const vault = fakeVault();
+  const asked = [];
+  const blobs = async (shas) => (asked.push(...shas), new Map(shas.map((sha) => [sha, new TextEncoder().encode(sha)])));
+  const record = await publishStagedToCloud({ gh: cloudStaged(), vault, repo: "alice/demo", blobs });
+  assert.deepEqual(asked, ["h1", "c1", "b1"]);
+  const [call] = vault.calls.published;
+  assert.equal(call.name, "demo");
+  assert.equal(call.options.title, "A Demo Book");
+  assert.deepEqual([...call.files.keys()], ["index.html", "audio/k3f9.mp3", "build.json"]);
+  assert.equal(new TextDecoder().decode(call.files.get("audio/k3f9.mp3")), "c1");
+  assert.equal(record.url, "https://site-demo.alice.workers.dev");
+  assert.equal(record.siteCommit, "staged-sha");
+  assert.equal(record.commit, "src-sha");
+  assert.deepEqual(vault.calls.saved, [["alice/demo", record]]);
+});
+
+test("publishStagedToCloud: nothing staged, a build for availabooks.org, or a file too big stops it before sending", async () => {
+  const blobs = async () => new Map();
+  await assert.rejects(publishStagedToCloud({ gh: cloudStaged({ staged: false }), vault: fakeVault(), repo: "alice/demo", blobs }), /Nothing is staged yet/);
+  await assert.rejects(publishStagedToCloud({ gh: cloudStaged({ target: "availabooks" }), vault: fakeVault(), repo: "alice/demo", blobs }), /made for availabooks\.org/);
+  const vault = fakeVault({ limits: { storage: "d1", maxFileBytes: 5 * 1024 * 1024 } });
+  await assert.rejects(
+    publishStagedToCloud({ gh: cloudStaged({ sizes: { "audio/k3f9.mp3": 7 * 1024 * 1024 } }), vault, repo: "alice/demo", blobs }),
+    (err) => err instanceof PublishError && err.cloud === "file_too_large" && /audio\/k3f9\.mp3 \(7\.0 MB\)/.test(err.message) && /File Vault/.test(err.message),
+  );
+  assert.deepEqual(vault.calls.published, []);
+});
+
+test("publishStagedToCloud: a name taken by something else gets the next free one, the first time only", async () => {
+  const tried = [];
+  const publish = async (name) => {
+    tried.push(name);
+    if (name === "demo") throw Object.assign(new Error("taken"), { code: "name_taken" });
+    return { url: `https://site-${name}.alice.workers.dev` };
+  };
+  const blobs = async (shas) => new Map(shas.map((sha) => [sha, new Uint8Array()]));
+  const record = await publishStagedToCloud({ gh: cloudStaged(), vault: fakeVault({ publish }), repo: "alice/demo", blobs });
+  assert.deepEqual(tried, ["demo", "demo-2"]);
+  assert.equal(record.name, "demo-2");
+  await assert.rejects(
+    publishStagedToCloud({ gh: cloudStaged(), vault: fakeVault({ publish, saved: { name: "demo", url: "u" } }), repo: "alice/demo", blobs }),
+    (err) => err instanceof PublishError && err.cloud === "name_taken",
+  );
 });
 
 test("tooBigMessage points a cloud without a File Vault to one, and names the files", () => {
@@ -145,7 +212,7 @@ test("cloudPublishMessage says what to do in the author's cloud", () => {
 });
 
 /** A GitHub stand-in with a site branch holding a build made as `slug`, recording setBranch calls. */
-function stagedFake({ slug = "fithian", staged = true } = {}) {
+function stagedFake({ slug = "fithian", staged = true, target = "availabooks" } = {}) {
   const moved = [];
   return {
     moved,
@@ -154,7 +221,7 @@ function stagedFake({ slug = "fithian", staged = true } = {}) {
       return { files: { "build.json": { sha: "b1" } }, commitSha: "staged-sha" };
     },
     async blobText() {
-      return JSON.stringify({ slug, target: "availabooks", commit: "src-sha", builtAt: "2026-12-07T20:00:00Z" });
+      return JSON.stringify({ slug, target, commit: "src-sha", builtAt: "2026-12-07T20:00:00Z" });
     },
     async setBranch(repo, branch, sha) {
       moved.push([repo, branch, sha]);
@@ -162,7 +229,7 @@ function stagedFake({ slug = "fithian", staged = true } = {}) {
   };
 }
 
-test("publishToAvailabooks: the publisher approves the saved build, then published points at it", async () => {
+test("publishToAvailabooks: the publisher approves the staged build, then published points at it", async () => {
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify({ books: [{ slug: "fithian", repository: "availabooks/fithian" }] }));
   try {
@@ -179,8 +246,9 @@ test("publishToAvailabooks: the publisher approves the saved build, then publish
     assert.equal(result.slug, "fithian");
     assert.equal(result.deploy, "deploying");
 
-    await assert.rejects(publishToAvailabooks({ gh: stagedFake({ staged: false }), repo: "availabooks/fithian", approve }), /Publish the book to your cloud first/);
-    await assert.rejects(publishToAvailabooks({ gh: stagedFake({ slug: "other" }), repo: "availabooks/fithian", approve }), /made as 'other'/);
+    await assert.rejects(publishToAvailabooks({ gh: stagedFake({ staged: false }), repo: "availabooks/fithian", approve }), /Nothing is staged yet/);
+    await assert.rejects(publishToAvailabooks({ gh: stagedFake({ slug: "other" }), repo: "availabooks/fithian", approve }), /Stage it again/);
+    await assert.rejects(publishToAvailabooks({ gh: stagedFake({ target: "pages" }), repo: "availabooks/fithian", approve }), /Stage it again/);
     const unlisted = stagedFake();
     await assert.rejects(publishToAvailabooks({ gh: unlisted, repo: "someone/book", approve }), /hasn't authorized this book/);
     assert.deepEqual(unlisted.moved, []);
