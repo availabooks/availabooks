@@ -1925,14 +1925,13 @@ a.button.dark {
   display: none;
 }
 
-/* Phones: the narration extensions are desktop-only, so their pill makes room for the rest. */
+/* Phones: room for the rest. */
 @media (max-width: 560px) {
   .topbar {
     padding: 0.6rem 1rem;
   }
 
   .topbar .subtitle,
-  #ext-status,
   #ai-pill-text {
     display: none;
   }

@@ -52,7 +52,7 @@ export function checkConfigText(text) {
  */
 export function withNarrationVoice(text, role, voice) {
   if (role !== "heading" && role !== "body") throw new Error(`"${role}" isn't a narration voice; use heading or body.`);
-  if (!/^[A-Za-z0-9_.-]{1,100}$/.test(voice || "")) throw new Error(`"${voice}" isn't a VoiceWave voice id.`);
+  if (!/^[A-Za-z0-9_.-]{1,100}$/.test(voice || "")) throw new Error(`"${voice}" isn't a voice id.`);
   let config;
   try {
     config = JSON.parse(text);

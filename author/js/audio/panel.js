@@ -146,7 +146,7 @@ export function createAudioPanel(app) {
         parts.push(`${other.length} clip${other.length === 1 ? " was" : "s were"} made with a different voice; type a voice's name in the filter below to see which.`);
       }
     } else if (state.branchExists) {
-      parts.push("No voices saved for this book yet. The narration extension saves them when you start recording.");
+      parts.push("No voices saved for this book yet.");
     }
     $("narration-voices").textContent = parts.join(" ");
   }
@@ -379,19 +379,19 @@ export function createAudioPanel(app) {
     const url = await app.bookUrl(repo);
     if (!state.extensionConnected) {
       if (tab) tab.location = url;
-      $("open-book-status").textContent = "Opened the book. Install the VoiceWave Narration extension to narrate it from here.";
+      $("open-book-status").textContent = "Opened the book in another tab.";
       return;
     }
     $("open-book").disabled = true;
-    $("open-book-status").textContent = "Opening the book and loading it in the extension…";
+    $("open-book-status").textContent = "Opening the book…";
     try {
       const result = await callExtension("loadBook", { repo, url });
-      const text = `Loaded “${result.bookTitle}” in the extension: ${result.chapters} chapters, ${result.clips} clips, ${result.missing} without audio. Open the extension's side panel to narrate.`;
+      const text = `Opened “${result.bookTitle}”: ${result.chapters} chapters, ${result.clips} clips, ${result.missing} without audio.`;
       $("open-book-status").textContent = result.error ? `${text} ${result.error}` : text;
-      log(`Loaded ${repo} in the extension (${result.missing} of ${result.clips} clips need audio).`, "ok");
+      log(`Opened ${repo} for narration (${result.missing} of ${result.clips} clips need audio).`, "ok");
     } catch (err) {
       $("open-book-status").textContent = err.message;
-      log(`Couldn't load ${repo} in the extension: ${err.message}`, "err");
+      log(`Couldn't open ${repo} for narration: ${err.message}`, "err");
     } finally {
       $("open-book").disabled = false;
     }
@@ -549,7 +549,6 @@ export function createAudioPanel(app) {
 
   const handlers = {
     async hello({ version }) {
-      if (!state.extensionConnected) log(`VoiceWave Narration extension connected (version ${version}).`, "ok");
       setExtensionConnected(true);
       return status();
     },
@@ -660,8 +659,6 @@ export function createAudioPanel(app) {
 
   function setExtensionConnected(connected) {
     state.extensionConnected = connected;
-    $("ext-status").textContent = connected ? "Extension connected" : "Extension not connected";
-    $("ext-status").className = `pill ${connected ? "pill-on" : "pill-off"}`;
   }
 
   window.addEventListener("message", async (event) => {
@@ -690,12 +687,12 @@ export function createAudioPanel(app) {
       const id = `page-${Date.now()}-${nextExtensionCall++}`;
       const timer = setTimeout(() => {
         extensionCalls.delete(id);
-        reject(new Error("The extension didn't answer. Reload the extension and this page, then try again."));
+        reject(new Error("No answer. Reload this page and try again."));
       }, timeoutMs);
       extensionCalls.set(id, (reply) => {
         clearTimeout(timer);
         if (reply.ok) resolve(reply.result);
-        else reject(new Error(reply.error || "The extension couldn't do that."));
+        else reject(new Error(reply.error || "That didn't work."));
       });
       window.postMessage({ channel: CHANNEL, direction: "to-extension", type: "extension-call", id, call, args }, location.origin);
     });

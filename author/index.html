@@ -19,7 +19,6 @@
         <span id="hub-pill" class="pill pill-on hub-pill" role="status" hidden>
           <span class="hub-dot" aria-hidden="true"></span><span class="sr-only">Connected to your cloud </span><span id="hub-pill-name"></span>
         </span>
-        <span id="ext-status" class="pill pill-off" title="The VoiceWave Narration extension sends narration clips to this page">Extension not connected</span>
         <a href="start.html">Help</a>
         <!-- The two working on the book, side by side: the author's AI (js/views/ai-connect.js), the one place to connect
              it and to see that it is, and the author. -->
@@ -645,19 +644,11 @@
                   <p id="open-book-status" class="hint"></p>
                 </div>
                 <div class="repo-links">
-                  <button id="open-book" class="primary" title="Open the published book in another tab for narration">Open the book</button>
+                  <button id="open-book" class="primary" title="Open the published book in another tab">Open the book</button>
                   <a id="repo-branch-link" target="_blank" rel="noopener">audio branch</a>
                 </div>
               </div>
-              <details>
-                <summary>How narration works</summary>
-                <ol>
-                  <li><b>The published book</b>: the VoiceWave Narration extension reads every chapter's text from it.</li>
-                  <li><b>VoiceWave</b> (<code>space.voicewave.ai</code>, logged in): the extension makes each clip there.</li>
-                  <li><b>This page</b>, signed in: each clip comes here and is committed to the book's <code>audio</code> branch.</li>
-                </ol>
-                <p>Keep all three open while a book is being narrated. Staging again puts the new clips in the book (and on availabooks.org, publishing that).</p>
-              </details>
+              <p class="hint">Each clip is committed to the book's <code>audio</code> branch. Staging again puts the new clips in the book (and on availabooks.org, publishing that).</p>
             </div>
 
             <div class="sub-card" id="pending-card">
