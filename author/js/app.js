@@ -31,7 +31,7 @@ import { stepList } from "./steps.js";
 import { requestDeploy, watchLive } from "./live-watch.js";
 import { readDeepLink, withoutDeepLink } from "./deep-link.js";
 import { answerPreviewRequests, channelNamesFor } from "./assistant-channel.js";
-import { renderAiPill as renderPill } from "./views/ai-pill.js";
+import { createAiConnect } from "./views/ai-connect.js";
 import { AI_EDITED, AI_FOCUS, announce as announceAi, aiHeardAt, bus as aiBus, cleanAiName, connectedAiName } from "./ai-presence.js";
 import { PAGES_WORKFLOW, installedVersion, managedBlock, newBookFiles, slugify } from "./instructions.js";
 
@@ -40,7 +40,6 @@ const TOKEN_KEY = "author-tools.token";
 const BOOK_CACHE_KEY = "author-tools.books.v2";
 const LAST_REPO_KEY = "author-tools.lastRepo";
 const LAST_BRANCH_KEY = "author-tools.lastBranch"; // JSON: repo -> branch
-const ASSISTANT_DISMISSED_KEY = "author-tools.assistantOfferDismissed";
 // The hub this browser connected with the "channel" scope. Connecting to it again asks for that scope
 // again, because a connection without it closes the page's channels.
 const CHANNEL_HUB_KEY = "author-tools.channelHub";
@@ -553,7 +552,9 @@ async function signOut({ forget = false } = {}) {
   clearStoredToken();
   Object.assign(state, { gh: null, user: null, token: null, tokenSource: null, repo: null, branch: null, repos: [] });
   aiContact = null;
-  home.setAiContact(null);
+  aiActivity.length = 0;
+  tabHeardAt = 0;
+  aiConnect.render();
   state.access.clear();
   state.shelf.clear();
   state.loaded.clear();
@@ -1211,17 +1212,25 @@ async function buildForAssistant(repo, branch) {
 // focused on, a file it saved). It's kept in the author's cloud, beside the token, so the overview can say so on any
 // browser and any later visit; the package's channel messages last an hour at most. Saved at most once a minute.
 let aiContact = null; // { at, ai }
+let tabHeardAt = 0; // when an AI last reached this tab (ms): the header pill turns green
+const aiActivity = []; // { at, what }, newest first: what the AI did here, for the pill's details
 let aiContactSaved = 0;
 let aiContactTimer = null;
 const AI_CONTACT_SAVE_MS = 60_000;
 
-/** The AI just reached this page; sentAt is when its message was sent, if known (seconds, ms or a date string). */
-function noteAiContact(ai, sentAt) {
+/**
+ * The AI just reached this page: what it did, and sentAt, when its message was sent if known (seconds, ms or a date
+ * string).
+ */
+function noteAiContact(what, ai, sentAt) {
   const sent = typeof sentAt === "number" ? sentAt * (sentAt < 1e12 ? 1000 : 1) : Date.parse(sentAt);
   const at = Number.isFinite(sent) ? Math.min(sent, Date.now()) : Date.now();
   if (aiContact && Date.parse(aiContact.at) >= at) return; // a message a reconnect replayed
   aiContact = { at: new Date(at).toISOString(), ai: cleanAiName(ai) || aiContact?.ai || null };
-  home.setAiContact(aiContact);
+  tabHeardAt = Math.max(tabHeardAt, at);
+  aiActivity.unshift({ at, what });
+  aiActivity.length = Math.min(aiActivity.length, 20);
+  aiConnect.render();
   if (aiContactTimer) return; // the save already waiting takes the newest
   aiContactTimer = setTimeout(() => {
     aiContactTimer = null;
@@ -1237,7 +1246,7 @@ async function loadAiContact() {
     const saved = await vault.loadAiContact();
     if (saved && !(aiContact && Date.parse(aiContact.at) >= Date.parse(saved.at))) {
       aiContact = saved;
-      home.setAiContact(aiContact);
+      aiConnect.render();
     }
   } catch (err) {
     console.warn(`Couldn't read when your AI last reached this page: ${vaultMessage(err)}`);
@@ -1274,20 +1283,20 @@ async function startAssistant() {
       stopAssistant = await answerPreviewRequests({
         channel: vault.channel(name),
         build: (repo, branch) => {
-          noteAiContact();
+          noteAiContact(`Asked for a preview of ${repo} (${branch})`);
           return buildForAssistant(repo, branch);
         },
         log,
         // What the author is viewing, when the AI asks (its current_view tool).
         describe: () => {
-          noteAiContact();
+          noteAiContact("Looked at what you're viewing");
           log("Your AI looked at what you're viewing.");
           return describeView();
         },
         // What the assistant is looking at and has saved (its focus tool, write_file): shown in the preview.
         otherTypes: [AI_FOCUS, AI_EDITED],
         onOther: (msg) => {
-          noteAiContact(msg.body?.ai, msg.createdAt);
+          noteAiContact(aiDid(msg), msg.body?.ai, msg.createdAt);
           announceAi(msg, log);
         },
       });
@@ -1308,36 +1317,47 @@ function stopAssistantNow() {
   renderAssistant();
 }
 
-function renderAiPill() {
-  renderPill(Boolean(stopAssistant), connectedAiName(), aiHeardAt());
+/** What a focus or save message from the AI was, in a few words, for the pill's details. */
+function aiDid(msg) {
+  const path = String(msg.body?.path || "").replace(/^chapters\//, "");
+  if (msg.type === AI_EDITED) return path ? `Saved ${path}` : "Saved a file";
+  return path ? `Worked on ${path}` : "Said what it's working on";
 }
-aiBus.addEventListener("name", renderAiPill);
-aiBus.addEventListener("heard", renderAiPill);
 
-/** The address to give the AI in the connect window: this cloud's once the browser knows it, else the pattern it follows. */
-function showMcpUrl() {
-  $("aic-url").textContent = vault.mcpUrl || "https://cloud-hub.<account-name>.workers.dev/mcp";
+/** How the AI reaches this page: "ready", "connect", "allow", "install" or "unknown" (not signed in). */
+function aiConnection() {
+  if (stopAssistant) return "ready";
+  if (!state.user) return "unknown";
+  if (!vault.connected) return "connect";
+  if (!vault.canUseChannels) return "allow";
+  return "install";
 }
-$("watch-connect-open").addEventListener("click", showMcpUrl);
 
-let channelsChecked = null; // the hub whose channel support was checked, and the answer
+// The header pill: the one place to connect the AI and to see that it is (js/views/ai-connect.js).
+const aiConnect = createAiConnect({
+  connection: aiConnection,
+  heardAt: () => tabHeardAt,
+  aiName: () => connectedAiName() || aiContact?.ai || "",
+  lastContact: () => aiContact,
+  activity: () => aiActivity,
+  hubName: () => vault.hubName,
+  mcpUrl: () => vault.mcpUrl,
+  place: () => {
+    const built = preview.built();
+    return {
+      repo: built?.repo || state.repo || null,
+      branch: built?.branch || state.branch || null,
+      chapter: built ? preview.chapterShown() : null,
+    };
+  },
+  log,
+});
+aiBus.addEventListener("name", () => aiConnect.render());
+aiBus.addEventListener("heard", () => aiConnect.render());
+
 async function renderAssistant() {
-  $("assistant-status").hidden = !stopAssistant;
-  renderAiPill();
-  showMcpUrl();
-  // The Preview tab's card says whether the AI can show its work there, and how to connect it if not.
-  preview.setAiConnection(stopAssistant ? "ready" : !vault.connected ? "connect" : !vault.canUseChannels ? "allow" : "install");
   if (!vault.connected && !$("watch-hub").value) $("watch-hub").value = vault.lastHub || "";
-  const offer = $("assistant-offer");
-  if (stopAssistant || !vault.connected || vault.canUseChannels || localStorage.getItem(ASSISTANT_DISMISSED_KEY)) {
-    offer.hidden = true;
-    return;
-  }
-  const hub = vault.lastHub;
-  if (channelsChecked?.hub !== hub) {
-    channelsChecked = { hub, supported: await vault.supportsChannels().catch(() => false) };
-  }
-  offer.hidden = !(channelsChecked.supported && vault.connected && !vault.canUseChannels);
+  aiConnect.render();
 }
 
 /** Whether connecting to this hub should ask for the "channel" scope (see CHANNEL_HUB_KEY). */
@@ -1362,7 +1382,6 @@ function allowAssistant(errorEl) {
       errorEl.textContent = vaultMessage(err);
     });
 }
-$("assistant-connect").addEventListener("click", () => allowAssistant($("assistant-error")));
 $("watch-allow").addEventListener("click", () => allowAssistant($("watch-allow-error")));
 // A page signed in with a pasted token isn't connected to a cloud: connecting asks for the channel scope at once.
 $("watch-connect-form").addEventListener("submit", (event) => {
@@ -1377,10 +1396,6 @@ $("watch-connect-form").addEventListener("submit", (event) => {
     .catch((err) => {
       $("watch-connect-error").textContent = vaultMessage(err);
     });
-});
-$("assistant-dismiss").addEventListener("click", () => {
-  localStorage.setItem(ASSISTANT_DISMISSED_KEY, "1");
-  renderAssistant();
 });
 
 // ---------------------------------------------------------------------------

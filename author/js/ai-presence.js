@@ -199,6 +199,15 @@ export function chapterAt(texts, page) {
  * @param {{ repo: string, branch: string, chapter: { path: string, title: string, heading: string } | null }} where
  */
 export function connectPrompt({ repo, branch, chapter }) {
+  // No book open: the AI shows it's connected by saying what the author is looking at.
+  if (!repo) {
+    return [
+      "I'm using Availabooks Author Tools (author.availabooks.org) to write my book.",
+      "",
+      "Use the Availabooks author tools from my cloud. To show me we're connected, call the current_view tool and tell me in",
+      "one line what I'm looking at. Don't change anything yet.",
+    ].join("\n");
+  }
   const lines = [
     `We're working on my Availabooks book "${repo}", on the branch "${branch}". I have it open in Author Tools' preview${chapter ? `, viewing the chapter "${chapter.title}"` : ""}.`,
     "",

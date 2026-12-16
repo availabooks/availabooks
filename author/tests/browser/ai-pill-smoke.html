@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>AI pill smoke test</title>
+    <link rel="stylesheet" href="../../css/app.css" />
+  </head>
+  <body>
+    <!-- The header pill and the connect window from index.html, driven by a stand-in app (js/views/ai-connect.js). -->
+    <header class="topbar" id="bar"></header>
+    <div id="dialogs"></div>
+    <p><button id="ready" type="button">Listening</button> <button id="hear" type="button">AI reaches the tab</button> <button id="old" type="button">Heard 40 min ago</button></p>
+    <pre id="result">loading</pre>
+    <script type="module">
+      import { createAiConnect } from "../../js/views/ai-connect.js";
+      const html = await (await fetch("../../index.html")).text();
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      document.getElementById("bar").append(doc.getElementById("ai-pill"));
+      document.getElementById("dialogs").append(doc.getElementById("ai-connect"));
+      const st = { connection: "allow", heardAt: 0, activity: [], name: "" };
+      const ui = createAiConnect({
+        connection: () => st.connection,
+        heardAt: () => st.heardAt,
+        aiName: () => st.name,
+        lastContact: () => (st.heardAt ? { at: new Date(st.heardAt).toISOString(), ai: st.name || null } : null),
+        activity: () => st.activity,
+        hubName: () => "alice",
+        mcpUrl: () => "https://cloud-hub.alice.workers.dev/mcp",
+        place: () => ({ repo: "alice/sql", branch: "manuscript", chapter: null }),
+        log: console.log,
+      });
+      ui.render();
+      const $ = (id) => document.getElementById(id);
+      $("ready").onclick = () => { st.connection = "ready"; ui.render(); };
+      $("hear").onclick = () => {
+        st.connection = "ready"; st.heardAt = Date.now(); st.name = "Claude";
+        st.activity.unshift({ at: Date.now(), what: "Looked at what you're viewing" });
+        ui.render();
+      };
+      $("old").onclick = () => { st.heardAt = Date.now() - 40 * 60_000; ui.render(); };
+      Object.assign(window, { st, ui });
+      $("result").textContent = "ready";
+    </script>
+  </body>
+</html>

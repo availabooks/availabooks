@@ -14,12 +14,12 @@
         <span class="brand-name">Availabooks</span>
         <span class="subtitle">for authors</span>
       </a>
-      <!-- Whether the author's AI is connected (js/app.js), so it's clear on every screen, not only in the preview. -->
-      <p id="ai-pill" class="ai-pill" role="status" hidden>
+      <!-- The author's AI, on every screen: the one place to connect it and to see that it is (js/views/ai-connect.js). -->
+      <button id="ai-pill" type="button" class="ai-pill" aria-haspopup="dialog" hidden>
         <span id="ai-pill-avatar" class="ai-avatar" aria-hidden="true">AI</span>
-        <span id="ai-pill-text">Your AI is connected</span>
+        <span id="ai-pill-text">Connect your AI</span>
         <span class="ai-dot" aria-hidden="true"></span>
-      </p>
+      </button>
       <div class="topbar-right">
         <!-- The author's cloud this page is connected to, by its own name (js/vault.js hubName). -->
         <span id="hub-pill" class="pill pill-on hub-pill" role="status" hidden>
@@ -34,22 +34,6 @@
           <div class="menu">
             <p>Signed in to GitHub as <b id="user-login"></b>, with the <span id="token-source"></span>.</p>
             <p id="token-scope" class="muted"></p>
-            <!-- When the author's cloud can pass messages to this tab (useMyCloud channels), the AI assistant can ask it for previews (js/assistant-channel.js). -->
-            <div id="assistant-offer" class="offer-box" hidden>
-              <p>
-                <b>Let your AI assistant build previews here.</b> If you use the Availabooks author app in your cloud, your
-                assistant can ask this tab to build a preview of its branch and read what the check found. It can't merge,
-                stage or publish. Your cloud asks you to allow it.
-              </p>
-              <div class="button-row">
-                <button type="button" id="assistant-connect" class="primary">Allow previews</button>
-                <button type="button" id="assistant-dismiss">Not now</button>
-              </div>
-              <p id="assistant-error" class="error"></p>
-            </div>
-            <p id="assistant-status" class="hint" hidden>
-              Your AI assistant can build previews in this tab while it's open (the Availabooks author app in your cloud).
-            </p>
             <button id="sign-out" type="button">Sign out on this device</button>
             <button id="sign-out-forget" type="button" hidden>Sign out and delete the token from my cloud</button>
           </div>
@@ -249,7 +233,15 @@
           </div>
           <button type="button" id="aic-close" class="icon-btn close-btn" aria-label="Close">×</button>
         </div>
-        <ol class="connect-steps">
+        <!-- Connected: what's known about the connection. -->
+        <div id="aic-details" class="aic-details" hidden>
+          <dl id="aic-facts" class="aic-facts"></dl>
+          <h3 id="aic-recent-title" class="eyebrow">What it did</h3>
+          <ul id="aic-recent" class="aic-recent"></ul>
+          <button id="aic-show-steps" type="button" class="link-button">How to connect an AI</button>
+        </div>
+        <p id="aic-last" class="muted"></p>
+        <ol id="aic-steps" class="connect-steps">
           <li>
             <b>Connect your AI via UseMyCloud.</b> Add this address to your AI as a connector:
             <code id="aic-url" class="mcp-url">https://cloud-hub.&lt;account-name&gt;.workers.dev/mcp</code>
@@ -273,7 +265,7 @@
             </div>
           </li>
           <li>
-            <b>Paste this into your AI.</b> It asks your AI to select the chapter you're viewing.
+            <b>Paste this into your AI.</b> It asks your AI to show it can see this page. When it does, this window says so.
             <textarea id="aic-prompt" readonly rows="13" aria-label="What to paste into your AI"></textarea>
             <div class="button-row">
               <button id="aic-copy" type="button" class="primary">Copy</button>
@@ -344,12 +336,6 @@
             <aside class="home-side">
               <section id="ai-card" class="card" aria-labelledby="ai-title">
                 <h2 id="ai-title">Write with your own AI</h2>
-                <!-- Once the author's AI has reached this page through their cloud (js/views/book-home.js setAiContact):
-                     when, with the getting-started steps below folded away. -->
-                <div id="ai-last" class="ai-last" hidden>
-                  <p id="ai-last-text"></p>
-                  <button type="button" id="ai-reconnect" class="link-button" aria-controls="ai-start" aria-expanded="false">Show how to reconnect</button>
-                </div>
                 <div id="ai-start" class="ai-start">
                 <p>Use whichever AI you like. Your book carries the Availabooks house style, so any assistant that can open it knows how to write it.</p>
                 <label class="field">Your AI
@@ -486,10 +472,7 @@
               <section id="watch-card" class="card ai-card" aria-labelledby="watch-title" hidden>
                 <div class="ai-head">
                   <span id="watch-avatar" class="ai-avatar" aria-hidden="true"></span>
-                  <div>
-                    <h3 id="watch-title">Your AI</h3>
-                    <span id="watch-sub" class="hint"></span>
-                  </div>
+                  <h3 id="watch-title">Your AI</h3>
                 </div>
                 <p id="watch-now" class="ai-now" role="status" hidden><span class="ai-dot" aria-hidden="true"></span><span id="watch-now-text"></span></p>
                 <div id="watch-elsewhere" class="edit-note" hidden>
@@ -498,10 +481,6 @@
                 </div>
                 <ul id="watch-changes" class="ai-changes" hidden></ul>
                 <button id="watch-clear" type="button" class="link-button" hidden>Clear the marks in the preview</button>
-                <p id="watch-hint" class="hint">
-                  Ask your AI for changes and watch them appear here.
-                </p>
-                <button id="watch-connect-open" type="button" class="primary" hidden>Connect your AI</button>
               </section>
               <section id="edit-card" class="card edit-card" aria-labelledby="edit-title" hidden>
                 <h3 id="edit-title">Editing</h3>
