@@ -225,7 +225,7 @@ Tools keeps the guide current. Adding to the manuscript is the author's button, 
   saved to its `site` branch. Publishing to availabooks.org sends the author's code to publish.availabooks.org
   (`publisher/`), which approves the commit and deploys it straight away; a check every 30 minutes is the backup.
 - **[useMyCloud](https://github.com/availabooks/useMyCloud/blob/main/docs/design.md).** `js/vault.js` uses the
-  useMyCloud client SDK (vendored in `js/vendor/usemycloud.js`, version 0.11.0, with `cloud.websites` and `cloud.token`) with `encrypt: true`, so the author's
+  useMyCloud client SDK (vendored in `js/vendor/usemycloud.js`, version 0.12.0, with `cloud.websites`, `cloud.token`, `cloud.installUrl` and `channel.status`) with `encrypt: true`, so the author's
   GitHub token follows them to any browser while their hub stores only ciphertext. The grant is tied to the origin
   https://author.availabooks.org, which serves nothing else. Signing in means connecting the hub; the GitHub token step
   shows only after that, when the hub has no token yet, and saves the token there, so the author pastes it once for
@@ -241,9 +241,12 @@ Tools keeps the guide current. Adding to the manuscript is the author's button, 
   (`gen/instructions.json`, laid out by `js/instructions.js`), writing the new repository's first `manuscript`
   commit. It needs a token that may create repositories (Administration: Read and write, All repositories). The
   `preview` tool builds the branch in an open Author Tools tab (below), or returns a deep link (`js/deep-link.js`)
-  that opens the branch here and builds it. The package has its
-  own GitHub token, as a setting in the author's cloud: hub apps can't read this page's encrypted copy, which is by
-  design. It reuses `js/github.js` and `js/instructions.js`, copied in at build time. The owner's copy deploys from the
+  that opens the branch here and builds it. Hub apps can't read this page's encrypted copy of the GitHub token,
+  which is by design, so Author Tools hands the package the token over their channel when the package asks (or when the
+  author saves a new one), and the package keeps it in its own data; the author pastes it once, here (0.9.0). A token
+  set in the package's settings still comes first. Author Tools offers to install the package at sign-in when the
+  cloud doesn't have it, and to update it when the cloud knows a newer version (`js/app-offer.js`); both open the
+  cloud's own install screen, where the author approves. It reuses `js/github.js` and `js/instructions.js`, copied in at build time. The owner's copy deploys from the
   branch `author-hub-app`, where `.github/workflows/deploy-author-hub.yml` commits each build from `main`. A skill (`author-hub/skill/`) tells assistants how to use
   the tools.
 - **Live preview.** The package names https://author.availabooks.org as a companion in its `code.json`, and Author
@@ -298,6 +301,7 @@ Tools keeps the guide current. Adding to the manuscript is the author's button, 
 | 17 Dec | **No separate step to let the AI see Author Tools.** Signing in asks for the `channel` scope by default, since Author Tools assumes the author writes with an AI, and the cloud's sign-in window is the consent. It's left out only for a cloud whose `/version` says it has no channels (before 0.27.0). Allow in the AI pill stays for connections made without it |
 | 17 Dec | **The author's AI can use Author Tools.** `current_view` with `controls: true` lists the controls on screen with ids, and the package's new `use_page` (0.8.0) clicks, types, chooses, ticks or scrolls to one (`js/page-control.js`). The page highlights what the AI touched and says so, with Back after a move. Merge, Stage, Publish, deleting, restoring and signing out wait for the author's Allow: book text could otherwise talk an AI into publishing, so this keeps the earlier rule that those stay the author's decision. The AI can't press the note's own buttons, see or fill the token field, or throw away unsaved changes |
 | 17 Dec | **No approval for the AI's actions.** The author's AI presses anything in Author Tools without asking (package 0.8.1): the Allow / Stop prompt for Merge, Stage, Publish, deleting, restoring and signing out is gone, by the author's choice, since Author Tools assumes the author writes with an AI. The page's own "Are you sure?" boxes are answered yes for a few seconds after each AI action or until the author touches the page. Still kept: no private fields, and unsaved changes are never thrown away. The risk accepted: text in a book could talk an AI into pressing Publish, so the skill tells the AI to press those only when the author asked |
+| 17 Dec | **Author Tools offers the authoring package, and gives it the GitHub token.** At sign-in, a cloud without the package gets a card to add it ("Not now" is kept in the cloud), and one with an older version gets an Update notice ("Later" hides that version); both open the cloud's own install screen, where the author approves with their Cloud Key (`js/app-offer.js`, needing hub 0.54.0 for update offers). The package (0.9.0) no longer needs its own token: it asks Author Tools for the one saved there (`github.key.request`, answered with `github.key`) and keeps it in its own data, so the author pastes it once. A token in its settings still comes first |
 
 ## Open questions
 

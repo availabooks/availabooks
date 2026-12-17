@@ -7,12 +7,12 @@
 import { createGitHub } from "./github.js";
 import * as drafts from "./drafts.js";
 import { newBookFiles, slugify } from "./instructions.js";
-import { CONTACT, makeTools } from "./tools.js";
+import { CONTACT, SAVED_KEY, makeTools } from "./tools.js";
 import { zip } from "./zip.js";
 import SKILL from "./skill/SKILL.md"; // skill/availabooks-author/SKILL.md, copied in by the build; the hub imports it as text
 
 const NAME = "availabooks-author";
-const VERSION = "0.8.1";
+const VERSION = "0.9.0";
 const INSTRUCTIONS =
   "Tools for the owner's Availabooks books on GitHub: list books and create new ones, list branches and files, read files and the book's writing guide, write only to the owner's own draft of each book (draft-<login>) and bring the manuscript's new writing into it, list and restore the draft's saved versions, build previews in Author Tools (or get a link to one), highlight the paragraph being worked on in the author's preview (focus), see what the author is viewing in Author Tools and the controls on screen (current_view), and use those controls as the author would (use_page).";
 
@@ -29,7 +29,9 @@ export default {
       const page = await env.CLOUD.data.list("activity", { limit: 100 });
       const items = page.items.map((item) => item.value); // newest first (see logActivity)
       const contact = await env.CLOUD.data.get(CONTACT[0], CONTACT[1]).catch(() => null);
-      return Response.json({ activity: items, tokenSet: Boolean(env.GITHUB_TOKEN), contact: contact || null });
+      // The token from the app's settings, or the one Author Tools gave it (never sent to the page).
+      const saved = await env.CLOUD.data.get(SAVED_KEY[0], SAVED_KEY[1]).catch(() => null);
+      return Response.json({ activity: items, tokenSet: Boolean(env.GITHUB_TOKEN || saved?.token), contact: contact || null });
     }
     if (url.pathname === "/availabooks-author-skill.zip" && request.method === "GET") {
       return new Response(zip([["availabooks-author/SKILL.md", SKILL]]), {
