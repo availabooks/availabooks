@@ -80,3 +80,25 @@ test("a VoiceWave tab is found by its address, and one off the app's origin is n
   assert.equal(isOnOrigin("https://space.voicewave.ai/voices?x=1", "https://space.voicewave.ai"), true);
   assert.equal(isOnOrigin("https://voicewave.ai/", "https://space.voicewave.ai"), false);
 });
+
+test("a tab Chrome unloaded or paused is named as such, not waited on", async () => {
+  const { asleep } = await import("../background/voicewave.js");
+  assert.match(asleep({ discarded: true }), /unloaded/);
+  assert.match(asleep({ frozen: true }), /paused/);
+  assert.equal(asleep({}), null);
+  globalThis.chrome.tabs.query = async () => [{ id: 7, url: "https://space.voicewave.ai/tts", discarded: true }];
+  globalThis.chrome.tabs.update = async () => {};
+  const voicewave = (await ask({ type: "status" })).result.providers[0];
+  assert.equal(voicewave.code, "asleep");
+  assert.match(voicewave.error, /Open VoiceWave/);
+});
+
+test("a tab that never answers gives up after 15 s with a reason", { timeout: 25000 }, async () => {
+  globalThis.chrome.tabs.query = async () => [{ id: 8, url: "https://space.voicewave.ai/tts" }];
+  globalThis.chrome.scripting = { executeScript: () => new Promise(() => {}) };
+  const started = Date.now();
+  const voicewave = (await ask({ type: "status" })).result.providers[0];
+  assert.equal(voicewave.code, "no_answer");
+  assert.match(voicewave.error, /didn't answer within 15 s/);
+  assert.ok(Date.now() - started < 20000);
+});
