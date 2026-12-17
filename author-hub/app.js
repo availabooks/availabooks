@@ -1,7 +1,14 @@
 // The app's page: shows whether a GitHub token is set, when the assistant last reached Author Tools, and what its tools
 // have changed.
 
-const LABELS = { create_branch: "Made a branch", write_file: "Wrote a file", delete_file: "Deleted a file" };
+const LABELS = {
+  create_branch: "Made a branch", // before 0.7.0
+  draft_status: "Started the draft",
+  sync_draft: "Brought in the manuscript",
+  restore_version: "Restored a version",
+  write_file: "Wrote a file",
+  delete_file: "Deleted a file",
+};
 const $ = (id) => document.getElementById(id);
 
 function cell(text, href) {

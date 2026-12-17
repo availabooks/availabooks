@@ -13,6 +13,9 @@
 //   (publishStagedToCloud), at https://site-<name>.<their-subdomain>.workers.dev.
 // The build's links and narration are relative, so the same files work on
 // GitHub Pages and at the root of the cloud's website.
+// Each publish tags the manuscript commit the build came from as an edition
+// (edition-YYYY-MM-DD, js/drafts.js tagEdition), so published versions are
+// named checkpoints in the book's history.
 
 import { sha1Hex } from "availabooks-build/sha1.js";
 import { MANUSCRIPT_BRANCH, PUBLISHED_BRANCH, SITE_BRANCH } from "./github.js";
@@ -20,6 +23,7 @@ import { loadBookSource } from "./book-source.js";
 import { cachedBlobs } from "./blob-cache.js";
 import { fetchTemplate, loadAudio, pagesUrl, publishTarget, runBuild } from "./preview/host.js";
 import { PAGES_WORKFLOW, workflowChanges } from "./instructions.js";
+import { tagEdition } from "./drafts.js";
 
 const encoder = new TextEncoder();
 /** GitHub Pages takes sites up to 1 GB. */
@@ -417,7 +421,7 @@ export async function publishStagedToCloud({ gh, vault, repo, progress = () => {
     slug,
   };
   await vault.saveBookSite(repo, record);
-  return record;
+  return { ...record, edition: await markEdition(gh, repo, staged.commit) };
 }
 
 /** The book's title, from the staged build.json's catalog entry. */
@@ -426,9 +430,25 @@ async function stagedTitle(gh, repo, files) {
   return JSON.parse(await gh.blobText(repo, files["build.json"].sha))?.catalog?.title || null;
 }
 
+/**
+ * Tags the manuscript commit a published build came from as an edition. A tag that can't be made (no commit in
+ * the build, a token that can't write tags) doesn't stop the publish: the edition is just left unnamed.
+ * @returns {Promise<string | null>} the edition's name
+ */
+export async function markEdition(gh, repo, commit) {
+  if (!commit) return null;
+  try {
+    return (await tagEdition(gh, repo, commit)).name;
+  } catch (err) {
+    console.warn(`Couldn't tag the edition of ${repo} at ${commit}:`, err?.message || err);
+    return null;
+  }
+}
+
 const PUBLISHER_MESSAGES = {
   "not-listed": "AvailaBooks hasn't authorized this book for availabooks.org, or no longer does. Ask AvailaBooks if you'd like it there.",
   "not-staged": "availabooks.org couldn't find this build in your book's repository. Stage it again, then publish.",
+  "not-manuscript": "availabooks.org publishes only builds of the manuscript, and this one isn't. Stage the manuscript again, then publish.",
   "not-ready": "availabooks.org isn't taking books right now. Try again later, or ask AvailaBooks.",
   unreachable: "Couldn't reach availabooks.org's publisher. Check your connection and try again.",
 };
@@ -459,6 +479,7 @@ export async function publishToAvailabooks({ gh, repo, approve, progress = () =>
   }
   progress(`Pointing the ${PUBLISHED_BRANCH} branch at it…`);
   await gh.setBranch(repo, PUBLISHED_BRANCH, staged.sha);
+  const edition = await markEdition(gh, repo, staged.commit);
   return {
     slug: where.slug,
     url: where.url,
@@ -466,5 +487,6 @@ export async function publishToAvailabooks({ gh, repo, approve, progress = () =>
     commit: staged.commit,
     builtAt: staged.builtAt,
     deploy: answer.status,
+    edition,
   };
 }

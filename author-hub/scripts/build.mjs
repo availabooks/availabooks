@@ -2,7 +2,7 @@
 //   node scripts/build.mjs
 //
 // - server/github.js is author/js/github.js, copied so the package and Author Tools share one
-//   GitHub client; server/instructions.js is author/js/instructions.js, so create_book lays out a
+//   GitHub client; server/drafts.js is author/js/drafts.js, so drafts work the same in both; server/instructions.js is author/js/instructions.js, so create_book lays out a
 //   new book exactly as Author Tools' New book does.
 // - server/skill/SKILL.md is skill/availabooks-author/SKILL.md; the server zips it on request
 //   (/availabooks-author-skill.zip), so the package holds no binary files.
@@ -24,7 +24,7 @@ import { hashBundle, makeBundle } from "./bundle.mjs";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 const COPY = ["code.json", "index.html", "app.js", "style.css", "server/index.js", "server/tools.js", "server/zip.js"];
-const SHARED = { "server/github.js": "../author/js/github.js", "server/instructions.js": "../author/js/instructions.js" };
+const SHARED = { "server/github.js": "../author/js/github.js", "server/drafts.js": "../author/js/drafts.js", "server/instructions.js": "../author/js/instructions.js" };
 const SKILL = { "server/skill/SKILL.md": "skill/availabooks-author/SKILL.md" };
 
 const REAL_ORIGIN = "https://author.availabooks.org";

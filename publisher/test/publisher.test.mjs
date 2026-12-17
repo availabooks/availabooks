@@ -29,7 +29,23 @@ function fakeKv() {
 const makeEnv = (overrides = {}) => ({ GITHUB_TOKEN: "test-token", ADMIN_HUBS: ADMIN_HUB, APPROVALS: fakeKv(), ...overrides });
 
 /** A fetch that answers the URLs the Worker uses, and records what it was asked. */
-function fakeFetch({ site = SITE, published = PUBLISHED, live = "old", dispatchStatus = 204, repos = ["alice/my-book"], meOrigin = ADMIN_ORIGIN } = {}) {
+const SOURCE = "d".repeat(40);
+const buildJson = (commit) => ({ content: btoa(JSON.stringify({ commit, builtAt: "2026-12-16T00:00:00Z" })) });
+
+/**
+ * A fetch that answers the URLs the Worker uses, and records what it was asked. builds: a build commit's source
+ * commit (its build.json); onManuscript: the source commits the manuscript branch has.
+ */
+function fakeFetch({
+  site = SITE,
+  published = PUBLISHED,
+  live = "old",
+  dispatchStatus = 204,
+  repos = ["alice/my-book"],
+  meOrigin = ADMIN_ORIGIN,
+  builds = { [SITE]: SOURCE, [PUBLISHED]: SOURCE },
+  onManuscript = [SOURCE],
+} = {}) {
   const calls = [];
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
   const ref = (sha) => (sha ? json({ object: { sha } }) : json({ message: "Not Found" }, 404));
@@ -38,6 +54,10 @@ function fakeFetch({ site = SITE, published = PUBLISHED, live = "old", dispatchS
     if (url.endsWith("/site/catalog.json")) return json(catalog);
     if (url.includes("/git/ref/heads/site")) return ref(site);
     if (url.includes("/git/ref/heads/published")) return ref(published);
+    const build = url.match(/\/contents\/build\.json\?ref=([0-9a-f]{40})$/);
+    if (build) return builds[build[1]] === undefined ? json({ message: "Not Found" }, 404) : json(buildJson(builds[build[1]]));
+    const compare = url.match(/\/compare\/([0-9a-f]{40})\.\.\.manuscript$/);
+    if (compare) return json({ status: onManuscript.includes(compare[1]) ? "ahead" : "diverged" });
     if (url === "https://availabooks.org/deploy.json") return json({ books: { fithian: { published: live } } });
     if (url.endsWith("/dispatches")) return new Response(null, { status: dispatchStatus });
     if (url === `${ADMIN_HUB}/api/v1/me`) {
@@ -89,6 +109,18 @@ test("without a commit it approves the published branch, as Author Tools before 
   const response = await handle(post({ repository: "availabooks/fithian" }), env, fakeFetch());
   assert.equal((await response.json()).status, "deploying");
   assert.equal(env.APPROVALS.store.get("book:availabooks/fithian").metadata.commit, PUBLISHED);
+});
+
+test("only a build of the manuscript is approved, not one of a draft", async () => {
+  for (const builds of [{ [SITE]: "e".repeat(40) }, { [SITE]: null }, {}]) {
+    const env = makeEnv();
+    const fetchImpl = fakeFetch({ builds });
+    const response = await handle(post({ repository: "availabooks/fithian", commit: SITE }), env, fetchImpl);
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { status: "not-manuscript", slug: "fithian" });
+    assert.equal(env.APPROVALS.store.size, 0);
+    assert.equal(dispatched(fetchImpl), false);
+  }
 });
 
 test("a book nobody authorized can't be published", async () => {

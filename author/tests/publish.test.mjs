@@ -148,7 +148,11 @@ test("publishStagedToCloud puts exactly the staged files on the author's website
   const vault = fakeVault();
   const asked = [];
   const blobs = async (shas) => (asked.push(...shas), new Map(shas.map((sha) => [sha, new TextEncoder().encode(sha)])));
-  const record = await publishStagedToCloud({ gh: cloudStaged(), vault, repo: "alice/demo", blobs });
+  const gh = cloudStaged();
+  const tags = [];
+  gh.tagsStartingWith = async () => [];
+  gh.createTag = async (_repo, name, sha) => (tags.push([name, sha]), true);
+  const record = await publishStagedToCloud({ gh, vault, repo: "alice/demo", blobs });
   assert.deepEqual(asked, ["h1", "c1", "b1"]);
   const [call] = vault.calls.published;
   assert.equal(call.name, "demo");
@@ -158,7 +162,22 @@ test("publishStagedToCloud puts exactly the staged files on the author's website
   assert.equal(record.url, "https://site-demo.alice.workers.dev");
   assert.equal(record.siteCommit, "staged-sha");
   assert.equal(record.commit, "src-sha");
-  assert.deepEqual(vault.calls.saved, [["alice/demo", record]]);
+  const { edition, ...saved } = record;
+  assert.deepEqual(vault.calls.saved, [["alice/demo", saved]]);
+  assert.match(edition, /^edition-\d{4}-\d\d-\d\d$/, "the manuscript commit it came from is tagged as an edition");
+  assert.deepEqual(tags, [[edition, "src-sha"]]);
+});
+
+test("an edition that can't be tagged doesn't stop a publish", async () => {
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const record = await publishStagedToCloud({ gh: cloudStaged(), vault: fakeVault(), repo: "alice/demo", blobs: async (shas) => new Map(shas.map((sha) => [sha, new Uint8Array()])) });
+    assert.equal(record.edition, null);
+    assert.equal(record.url, "https://site-demo.alice.workers.dev");
+  } finally {
+    console.warn = warn;
+  }
 });
 
 test("publishStagedToCloud: nothing staged, a build for availabooks.org, or a file too big stops it before sending", async () => {

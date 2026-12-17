@@ -1,11 +1,13 @@
 // The tools the Availabooks authoring package gives the owner's AI assistant, through their hub's
 // MCP server (listed there as availabooks-author__<tool>). They read the owner's book repositories
-// on GitHub and write to working branches, with the GitHub token the owner gave in the app's
-// settings (env.GITHUB_TOKEN). They never write to manuscript, site, published or audio, and never
-// merge: the author merges, stages and publishes in Author Tools (author.availabooks.org).
+// on GitHub and write only to the owner's own draft of each book (draft-<their GitHub login>, made from
+// the manuscript when first needed), with the GitHub token the owner gave in the app's settings
+// (env.GITHUB_TOKEN). They can bring the manuscript's new writing into that draft, but never write to
+// manuscript, site, published, audio or anyone else's draft: the author adds their draft to the
+// manuscript, stages and publishes in Author Tools (author.availabooks.org).
 //
-// makeTools takes createGitHub (author/js/github.js, copied in by scripts/build.mjs) so tests can
-// hand it a stand-in fetch.
+// makeTools takes createGitHub (author/js/github.js) and drafts (author/js/drafts.js), both copied in
+// by scripts/build.mjs, so tests can hand it stand-ins.
 
 export const AUTHOR_TOOLS = "https://author.availabooks.org/";
 /** Author Tools' origin, named in code.json's usemycloud.companions. */
@@ -220,15 +222,34 @@ function checkBranchName(branch) {
   return branch;
 }
 
-/** A branch the assistant may write to. */
-export function checkWorkingBranch(branch) {
+/**
+ * Whether the assistant may write to `branch` when its author's draft is `draft`: only that draft.
+ * @throws {ToolError} saying where to write instead.
+ */
+export function checkWorkingBranch(branch, draft) {
   checkBranchName(branch);
   if (PROTECTED_BRANCHES.has(branch)) {
     throw new ToolError(
-      `${branch} is written only by Author Tools. Work on your own branch (create_branch), and the author merges it into ${MANUSCRIPT} there.`,
+      `${branch} is written only by Author Tools. Write to your author's draft, ${draft} (leave branch out), and the author adds it to the ${MANUSCRIPT} there.`,
+    );
+  }
+  if (branch !== draft) {
+    throw new ToolError(
+      `You write only to your author's draft, ${draft} (leave branch out). ${branch} ${branch.startsWith("draft-") ? "is another author's draft" : "isn't your author's draft"}: you can read it, not write to it.`,
     );
   }
   return branch;
+}
+
+const CHOICES = new Set(["mine", "theirs"]);
+/** sync_draft's choices: { path: "mine" | "theirs" }. */
+function checkChoices(choices) {
+  if (choices === undefined) return {};
+  if (!choices || typeof choices !== "object" || Array.isArray(choices)) throw new ToolError('choices maps each conflicting file to "mine" or "theirs".');
+  for (const [path, choice] of Object.entries(choices)) {
+    if (!CHOICES.has(choice)) throw new ToolError(`choices["${path}"] must be "mine" or "theirs".`);
+  }
+  return choices;
 }
 
 /** A file path the assistant may write: relative, no "..", not in a folder Author Tools manages. */
@@ -251,11 +272,11 @@ export function githubFetch(fetchImpl = (...args) => fetch(...args)) {
 }
 
 /**
- * @param {{ createGitHub: Function, newBookFiles: Function, slugify: Function, fetch?: typeof fetch, sleep?: (ms: number) => Promise<void> }} deps
- *   newBookFiles and slugify are author/js/instructions.js's, copied in by scripts/build.mjs.
+ * @param {{ createGitHub: Function, drafts: object, newBookFiles: Function, slugify: Function, fetch?: typeof fetch, sleep?: (ms: number) => Promise<void> }} deps
+ *   drafts is author/js/drafts.js; newBookFiles and slugify are author/js/instructions.js's, copied in by scripts/build.mjs.
  * @returns {object[]} Tools for env.CLOUD.mcp.serve.
  */
-export function makeTools({ createGitHub, newBookFiles, slugify, fetch: fetchImpl, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+export function makeTools({ createGitHub, drafts, newBookFiles, slugify, fetch: fetchImpl, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const http = githubFetch(fetchImpl);
   const plainFetch = fetchImpl || ((...args) => fetch(...args));
 
@@ -401,8 +422,54 @@ export function makeTools({ createGitHub, newBookFiles, slugify, fetch: fetchImp
 
   async function requireBranch(gh, repo, branch) {
     const head = await gh.headSha(repo, branch);
-    if (!head) throw new ToolError(`${repo} has no branch ${branch}. list_branches shows its branches; create_branch makes one.`);
+    if (!head) throw new ToolError(`${repo} has no branch ${branch}. list_branches shows its branches.`);
     return head;
+  }
+
+  /** The owner's GitHub login (the token's account), asked once per token. */
+  const logins = new Map();
+  async function ownerLogin(env, gh) {
+    if (!logins.has(env.GITHUB_TOKEN)) {
+      const me = await gh.user();
+      if (!me?.login) throw new ToolError("GitHub didn't say whose token this app has, so there's no draft to write to.");
+      logins.set(env.GITHUB_TOKEN, me.login);
+    }
+    return logins.get(env.GITHUB_TOKEN);
+  }
+
+  /** The owner's draft of a book, its name only (it may not exist yet). */
+  async function draftName(env, gh) {
+    return drafts.draftBranchFor(await ownerLogin(env, gh));
+  }
+
+  /**
+   * The branch to write to: the owner's draft, made from the manuscript when it doesn't exist yet. A branch the AI
+   * names must be that draft.
+   * @returns {Promise<{ branch: string, created: boolean }>}
+   */
+  async function writeBranch(env, gh, repo, branch) {
+    const login = await ownerLogin(env, gh);
+    const draft = drafts.draftBranchFor(login);
+    if (branch !== undefined && branch !== null && branch !== "") checkWorkingBranch(branch, draft);
+    const made = await draftCall(() => drafts.ensureDraft(gh, repo, login));
+    return { branch: made.branch, created: made.created };
+  }
+
+  /** The branch to read: the one named, else the owner's draft when it exists, else the manuscript. */
+  async function readBranch(env, gh, repo, branch) {
+    if (branch !== undefined && branch !== null && branch !== "") return checkBranchName(branch);
+    const draft = await draftName(env, gh);
+    return (await gh.headSha(repo, draft)) ? draft : MANUSCRIPT;
+  }
+
+  /** drafts.js refusals as errors the AI can act on. */
+  async function draftCall(work) {
+    try {
+      return await work();
+    } catch (err) {
+      if (err instanceof drafts.DraftError) throw new ToolError(err.message);
+      throw err;
+    }
   }
 
   const AI_ARG = {
@@ -410,7 +477,8 @@ export function makeTools({ createGitHub, newBookFiles, slugify, fetch: fetchImp
     description: 'Your own name, such as "Claude" or "ChatGPT", so the author sees which AI is working in Author Tools. Optional.',
   };
   const repoArg = { type: "string", description: 'The book\'s repository, "owner/name".' };
-  const branchArg = (what) => ({ type: "string", description: `${what} Defaults to ${MANUSCRIPT}.` });
+  const branchArg = (what) => ({ type: "string", description: `${what} Defaults to your author's draft (draft-<their GitHub login>), or ${MANUSCRIPT} before they have one.` });
+  const draftArg = { type: "string", description: "Your author's draft. Leave out: it's the only branch you write to, and it's made from the manuscript when first needed." };
 
   return [
     {
@@ -525,13 +593,26 @@ export function makeTools({ createGitHub, newBookFiles, slugify, fetch: fetchImp
     {
       name: "list_branches",
       title: "List branches",
-      description: `Lists a book's branches. Branches marked authorToolsOnly (${[...PROTECTED_BRANCHES].join(", ")}) can be read but not written.`,
+      description:
+        `Lists a book's branches: ${MANUSCRIPT} (the book as a whole), each author's draft (draft-<login>; yours: true marks your author's, the ` +
+        `only one you write to), and branches marked authorToolsOnly (${[...PROTECTED_BRANCHES].join(", ")}), which can be read but not written.`,
       inputSchema: { type: "object", properties: { repo: repoArg }, required: ["repo"] },
       annotations: { readOnlyHint: true },
       async handler({ repo }, { env }) {
-        const branches = await github(env).listBranches(checkRepo(repo));
+        const gh = github(env);
+        const [branches, draft] = await Promise.all([gh.listBranches(checkRepo(repo)), draftName(env, gh)]);
         return {
-          branches: branches.map((b) => ({ name: b.name, ...(PROTECTED_BRANCHES.has(b.name) ? { authorToolsOnly: true } : {}) })),
+          draft,
+          ...(branches.some((b) => b.name === draft) ? {} : { note: `Your author has no draft of this book yet; ${draft} is made from ${MANUSCRIPT} when you first write.` }),
+          branches: branches.map((b) => {
+            const owner = drafts.draftOwner(b.name);
+            return {
+              name: b.name,
+              ...(b.name === MANUSCRIPT ? { manuscript: true } : {}),
+              ...(owner ? { draftOf: owner, ...(b.name === draft ? { yours: true } : {}) } : {}),
+              ...(PROTECTED_BRANCHES.has(b.name) ? { authorToolsOnly: true } : {}),
+            };
+          }),
         };
       },
     },
@@ -549,10 +630,10 @@ export function makeTools({ createGitHub, newBookFiles, slugify, fetch: fetchImp
         required: ["repo"],
       },
       annotations: { readOnlyHint: true },
-      async handler({ repo, branch = MANUSCRIPT, folder = "" }, { env }) {
+      async handler({ repo, branch: asked, folder = "" }, { env }) {
         const gh = github(env);
         checkRepo(repo);
-        checkBranchName(branch);
+        const branch = await readBranch(env, gh, repo, asked);
         await requireBranch(gh, repo, branch);
         const { files } = await gh.branchFiles(repo, branch);
         const prefix = folder ? `${String(folder).replace(/^\/+|\/+$/g, "")}/` : "";
@@ -560,8 +641,8 @@ export function makeTools({ createGitHub, newBookFiles, slugify, fetch: fetchImp
           .filter(([path]) => path.startsWith(prefix))
           .map(([path, info]) => ({ path, size: info.size }));
         return paths.length > MAX_LIST
-          ? { files: paths.slice(0, MAX_LIST), note: `Showing ${MAX_LIST} of ${paths.length} files; pass a folder to narrow it.` }
-          : { files: paths };
+          ? { branch, files: paths.slice(0, MAX_LIST), note: `Showing ${MAX_LIST} of ${paths.length} files; pass a folder to narrow it.` }
+          : { branch, files: paths };
       },
     },
     {
@@ -574,10 +655,11 @@ export function makeTools({ createGitHub, newBookFiles, slugify, fetch: fetchImp
         required: ["repo", "path"],
       },
       annotations: { readOnlyHint: true },
-      async handler({ repo, path, branch = MANUSCRIPT }, { env }) {
+      async handler({ repo, path, branch: asked }, { env }) {
+        const gh = github(env);
         checkRepo(repo);
-        checkBranchName(branch);
-        const file = await github(env).fileAt(repo, String(path || ""), branch);
+        const branch = await readBranch(env, gh, repo, asked);
+        const file = await gh.fileAt(repo, String(path || ""), branch);
         if (!file) throw new ToolError(`${repo} has no file ${path} on ${branch}.`);
         if (file.text.length > MAX_TEXT) {
           return { path, branch, sha: file.sha, truncated: true, text: file.text.slice(0, MAX_TEXT) };
@@ -595,7 +677,7 @@ export function makeTools({ createGitHub, newBookFiles, slugify, fetch: fetchImp
         properties: {
           repo: repoArg,
           reference: { type: "string", description: 'A reference file the guide names, such as "footnotes" or "references/footnotes.md".' },
-          branch: branchArg("The branch to read from."),
+          branch: { type: "string", description: `The branch to read from. Defaults to ${MANUSCRIPT}, where Author Tools keeps the guide current.` },
         },
         required: ["repo"],
       },
@@ -603,7 +685,7 @@ export function makeTools({ createGitHub, newBookFiles, slugify, fetch: fetchImp
       async handler({ repo, reference, branch = MANUSCRIPT }, { env }) {
         const gh = github(env);
         checkRepo(repo);
-        checkBranchName(branch);
+        checkBranchName(branch); // the guide Author Tools keeps current is the manuscript's
         if (reference) {
           const name = String(reference).replace(/^references\//, "").replace(/\.md$/, "");
           if (!/^[a-z0-9-]{1,80}$/.test(name)) throw new ToolError(`"${reference}" isn't a reference name, such as "footnotes".`);
@@ -619,57 +701,128 @@ export function makeTools({ createGitHub, newBookFiles, slugify, fetch: fetchImp
       },
     },
     {
-      name: "create_branch",
-      title: "Create a working branch",
-      description: `Creates a branch for new work, starting from ${MANUSCRIPT} (or another branch).`,
+      name: "draft_status",
+      title: "Check your author's draft",
+      description:
+        `Returns your author's draft of a book (draft-<their GitHub login>, the only branch you write to), making it from ${MANUSCRIPT} if they ` +
+        `have none yet, and how it stands against ${MANUSCRIPT}: ahead (saves the manuscript doesn't have yet), behind (co-authors' writing added ` +
+        `to the manuscript since), changed (files this draft changed), incoming (files sync_draft would bring in) and conflicts (files both changed). ` +
+        "Call it before starting work on a book with co-authors.",
+      inputSchema: { type: "object", properties: { repo: repoArg }, required: ["repo"] },
+      async handler({ repo }, { env }) {
+        const gh = github(env);
+        checkRepo(repo);
+        const { branch, created } = await writeBranch(env, gh, repo);
+        const status = await draftCall(() => drafts.draftStatus(gh, repo, branch));
+        if (created) await logActivity(env, { tool: "draft_status", repo, branch, created: true });
+        return { repo, ...status, ...(created ? { created: true } : {}), preview: previewLink(repo, branch) };
+      },
+    },
+    {
+      name: "sync_draft",
+      title: "Bring the manuscript into your author's draft",
+      description:
+        `Brings writing that co-authors added to ${MANUSCRIPT} into your author's draft, file by file. Files only ${MANUSCRIPT} changed come in. ` +
+        `Files both changed are conflicts: nothing is written, and they're returned. Settle each with choices: "theirs" takes ${MANUSCRIPT}'s ` +
+        'version, "mine" keeps the draft\'s. To combine both, read each version (read_file with branch manuscript), write the combined text to ' +
+        'the draft with write_file, then call again with "mine" for that file. Never merges into the manuscript: the author does that in Author Tools.',
       inputSchema: {
         type: "object",
         properties: {
           repo: repoArg,
-          branch: { type: "string", description: 'The new branch\'s name, such as "draft/chapter-3".' },
-          from: branchArg("The branch to start from."),
+          choices: {
+            type: "object",
+            additionalProperties: { type: "string", enum: ["mine", "theirs"] },
+            description: 'For each conflicting file, "mine" or "theirs", such as { "chapters/03-loops.md": "mine" }.',
+          },
+          ai: AI_ARG,
         },
-        required: ["repo", "branch"],
+        required: ["repo"],
       },
-      async handler({ repo, branch, from = MANUSCRIPT }, { env }) {
+      async handler({ repo, choices, ai }, { env }) {
         const gh = github(env);
         checkRepo(repo);
-        checkWorkingBranch(branch);
-        checkBranchName(from);
-        if (await gh.headSha(repo, branch)) throw new ToolError(`${repo} already has a branch ${branch}; write to it, or choose another name.`);
-        const head = await requireBranch(gh, repo, from);
-        await gh.setBranch(repo, branch, head);
-        await logActivity(env, { tool: "create_branch", repo, branch, from });
-        return { repo, branch, from, commit: head };
+        const settled = checkChoices(choices);
+        const { branch } = await writeBranch(env, gh, repo);
+        const result = await draftCall(() => drafts.syncDraft(gh, repo, branch, { choices: settled, label: branch }));
+        if (result.status === "updated") {
+          await logActivity(env, { tool: "sync_draft", repo, branch, commit: result.commit, files: result.files.slice(0, 50) });
+          for (const path of result.files.filter((p) => p.endsWith(".md")).slice(0, 5)) {
+            await announce(env, AI_EDITED, { repo, branch, path, commit: result.commit, action: "write", ...(cleanAiName(ai) ? { ai: cleanAiName(ai) } : {}) });
+          }
+        }
+        return {
+          repo,
+          branch,
+          ...result,
+          ...(result.status === "conflict"
+            ? { note: `These files changed in both your author's draft and ${MANUSCRIPT}. Settle each with choices ("mine" or "theirs"), or combine them by hand first.` }
+            : {}),
+        };
+      },
+    },
+    {
+      name: "draft_versions",
+      title: "List the draft's saved versions",
+      description: "Lists the saved versions (commits) of your author's draft, newest first, with their ids for restore_version. Or of another branch, to read.",
+      inputSchema: { type: "object", properties: { repo: repoArg, branch: branchArg("The branch."), count: { type: "integer", description: "How many, up to 100. Defaults to 30." } }, required: ["repo"] },
+      annotations: { readOnlyHint: true },
+      async handler({ repo, branch: asked, count = 30 }, { env }) {
+        const gh = github(env);
+        checkRepo(repo);
+        const branch = await readBranch(env, gh, repo, asked);
+        await requireBranch(gh, repo, branch);
+        const n = Number.isInteger(count) ? Math.min(Math.max(count, 1), 100) : 30;
+        return { repo, branch, versions: await drafts.versions(gh, repo, branch, n) };
+      },
+    },
+    {
+      name: "restore_version",
+      title: "Restore a saved version of the draft",
+      description:
+        "Makes your author's draft hold the files of one of its saved versions again (an id from draft_versions), as a new save on top: " +
+        "nothing is lost, and the restore can itself be undone the same way. Ask the author before restoring.",
+      inputSchema: {
+        type: "object",
+        properties: { repo: repoArg, version: { type: "string", description: "The version's id (sha) from draft_versions." }, ai: AI_ARG },
+        required: ["repo", "version"],
+      },
+      async handler({ repo, version }, { env }) {
+        const gh = github(env);
+        checkRepo(repo);
+        const { branch } = await writeBranch(env, gh, repo);
+        const result = await draftCall(() => drafts.restoreVersion(gh, repo, branch, version, { label: branch }));
+        if (result.status === "restored") await logActivity(env, { tool: "restore_version", repo, branch, version, commit: result.commit });
+        return { repo, branch, ...result, preview: previewLink(repo, branch) };
       },
     },
     {
       name: "write_file",
       title: "Write a file",
       description:
-        `Creates or replaces one text file on a working branch, as one commit. To change a file, pass the sha read_file returned; ` +
-        `the write is refused if the file changed since. To create a file, leave sha out. Not allowed on ${MANUSCRIPT}, site, published or audio, ` +
-        `or under ${PROTECTED_FOLDERS.join(" or ")}.`,
+        `Creates or replaces one text file in your author's draft of a book, as one save (commit); the draft is made from ${MANUSCRIPT} the ` +
+        `first time. To change a file, pass the sha read_file returned; the write is refused if the file changed since. To create a file, ` +
+        `leave sha out. Only your author's draft can be written, never ${MANUSCRIPT} or a co-author's draft, and nothing under ` +
+        `${PROTECTED_FOLDERS.join(" or ")}.`,
       inputSchema: {
         type: "object",
         properties: {
           repo: repoArg,
-          branch: { type: "string", description: "The working branch." },
+          branch: draftArg,
           path: { type: "string", description: "The file's path, such as chapters/03-loops.md." },
           text: { type: "string", description: "The file's whole new text." },
           sha: { type: "string", description: "The sha read_file returned. Leave out to create a new file." },
           message: { type: "string", description: "The commit message." },
           ai: AI_ARG,
         },
-        required: ["repo", "branch", "path", "text"],
+        required: ["repo", "path", "text"],
       },
-      async handler({ repo, branch, path, text, sha, message, ai }, { env }) {
+      async handler({ repo, branch: asked, path, text, sha, message, ai }, { env }) {
         const gh = github(env);
         checkRepo(repo);
-        checkWorkingBranch(branch);
         checkWritablePath(path);
         if (typeof text !== "string") throw new ToolError("text is required: the file's whole new text.");
-        await requireBranch(gh, repo, branch);
+        const { branch } = await writeBranch(env, gh, repo, asked);
         const result = await gh.commitToBranch(repo, branch, async ({ files }) => {
           const current = files[path]?.sha || null;
           if ((sha || null) !== current) {
@@ -692,25 +845,24 @@ export function makeTools({ createGitHub, newBookFiles, slugify, fetch: fetchImp
     {
       name: "delete_file",
       title: "Delete a file",
-      description: `Deletes one file from a working branch, as one commit. Pass the sha read_file returned. The same branches and folders as write_file are off limits.`,
+      description: `Deletes one file from your author's draft of a book, as one save (commit). Pass the sha read_file returned. Like write_file, only your author's draft can be changed.`,
       inputSchema: {
         type: "object",
         properties: {
           repo: repoArg,
-          branch: { type: "string", description: "The working branch." },
+          branch: draftArg,
           path: { type: "string", description: "The file's path." },
           sha: { type: "string", description: "The sha read_file returned." },
           message: { type: "string", description: "The commit message." },
           ai: AI_ARG,
         },
-        required: ["repo", "branch", "path", "sha"],
+        required: ["repo", "path", "sha"],
       },
-      async handler({ repo, branch, path, sha, message, ai }, { env }) {
+      async handler({ repo, branch: asked, path, sha, message, ai }, { env }) {
         const gh = github(env);
         checkRepo(repo);
-        checkWorkingBranch(branch);
         checkWritablePath(path);
-        await requireBranch(gh, repo, branch);
+        const { branch } = await writeBranch(env, gh, repo, asked);
         const result = await gh.commitToBranch(repo, branch, async ({ files }) => {
           const current = files[path]?.sha || null;
           if (!current) throw new ToolError(`${path} doesn't exist on ${branch}.`);
@@ -735,19 +887,19 @@ export function makeTools({ createGitHub, newBookFiles, slugify, fetch: fetchImp
         type: "object",
         properties: {
           repo: repoArg,
-          branch: { type: "string", description: "The branch you're working on." },
+          branch: branchArg("The branch you're working on."),
           path: { type: "string", description: "The chapter file, such as chapters/03-joins.md." },
           text: { type: "string", description: "The paragraph, or its first sentence or so: Author Tools finds it by its words." },
           note: { type: "string", description: 'A few words on what you\'re doing, such as "adding an example with real tables".' },
           ai: AI_ARG,
           done: { type: "boolean", description: "True when you're finished with this passage or the whole job, to clear the highlight." },
         },
-        required: ["repo", "branch", "path"],
+        required: ["repo", "path"],
       },
       annotations: { readOnlyHint: true },
-      async handler({ repo, branch, path, text: passage, note, done, ai }, { env }) {
+      async handler({ repo, branch: asked, path, text: passage, note, done, ai }, { env }) {
         checkRepo(repo);
-        checkBranchName(branch);
+        const branch = await readBranch(env, github(env), repo, asked);
         if (typeof path !== "string" || !path || path.length > 300 || path.includes("..")) throw new ToolError("path is the chapter file, such as chapters/03-joins.md.");
         const body = {
           repo,
@@ -805,12 +957,12 @@ export function makeTools({ createGitHub, newBookFiles, slugify, fetch: fetchImp
         "when the build takes longer. Otherwise it returns a link to give the author, which opens the branch and builds the preview.",
       inputSchema: {
         type: "object",
-        properties: { repo: repoArg, branch: { type: "string", description: "The branch to preview." }, ai: AI_ARG },
-        required: ["repo", "branch"],
+        properties: { repo: repoArg, branch: branchArg("The branch to preview: any branch can be previewed."), ai: AI_ARG },
+        required: ["repo"],
       },
-      async handler({ repo, branch, ai }, { env }) {
+      async handler({ repo, branch: asked, ai }, { env }) {
         checkRepo(repo);
-        checkBranchName(branch);
+        const branch = await readBranch(env, github(env), repo, asked);
         const link = previewLink(repo, branch);
         const channel = authorToolsChannel(env);
         const presence = channel ? await channel.presence().catch(() => null) : null;

@@ -44,8 +44,9 @@ keeps none of it.
 
 ## How it works
 
-1. The author's assistant pushes work to a branch of the book repo. In the author app the author previews it (the
-   same build as publishing, in the browser) and merges it into `manuscript`.
+1. Each author of a book has one draft (`draft-<GitHub login>`), where they and their assistant write. In the author
+   app the author previews it (the same build as publishing, in the browser) and adds it to `manuscript`, the book
+   as a whole; only the manuscript is staged and published ([author.md](author.md#drafts-and-the-manuscript)).
 2. **Publish** builds `manuscript` and puts it on a website in the author's own useMyCloud hub (the hub's websites,
    through the SDK's `cloud.websites`), at an address the page shows: that is where readers find the book. The same
    build replaces the book's `site` branch (with a `build.json` saying what it was built from).
