@@ -1446,14 +1446,14 @@ async function startAssistant() {
         },
         log,
         // What the author is viewing, when the AI asks (its current_view tool).
-        describe: async (ai, { controls = false, html = false, htmlFrom = 0 } = {}) => {
+        describe: async (ai, { controls = false, html = false, htmlFrom = 0, selector = "" } = {}) => {
           noteAiContact(
             html ? "Read this page's HTML" : controls ? "Looked at what you're viewing and the controls on screen" : "Looked at what you're viewing",
             ai,
           );
           const view = await describeView();
           if (controls) view.controls = pageControl.listControls();
-          if (html) Object.assign(view, pageHtml(document, { from: htmlFrom }));
+          if (html) Object.assign(view, pageHtml(document, { from: htmlFrom, selector }));
           return view;
         },
         // Using a control on this page as the author would (its use_page tool).
