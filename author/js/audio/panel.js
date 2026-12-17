@@ -1,14 +1,33 @@
-// The Audio step: a book's narration clips, listed in book order from the
-// staged build's clip-order.json, each with an Upload button; the commit
-// queue for the audio branch; and the bridge to the VoiceWave Narration
-// extension. Moved
-// from the retired audio-manager app, which this page replaces (the
-// extension still finds it by the availabooks-audio-manager meta tag).
+// The Narration tab: the manuscript's clips in reading order, chapter by chapter, each with Play and Upload; a
+// selection (the whole book or a chapter, missing or all, headings or body) for uploading many recordings at
+// once and for the script to record them from; the book's pronunciation list; the recordings nothing uses any
+// more; the commit queue for the audio branch; and the bridge the narration extensions call. Moved from the
+// retired audio-manager app, which this page replaces (the extensions still find it by the
+// availabooks-audio-manager meta tag).
+//
+// Recording is the author's to do however she likes. A narration helper extension, when installed, adds making
+// clips to the same selection (js/audio/providers.js); nothing here depends on one.
 
-import { AUDIO_BRANCH, CLIPS_FILE, CLIP_NAME, MANUSCRIPT_BRANCH, SITE_BRANCH, parseClips, bytesFromBase64 } from "../github.js";
+import { AUDIO_BRANCH, CLIPS_FILE, CLIP_NAME, MANUSCRIPT_BRANCH, PUBLISHED_BRANCH, SITE_BRANCH, parseClips, bytesFromBase64 } from "../github.js";
 import { withNarrationVoice } from "../book-config.js";
 import { addPending, allPending, removePending, markPendingError } from "./queue.js";
 import { looksLikeMp3, durationMs } from "./mp3.js";
+import { CLIP_ORDER_FILE, manuscriptOrder, parseOrder } from "./clip-source.js";
+import {
+  CLIP_ID,
+  chaptersOf,
+  clipIds,
+  describeSelection,
+  matchUploads,
+  partOf,
+  scriptCsv,
+  scriptText,
+  selectClips,
+  unusedClips,
+  wordsById,
+  wordsOf,
+} from "./selection.js";
+import { PRONUNCIATIONS_FILE, pronunciationEntries, pronunciationProblem } from "./speech.js";
 
 // Clips gather for this long before a commit, so a run makes a commit every
 // few clips instead of one per clip. Uploads from this page commit at once.
@@ -16,13 +35,10 @@ const BATCH_WAIT_MS = 20000;
 const BATCH_MAX = 25;
 const COMMIT_CHECK_MS = 3000;
 const CLIP_PAGE = 300;
-// Written by the build (build/build.js): every chapter's clips in reading order.
-const CLIP_ORDER_FILE = "clip-order.json";
 
 // JSON files the extension may read and write on a book's audio branch.
 const NARRATION_FILE = "narration.json";
-const JSON_FILES = new Set([NARRATION_FILE, "pronunciations.json"]);
-const CLIP_ID = /^[0-9a-z]{4,12}(?:-[0-9]+)?$/;
+const JSON_FILES = new Set([NARRATION_FILE, PRONUNCIATIONS_FILE]);
 const CHANNEL = "availabooks-audio";
 
 const $ = (id) => document.getElementById(id);
@@ -52,13 +68,21 @@ export function createAudioPanel(app) {
     files: {},
     clips: {},
     narration: null, // narration.json: the voices the extension uses for this book
-    order: null, // the staged build's clip-order.json: { commit, chapters: [{ page, title, clips: [{ id, text }] }] }
+    order: null, // the manuscript's clip-order.json: { commit, chapters: [{ page, title, clips: [{ id, text, say, voice }] }] }
+    orderFrom: null, // "staged" or "built"
+    orderError: null, // why the manuscript's clips couldn't be listed
+    loadingOrder: false,
+    staged: null, // the site branch's clip-order.json
+    published: null, // the published branch's clip-order.json
     branchExists: false,
     pending: [],
     committing: false,
     forceCommit: false,
     clipLimit: CLIP_PAGE,
-    selected: new Set(),
+    selected: new Set(), // committed clips ticked for deleting
+    collapsed: new Set(), // chapter indexes folded shut in the list
+    selection: { chapter: null, which: "missing", heading: true, body: true },
+    pron: { entries: [], version: null, loaded: false, dirty: false },
     extensionConnected: false,
   };
 
@@ -67,9 +91,16 @@ export function createAudioPanel(app) {
   async function show(repo) {
     if (state.repo !== repo) {
       state.selected.clear();
+      state.collapsed.clear();
       state.clipLimit = CLIP_PAGE;
+      state.selection = { chapter: null, which: "missing", heading: true, body: true };
       $("clip-filter").value = "";
+      $("upload-report").hidden = true;
       state.order = null;
+      state.orderError = null;
+      state.staged = null;
+      state.published = null;
+      state.pron = { entries: [], version: null, loaded: false, dirty: false };
     }
     state.repo = repo;
     $("repo-branch-link").href = `https://github.com/${repo}/tree/${AUDIO_BRANCH}`;
@@ -79,30 +110,72 @@ export function createAudioPanel(app) {
 
   async function refresh() {
     const repo = state.repo;
-    if (!repo || !app.gh()) return;
+    const gh = app.gh();
+    if (!repo || !gh) return;
     $("repo-summary").textContent = "Loading…";
     try {
-      const [{ files, commitSha }, orderFile] = await Promise.all([
-        app.gh().branchFiles(repo, AUDIO_BRANCH),
-        app.gh().fileAt(repo, CLIP_ORDER_FILE, SITE_BRANCH).catch(() => null),
+      const [{ files, commitSha }, stagedFile, publishedFile] = await Promise.all([
+        gh.branchFiles(repo, AUDIO_BRANCH),
+        gh.fileAt(repo, CLIP_ORDER_FILE, SITE_BRANCH).catch(() => null),
+        gh.fileAt(repo, CLIP_ORDER_FILE, PUBLISHED_BRANCH).catch(() => null),
       ]);
-      const clips = files[CLIPS_FILE] ? parseClips(await app.gh().blobText(repo, files[CLIPS_FILE].sha)) : {};
-      const narration = files[NARRATION_FILE] ? parseJson(await app.gh().blobText(repo, files[NARRATION_FILE].sha)) : null;
+      const clips = files[CLIPS_FILE] ? parseClips(await gh.blobText(repo, files[CLIPS_FILE].sha)) : {};
+      const narration = files[NARRATION_FILE] ? parseJson(await gh.blobText(repo, files[NARRATION_FILE].sha)) : null;
+      const pron = files[PRONUNCIATIONS_FILE] ? parseJson(await gh.blobText(repo, files[PRONUNCIATIONS_FILE].sha)) : null;
       if (state.repo !== repo) return;
       state.files = files;
       state.clips = clips;
       state.narration = narration;
-      const order = orderFile ? parseJson(orderFile.text) : null;
-      state.order = Array.isArray(order?.chapters) ? order : null;
+      state.staged = stagedFile ? parseOrder(stagedFile.text) : null;
+      state.published = publishedFile ? parseOrder(publishedFile.text) : null;
       state.branchExists = Boolean(commitSha);
+      if (!state.pron.dirty) {
+        state.pron = { entries: pronunciationEntries(pron), version: files[PRONUNCIATIONS_FILE]?.sha || null, loaded: true, dirty: false };
+      }
     } catch (err) {
       $("repo-summary").textContent = err.message;
       log(err.message, "err");
       return;
     }
-    renderSummary();
-    renderClips();
+    renderAll();
     await refreshPending();
+    await loadOrder(repo);
+  }
+
+  /** The manuscript's clips: the staged list when it's current, else a build of the manuscript here. */
+  async function loadOrder(repo) {
+    state.loadingOrder = true;
+    state.orderError = null;
+    renderClipSource();
+    try {
+      const { order, from } = await manuscriptOrder({
+        gh: app.gh(),
+        repo,
+        staged: state.staged,
+        progress: (text) => {
+          if (state.repo === repo && state.loadingOrder) $("clip-source").textContent = text;
+        },
+      });
+      if (state.repo !== repo) return;
+      state.order = order;
+      state.orderFrom = from;
+    } catch (err) {
+      if (state.repo !== repo) return;
+      state.orderError = err.message;
+      log(`Couldn't list the manuscript's clips: ${err.message}`, "err");
+    } finally {
+      if (state.repo === repo) state.loadingOrder = false;
+    }
+    renderAll();
+  }
+
+  function renderAll() {
+    renderSummary();
+    renderChapterChoice();
+    renderSelection();
+    renderClips();
+    renderPronunciations();
+    renderUnused();
   }
 
   function committedIds() {
@@ -113,13 +186,20 @@ export function createAudioPanel(app) {
       .sort();
   }
 
+  /** Clip ids with audio: committed, or waiting in this page to be. */
+  function audioIds() {
+    const ids = new Set(committedIds());
+    for (const clip of state.pending) if (clip.repo === state.repo) ids.add(clip.id);
+    return ids;
+  }
+
   function renderSummary() {
     const ids = committedIds();
     const bytes = ids.reduce((sum, id) => sum + (state.files[`${id}.mp3`]?.size || 0), 0);
     const ms = ids.reduce((sum, id) => sum + (state.clips[id]?.ms || 0), 0);
-    const inBook = bookClipIds();
+    const inBook = state.order ? clipIds(state.order) : [];
     const have = new Set(ids);
-    const coverage = inBook.length ? `${inBook.filter((id) => have.has(id)).length} of the book's ${inBook.length} clips have audio. ` : "";
+    const coverage = inBook.length ? `${inBook.filter((id) => have.has(id)).length} of the manuscript's ${inBook.length} clips have audio. ` : "";
     $("repo-summary").textContent =
       coverage +
       (state.branchExists
@@ -145,65 +225,119 @@ export function createAudioPanel(app) {
       if (other.length) {
         parts.push(`${other.length} clip${other.length === 1 ? " was" : "s were"} made with a different voice; type a voice's name in the filter below to see which.`);
       }
-    } else if (state.branchExists) {
-      parts.push("No voices saved for this book yet.");
     }
     $("narration-voices").textContent = parts.join(" ");
   }
 
-  /** The staged book's clip ids, in book order. */
-  function bookClipIds() {
-    return (state.order?.chapters || []).flatMap((chapter) => (chapter.clips || []).map((clip) => clip.id));
-  }
-
-  /**
-   * The list as groups: each chapter of the staged book with its clips, then
-   * the audio branch's clips the book doesn't use. Without clip-order.json
-   * (not staged since it was added), just the audio branch's clips by id.
-   */
-  function clipGroups() {
-    const listed = new Set();
-    const groups = [];
-    for (const chapter of state.order?.chapters || []) {
-      const clips = (chapter.clips || []).filter((clip) => CLIP_ID.test(clip.id || ""));
-      for (const clip of clips) listed.add(clip.id);
-      groups.push({ title: chapter.title || chapter.page, clips });
-    }
-    const extra = committedIds().filter((id) => !listed.has(id));
-    if (extra.length) {
-      groups.push({
-        title: state.order ? "On the audio branch, but not in the staged book" : "On the audio branch",
-        extra: Boolean(state.order),
-        clips: extra.map((id) => ({ id, text: "" })),
-      });
-    }
-    return groups;
-  }
-
   function renderClipSource() {
     const order = state.order;
-    $("clip-source").textContent = order
-      ? `In book order, from the staged copy${order.commit ? ` (manuscript ${String(order.commit).slice(0, 7)})` : ""}. ` +
-        "After changing the book, stage it again to update this list."
-      : "Stage the book (step 6) to list its clips in book order, each with its words. Until then, these are the clips " +
-        "already on the audio branch, by id. (A book with narration off has no clips to list.)";
+    const text = state.loadingOrder && !order
+      ? "Reading the manuscript's clips…"
+      : state.orderError
+        ? `Couldn't list the manuscript's clips: ${state.orderError} Until it builds, these are the clips already on the audio branch, by id.`
+        : order
+          ? `The manuscript's clips${order.commit ? ` (${String(order.commit).slice(0, 7)})` : ""}, in reading order. ` +
+            "Only the manuscript is narrated: add a draft to it to narrate new writing."
+          : "";
+    $("clip-source").textContent = text;
+  }
+
+  // ----- Choosing clips ----------------------------------------------------------------
+
+  function renderChapterChoice() {
+    const select = $("sel-chapter");
+    const chapters = chaptersOf(state.order);
+    const wanted = state.selection.chapter;
+    select.innerHTML = "";
+    select.append(new Option("The whole book", ""));
+    for (const chapter of chapters) select.append(new Option(chapter.title, String(chapter.index)));
+    if (wanted !== null && !chapters[wanted]) state.selection.chapter = null;
+    select.value = state.selection.chapter === null ? "" : String(state.selection.chapter);
+    select.disabled = !state.order;
+  }
+
+  /** The clips the selection takes, in reading order. */
+  function selectedClips() {
+    if (!state.order) return [];
+    const have = audioIds();
+    return selectClips(state.order, state.selection, (id) => have.has(id));
+  }
+
+  function renderSelection() {
+    const clips = selectedClips();
+    const chapters = chaptersOf(state.order);
+    const title = state.selection.chapter === null ? "" : chapters[state.selection.chapter]?.title;
+    const ready = Boolean(state.order);
+    $("sel-summary").textContent = ready
+      ? describeSelection(state.selection, clips.length, title)
+      : state.orderError ? "Choosing clips needs the manuscript's clip list." : "Reading the manuscript's clips…";
+    for (const id of ["script-copy", "script-txt", "script-csv"]) $(id).disabled = !ready || clips.length === 0;
+    $("upload-several").disabled = !ready;
+  }
+
+  function selectionChanged() {
+    state.clipLimit = CLIP_PAGE;
+    renderSelection();
+    renderClips();
+  }
+
+  $("sel-chapter").addEventListener("change", () => {
+    const value = $("sel-chapter").value;
+    state.selection.chapter = value === "" ? null : Number(value);
+    if (state.selection.chapter !== null) state.collapsed.delete(state.selection.chapter);
+    selectionChanged();
+  });
+  for (const radio of document.querySelectorAll('input[name="sel-which"]')) {
+    radio.addEventListener("change", () => {
+      if (radio.checked) state.selection.which = radio.value;
+      selectionChanged();
+    });
+  }
+  $("sel-heading").addEventListener("change", () => {
+    state.selection.heading = $("sel-heading").checked;
+    selectionChanged();
+  });
+  $("sel-body").addEventListener("change", () => {
+    state.selection.body = $("sel-body").checked;
+    selectionChanged();
+  });
+
+  // ----- The list ----------------------------------------------------------------------
+
+  /**
+   * The list as groups: each chapter of the manuscript with the clips the selection takes. Without the
+   * manuscript's list (still loading, or it didn't build), the audio branch's clips by id.
+   */
+  function clipGroups() {
+    if (!state.order) {
+      const ids = committedIds();
+      return ids.length ? [{ title: "On the audio branch", clips: ids.map((id) => ({ id, text: "" })), all: ids.length }] : [];
+    }
+    const picked = selectedClips();
+    return chaptersOf(state.order)
+      .map((chapter) => ({
+        index: chapter.index,
+        title: chapter.title,
+        all: chapter.clips.length,
+        recorded: chapter.clips.filter((clip) => state.files[`${clip.id}.mp3`]).length,
+        clips: picked.filter((clip) => clip.chapter === chapter.index),
+      }))
+      .filter((group) => group.clips.length);
   }
 
   function renderClips() {
     renderClipSource();
     const filter = $("clip-filter").value.trim().toLowerCase();
-    const missingOnly = $("clip-missing-only").checked;
     const committed = new Set(committedIds());
     const pending = new Map(state.pending.filter((clip) => clip.repo === state.repo).map((clip) => [clip.id, clip]));
     const matches = (clip) =>
-      (!missingOnly || (!committed.has(clip.id) && !pending.has(clip.id))) &&
-      (!filter ||
-        clip.id.includes(filter) ||
-        (clip.text || "").toLowerCase().includes(filter) ||
-        (state.clips[clip.id]?.voice || "").toLowerCase().includes(filter));
+      !filter ||
+      clip.id.includes(filter) ||
+      wordsOf(clip).toLowerCase().includes(filter) ||
+      (state.clips[clip.id]?.voice || "").toLowerCase().includes(filter);
 
     const groups = clipGroups();
-    const total = new Set(groups.flatMap((group) => group.clips.map((clip) => clip.id))).size;
+    const total = groups.reduce((sum, group) => sum + group.clips.length, 0);
     $("clip-count").textContent = `(${total})`;
     const list = $("clip-list");
     list.innerHTML = "";
@@ -212,21 +346,9 @@ export function createAudioPanel(app) {
     for (const group of groups) {
       const clips = group.clips.filter(matches);
       if (!clips.length) continue;
-      const head = document.createElement("li");
-      head.className = "clip-chapter";
-      const recorded = group.clips.filter((clip) => committed.has(clip.id)).length;
-      head.textContent = group.extra || !state.order ? `${group.title} (${group.clips.length})` : `${group.title} · ${recorded} of ${group.clips.length} have audio`;
-      if (group.extra) {
-        const all = document.createElement("button");
-        all.className = "link-btn small";
-        all.textContent = "select all";
-        all.addEventListener("click", () => {
-          for (const clip of group.clips) state.selected.add(clip.id);
-          renderClips();
-        });
-        head.append(" ", all);
-      }
-      if (shown < state.clipLimit) list.appendChild(head);
+      const folded = group.index !== undefined && state.collapsed.has(group.index);
+      if (shown < state.clipLimit) list.appendChild(chapterHead(group, folded));
+      if (folded) continue;
       for (const clip of clips) {
         if (shown >= state.clipLimit) {
           hidden++;
@@ -236,17 +358,53 @@ export function createAudioPanel(app) {
         shown++;
       }
     }
-    if (!total) {
+    if (!list.children.length) {
       const li = document.createElement("li");
       li.className = "muted clip-chapter";
-      li.textContent = "No clips yet.";
+      li.textContent = state.order ? "No clips match. Choose other clips above." : state.loadingOrder ? "" : "No clips yet.";
       list.appendChild(li);
     }
     $("clip-more").hidden = hidden === 0;
     $("delete-selected").disabled = state.selected.size === 0;
   }
 
-  /** One clip's line: select (to delete), id, words and state, play, upload. */
+  /** A chapter's heading in the list: fold it, see its counts, or choose it above. */
+  function chapterHead(group, folded) {
+    const head = document.createElement("li");
+    head.className = "clip-chapter";
+    if (group.index === undefined) {
+      head.textContent = `${group.title} (${group.all})`;
+      return head;
+    }
+    const fold = document.createElement("button");
+    fold.className = "link-btn fold";
+    fold.textContent = `${folded ? "▸" : "▾"} ${group.title}`;
+    fold.setAttribute("aria-expanded", String(!folded));
+    fold.addEventListener("click", () => {
+      if (folded) state.collapsed.delete(group.index);
+      else state.collapsed.add(group.index);
+      renderClips();
+    });
+    const counts = document.createElement("span");
+    counts.className = "muted small";
+    counts.textContent = ` · ${group.recorded} of ${group.all} have audio`;
+    head.append(fold, counts);
+    if (state.selection.chapter !== group.index) {
+      const choose = document.createElement("button");
+      choose.className = "link-btn small";
+      choose.textContent = "choose this chapter";
+      choose.addEventListener("click", () => {
+        state.selection.chapter = group.index;
+        $("sel-chapter").value = String(group.index);
+        selectionChanged();
+        $("clip-choose").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
+      head.append(" ", choose);
+    }
+    return head;
+  }
+
+  /** One clip's line: select (to delete), id and part, words and state, play, upload. */
   function clipRow(clip, isCommitted, pendingClip) {
     const { id } = clip;
     const info = state.clips[id] || {};
@@ -267,12 +425,20 @@ export function createAudioPanel(app) {
     const idEl = document.createElement("span");
     idEl.className = "id";
     idEl.textContent = id;
+    if (state.order && clip.voice) {
+      const part = document.createElement("span");
+      part.className = `part part-${partOf(clip)}`;
+      part.textContent = partOf(clip) === "heading" ? "heading" : "body";
+      idEl.append(part);
+    }
     const body = document.createElement("span");
     body.className = "clip-body";
-    if (clip.text) {
+    const text = wordsOf(clip);
+    if (text) {
       const words = document.createElement("span");
       words.className = "words";
-      words.textContent = clip.text;
+      words.textContent = text;
+      words.title = text;
       body.appendChild(words);
     }
     const meta = document.createElement("span");
@@ -290,11 +456,10 @@ export function createAudioPanel(app) {
             .join(" · ")
         : "no audio yet";
     body.appendChild(meta);
-    const repo = state.repo;
     const play = pendingClip
       ? playButton(async () => pendingClip.bytes)
       : isCommitted
-        ? playButton(() => app.gh().blobBytes(repo, state.files[`${id}.mp3`].sha))
+        ? committedPlayButton(id)
         : document.createElement("span");
     const upload = document.createElement("button");
     upload.className = "small-btn";
@@ -303,6 +468,11 @@ export function createAudioPanel(app) {
     upload.addEventListener("click", () => chooseFileFor(id));
     li.append(box, idEl, body, play, upload);
     return li;
+  }
+
+  function committedPlayButton(id) {
+    const repo = state.repo;
+    return playButton(() => app.gh().blobBytes(repo, state.files[`${id}.mp3`].sha));
   }
 
   let playing = null;
@@ -345,10 +515,6 @@ export function createAudioPanel(app) {
     state.clipLimit = CLIP_PAGE;
     renderClips();
   });
-  $("clip-missing-only").addEventListener("change", () => {
-    state.clipLimit = CLIP_PAGE;
-    renderClips();
-  });
   $("clip-more").addEventListener("click", () => {
     state.clipLimit += CLIP_PAGE;
     renderClips();
@@ -357,16 +523,91 @@ export function createAudioPanel(app) {
   $("delete-selected").addEventListener("click", async () => {
     const ids = [...state.selected];
     if (!ids.length || !confirm(`Delete ${ids.length} clip(s) from ${state.repo}'s audio branch?`)) return;
+    await deleteClips(ids);
+    state.selected.clear();
+  });
+
+  /** Deletes clips from the audio branch in one commit, then lists the branch again. */
+  async function deleteClips(ids) {
     const repo = state.repo;
     $("delete-selected").disabled = true;
+    $("unused-delete").disabled = true;
     try {
+      await requireAccess(repo);
       await withCommitLock(() => app.gh().saveClips(repo, [], ids));
       log(`Deleted ${ids.length} clip(s) from ${repo}.`, "ok");
-      state.selected.clear();
     } catch (err) {
       log(`Couldn't delete: ${err.message}`, "err");
     }
     await refresh();
+  }
+
+  // ----- Recordings nothing uses -------------------------------------------------------------
+
+  /** The audio branch's clips that neither the manuscript nor the published edition uses. */
+  function unused() {
+    const manuscript = state.order && !state.loadingOrder && !state.orderError ? clipIds(state.order) : null;
+    return unusedClips(committedIds(), manuscript, state.published ? clipIds(state.published) : null);
+  }
+
+  function renderUnused() {
+    const { unused: ids, publishedOnly } = unused();
+    $("unused-card").hidden = ids.length === 0 && publishedOnly.length === 0;
+    const bytes = ids.reduce((sum, id) => sum + (state.files[`${id}.mp3`]?.size || 0), 0);
+    $("unused-count").textContent = ids.length ? `(${ids.length} · ${formatBytes(bytes)})` : "";
+    $("unused-delete").hidden = ids.length === 0;
+    $("unused-delete").disabled = false;
+    $("unused-delete").textContent = ids.length === 1 ? "Delete it" : `Delete all ${ids.length}`;
+    const words = wordsById([state.staged, state.published]);
+    const list = $("unused-list");
+    list.innerHTML = "";
+    for (const id of ids) {
+      const info = state.clips[id] || {};
+      const li = document.createElement("li");
+      const idEl = document.createElement("span");
+      idEl.className = "id";
+      idEl.textContent = id;
+      const body = document.createElement("span");
+      body.className = "clip-body";
+      const text = words.get(id);
+      const wordsEl = document.createElement("span");
+      wordsEl.className = text ? "words" : "words muted";
+      wordsEl.textContent = text || "(its words aren't in any list any more)";
+      if (text) wordsEl.title = text;
+      const meta = document.createElement("span");
+      meta.className = "meta";
+      meta.textContent = [
+        formatBytes(state.files[`${id}.mp3`]?.size || info.bytes || 0),
+        formatMs(info.ms),
+        info.voice || "",
+        info.added ? `added ${info.added}` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      body.append(wordsEl, meta);
+      const remove = document.createElement("button");
+      remove.className = "small-btn";
+      remove.textContent = "Delete";
+      remove.addEventListener("click", async () => {
+        if (!confirm(`Delete ${id}.mp3 from ${state.repo}'s audio branch? It stays in the branch's history.`)) return;
+        await deleteClips([id]);
+      });
+      li.append(document.createElement("span"), idEl, body, committedPlayButton(id), remove);
+      list.appendChild(li);
+    }
+    const note = $("published-only");
+    note.hidden = publishedOnly.length === 0;
+    note.textContent = publishedOnly.length
+      ? `${publishedOnly.length} more ${publishedOnly.length === 1 ? "recording is" : "recordings are"} no longer in the manuscript ` +
+        "but still in the published edition, so readers hear them. They can be deleted once the book is published again."
+      : "";
+  }
+
+  $("unused-delete").addEventListener("click", async () => {
+    const { unused: ids } = unused();
+    if (!ids.length) return;
+    if (!confirm(`Delete ${ids.length} unused clip${ids.length === 1 ? "" : "s"} from ${state.repo}'s audio branch? They stay in the branch's history.`)) return;
+    await deleteClips(ids);
   });
 
   // "Open the book": with the extension, it opens (or reuses) the book's tab and
@@ -428,12 +669,225 @@ export function createAudioPanel(app) {
     await refreshPending();
   });
 
+  // ----- Uploading many recordings at once ---------------------------------------------------
+  // Each file named "<clip id>.mp3" goes to that clip, whichever clips are chosen above: the names say where.
+
+  $("upload-several").addEventListener("click", () => $("upload-files").click());
+  $("upload-files").addEventListener("change", async (event) => {
+    const files = [...event.target.files];
+    event.target.value = "";
+    await uploadMany(files);
+  });
+
+  const dropZone = $("clip-choose");
+  dropZone.addEventListener("dragover", (event) => {
+    if (!state.order || ![...(event.dataTransfer?.types || [])].includes("Files")) return;
+    event.preventDefault();
+    dropZone.classList.add("dropping");
+  });
+  dropZone.addEventListener("dragleave", (event) => {
+    if (!dropZone.contains(event.relatedTarget)) dropZone.classList.remove("dropping");
+  });
+  dropZone.addEventListener("drop", async (event) => {
+    dropZone.classList.remove("dropping");
+    if (!state.order) return;
+    event.preventDefault();
+    await uploadMany([...(event.dataTransfer?.files || [])]);
+  });
+
+  async function uploadMany(files) {
+    const repo = state.repo;
+    if (!repo || !files.length || !state.order) return;
+    const report = $("upload-report");
+    const { matched, unmatched } = matchUploads(files.map((file) => file.name), clipIds(state.order));
+    const byName = new Map(files.map((file) => [file.name, file]));
+    const have = audioIds();
+    const replacing = matched.filter(({ id }) => have.has(id));
+    if (replacing.length && !confirm(`${replacing.length} of these clips already have audio. Replace ${replacing.length === 1 ? "it" : "them"}?`)) {
+      report.hidden = false;
+      report.textContent = "Nothing was uploaded.";
+      return;
+    }
+    const notMp3 = [];
+    let queued = 0;
+    for (const { name, id } of matched) {
+      const bytes = await byName.get(name).arrayBuffer();
+      if (!looksLikeMp3(bytes)) {
+        notMp3.push(name);
+        continue;
+      }
+      await addPending({ repo, id, bytes, ms: await durationMs(bytes), source: "upload" });
+      queued++;
+    }
+    const parts = [];
+    if (queued) parts.push(`${queued} recording${queued === 1 ? "" : "s"} queued; ${queued === 1 ? "it is" : "they are"} committed in a moment.`);
+    if (unmatched.length) {
+      parts.push(
+        `${unmatched.length} file${unmatched.length === 1 ? "" : "s"} didn't match a clip in the manuscript (a name must be a clip's id, ` +
+          `like the script's): ${unmatched.slice(0, 8).join(", ")}${unmatched.length > 8 ? "…" : ""}.`,
+      );
+    }
+    if (notMp3.length) parts.push(`Not MP3, so not saved: ${notMp3.join(", ")}.`);
+    report.hidden = false;
+    report.textContent = parts.join(" ") || "No files.";
+    if (queued) {
+      log(`Queued ${queued} recording(s) for ${repo}.`);
+      scheduleCommit(true);
+      await refreshPending();
+    }
+  }
+
+  // ----- The script for the chosen clips ---------------------------------------------------------
+
+  function script(format) {
+    const options = { chapters: chaptersOf(state.order), pronunciations: state.pron.entries, spoken: $("script-spoken").checked };
+    const clips = selectedClips();
+    return format === "csv" ? scriptCsv(clips, options) : scriptText(clips, options);
+  }
+
+  function scriptName(extension) {
+    const book = (state.repo || "book").split("/").pop();
+    const chapter = state.selection.chapter === null ? "book" : `chapter-${state.selection.chapter + 1}`;
+    return `${book}-${chapter}-${state.selection.which}-script.${extension}`;
+  }
+
+  function download(name, text, type) {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  $("script-copy").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(script("txt"));
+      log(`Copied the script for ${$("sel-summary").textContent}.`, "ok");
+    } catch (err) {
+      log(`Couldn't copy the script: ${err.message}`, "err");
+    }
+  });
+  $("script-txt").addEventListener("click", () => download(scriptName("txt"), script("txt"), "text/plain;charset=utf-8"));
+  $("script-csv").addEventListener("click", () => download(scriptName("csv"), `﻿${script("csv")}`, "text/csv;charset=utf-8"));
+
+  // ----- The pronunciation list (pronunciations.json on the audio branch) ---------------------------
+
+  function renderPronunciations() {
+    const { entries, loaded, dirty } = state.pron;
+    $("pron-count").textContent = loaded ? `(${entries.length})` : "";
+    $("pron-save").disabled = !dirty;
+    const list = $("pron-list");
+    list.innerHTML = "";
+    entries.forEach((entry, index) => {
+      const li = document.createElement("li");
+      const written = document.createElement("input");
+      written.value = entry.written;
+      written.placeholder = "As written";
+      written.setAttribute("aria-label", "As written");
+      const spoken = document.createElement("input");
+      spoken.value = entry.spoken;
+      spoken.placeholder = "As said";
+      spoken.setAttribute("aria-label", "As said");
+      const edited = () => {
+        state.pron.entries[index] = { written: written.value, spoken: spoken.value };
+        markPronDirty();
+      };
+      written.addEventListener("input", edited);
+      spoken.addEventListener("input", edited);
+      const find = document.createElement("button");
+      find.className = "small-btn";
+      find.textContent = "Find";
+      find.title = "Show the clips with this word";
+      find.addEventListener("click", () => findWord(written.value));
+      const remove = document.createElement("button");
+      remove.className = "icon-btn";
+      remove.textContent = "×";
+      remove.title = "Remove this word";
+      remove.addEventListener("click", () => {
+        state.pron.entries.splice(index, 1);
+        markPronDirty();
+        renderPronunciations();
+      });
+      li.append(written, document.createTextNode("→"), spoken, find, remove);
+      list.appendChild(li);
+    });
+  }
+
+  function markPronDirty() {
+    state.pron.dirty = true;
+    $("pron-save").disabled = false;
+    $("pron-status").textContent = "Not saved yet.";
+    $("pron-count").textContent = `(${state.pron.entries.length})`;
+  }
+
+  /** Shows every clip in the book with the word, recorded or not, so it can be recorded again. */
+  function findWord(word) {
+    if (!word.trim()) return;
+    state.selection = { chapter: null, which: "all", heading: true, body: true };
+    $("sel-chapter").value = "";
+    for (const radio of document.querySelectorAll('input[name="sel-which"]')) radio.checked = radio.value === "all";
+    $("sel-heading").checked = true;
+    $("sel-body").checked = true;
+    state.collapsed.clear();
+    $("clip-filter").value = word.trim();
+    selectionChanged();
+    $("clip-list").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  $("pron-add").addEventListener("click", () => {
+    state.pron.entries.push({ written: "", spoken: "" });
+    markPronDirty();
+    renderPronunciations();
+    const inputs = $("pron-list").querySelectorAll("input");
+    inputs[inputs.length - 2]?.focus();
+  });
+
+  $("pron-save").addEventListener("click", async () => {
+    const repo = state.repo;
+    const entries = state.pron.entries.map(({ written, spoken }) => ({ written: written.trim(), spoken: spoken.trim() }));
+    const problem = pronunciationProblem(entries);
+    if (problem) {
+      $("pron-status").textContent = problem;
+      return;
+    }
+    $("pron-save").disabled = true;
+    $("pron-status").textContent = "Saving…";
+    try {
+      await requireAccess(repo);
+      const data = { entries, updatedAt: new Date().toISOString() };
+      const result = await withCommitLock(() => app.gh().writeJson(repo, PRONUNCIATIONS_FILE, data, state.pron.version));
+      if (state.repo !== repo) return;
+      if (result.ok) {
+        state.pron = { entries, version: result.version, loaded: true, dirty: false };
+        $("pron-status").textContent = "Saved.";
+        log(`Saved ${repo}'s pronunciation list (${entries.length} words).`, "ok");
+      } else {
+        // Someone (or the narration extension) saved the list since it was loaded: show theirs, keep nothing lost.
+        const theirs = pronunciationEntries(result.conflict.data);
+        const mine = entries.filter((entry) => !theirs.some((other) => other.written === entry.written));
+        state.pron = { entries: [...theirs, ...mine], version: result.conflict.version, loaded: true, dirty: mine.length > 0 };
+        $("pron-status").textContent = mine.length
+          ? "The list was changed elsewhere since it was loaded. Here it is with your new words added; check it and save again."
+          : "The list was changed elsewhere since it was loaded; this is the saved list now.";
+      }
+    } catch (err) {
+      $("pron-status").textContent = `Couldn't save: ${err.message}`;
+      state.pron.dirty = true;
+    }
+    renderPronunciations();
+  });
+
   // ----- The commit queue -------------------------------------------------------------
 
   async function refreshPending() {
     state.pending = await allPending();
     renderPending();
-    if (state.repo) renderClips();
+    if (state.repo) {
+      // A clip waiting to commit has audio: the counts and what "missing" takes change with the queue.
+      renderSelection();
+      renderClips();
+    }
   }
 
   function renderPending() {

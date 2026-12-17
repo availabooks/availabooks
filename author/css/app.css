@@ -397,6 +397,81 @@ main {
   max-height: 75vh;
 }
 
+#clip-list li.clip-chapter .fold {
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+/* A clip's voice part, under its id. */
+.clip-list .part {
+  display: block;
+  font-family: inherit;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.clip-list .part-heading {
+  color: var(--accent);
+}
+
+/* Choose clips (js/audio/panel.js): the selection the list, uploads and the script follow. */
+.clip-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1.2rem;
+  margin: 0.4rem 0 0.2rem;
+}
+
+.clip-selection select {
+  font: inherit;
+  max-width: 22rem;
+  margin-left: 0.3rem;
+}
+
+.clip-selection .seg {
+  display: inline-flex;
+  gap: 0.8rem;
+}
+
+.sel-summary {
+  font-weight: 600;
+  margin: 0.5rem 0;
+}
+
+#clip-choose.dropping {
+  outline: 2px dashed var(--accent);
+  outline-offset: -4px;
+  background: var(--accent-soft);
+}
+
+#upload-report {
+  color: var(--ink);
+}
+
+/* Pronunciations: as written → as said. */
+.pron-list {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.pron-list li {
+  display: grid;
+  grid-template-columns: minmax(6rem, 1fr) auto minmax(8rem, 2fr) auto auto;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.2rem 0;
+}
+
+.pron-list input {
+  font: inherit;
+  min-width: 0;
+}
+
 .icon-btn {
   padding: 0.1rem 0.5rem;
 }

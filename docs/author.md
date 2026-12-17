@@ -193,10 +193,13 @@ Tools keeps the guide current. Adding to the manuscript is the author's button, 
   MessagePort, and the tab drops its link to Author Tools before the book loads.
 - **A book says it's a book.** A repository is listed when its `config.json` has a numeric top-level
   `"availabooksVersion"` (now `1`), not merely a `config.json`. The number leaves room to change the format later.
-- **The clip list comes from the build.** Clip ids are hashes of the words, so only the build knows which clips a
-  book has and in what order. It writes `clip-order.json` (each chapter's clips in reading order, with the start of
-  their words) into the site, and the Narration tab reads the staged copy's. Nothing extra is committed to the `audio`
-  branch, and the list always matches the book as staged; stage again after changing the book.
+- **The clip list comes from the build, and only the manuscript is narrated.** Clip ids are hashes of the words, so
+  only the build knows which clips a book has and in what order. It writes `clip-order.json` (each chapter's clips in
+  reading order, each with the start of its words, all it says (`say`), its voice part (`voice`: heading or body) and
+  `mid` for a part of a long paragraph) into the site. The Narration tab lists the manuscript's clips: the staged copy's
+  list when it was built from the manuscript as it is now, otherwise a build of the manuscript made in the page, so
+  narrating never waits for Stage. Drafts aren't narrated: clips are made for writing once it is in the manuscript.
+  Nothing extra is committed to the `audio` branch.
 - **The voices travel with the book.** The VoiceWave voices a book is narrated with are in its `config.json`
   (`"narration"`), not in the browser that made the clips, so anyone narrating the book uses the same ones. Page
   Narration reads and saves them on `manuscript` (what Stage builds) through Author Tools, so a change applies at once
@@ -280,6 +283,7 @@ Tools keeps the guide current. Adding to the manuscript is the author's button, 
 | 16 Dec | **Drafts on the site.** The overview, preview, chapter dialogs and Publish speak of "your draft", "bob's draft" and "the manuscript". The author's edits and new chapters go in their own draft, caught up with the manuscript first; a chapter a co-author's draft also changed says so. "Add it to the manuscript" (and Stage, for a draft) asks about files both changed in a side-by-side chooser. Co-authors' drafts are listed for preview; only their author adds them |
 | 16 Dec | **Publish has its own tab.** A book's tabs are Overview, Edit and Preview (was Preview and publish), Publish, Narration and Settings. The Publish screen used to be reached only from the preview's Publish button, under the Preview tab with a link back; now it is its own tab (the button still goes there). Addresses are unchanged: `#/book/<owner>/<repo>/preview` opens Edit and Preview and `/publish` opens Publish |
 | 16 Dec | **Version history.** A page under the overview lists your draft's saves, the published editions and the manuscript's history in plain words. Going back, or bringing an edition into your draft, adds a new save on top of your draft (so it can be undone there); the manuscript changes only when the draft is added |
+| 17 Dec | **The Narration tab narrates the manuscript, and recording stays the author's.** The tab lists the manuscript's clips chapter by chapter (folding, with counts), each with its words and part (heading or body); the staged list serves when it is current, otherwise the manuscript is built in the page. **Choose clips** (the whole book or a chapter; missing or all; headings, body or both) drives the list, **Upload recordings** (many files at once, or dropped, each going to the clip its name gives, `<id>.mp3`) and the **script** to record from (copy, .txt or .csv, as written or as spoken). The **pronunciation list** (`pronunciations.json`) is edited here, with Find. **Unused clips** lists recordings neither the manuscript nor the published edition uses, with Delete all; ones only the published edition still plays wait for the next publish. The build's `clip-order.json` now says what each clip narrates and in which voice, so a narration helper can make clips without the book's pages |
 
 ## Open questions
 
