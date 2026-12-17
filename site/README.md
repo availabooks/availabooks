@@ -5,7 +5,7 @@ static files on one Cloudflare Worker with **no script** (`wrangler.jsonc`), so 
 fits Cloudflare's Free plan however many people read.
 
 ```
-availabooks.org/                 home page, generated from catalog.json
+availabooks.org/                 home page (shelves by subject), generated from catalog.json; styles and images from site/assets/
 availabooks.org/catalog.json     the published books, for other tools
 availabooks.org/<slug>/          each book: its repo's `site` branch, built by Author Tools
 availabooks.org/dev/, /stable/   system files: runtime/system/ and runtime/stable/ in this repo

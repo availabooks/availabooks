@@ -1,0 +1,265 @@
+
+
+/* Tokens — brand.md §2. Don't add colors here that aren't in the guide. */
+:root {
+  --avb-ink: #1B2A4A;
+  --avb-ai: #C2662D;
+  --avb-ai-text: #A4521F;
+  --avb-tld: #7A8499;
+  --avb-navy-ground: #16233D;
+  --bg: #FFFFFF;
+  --surface: #F5F6F8;
+  --fg: #1A1F2B;
+  --muted: #5D6575;
+  --line: #DCE0E7;
+  --link: #1B2A4A;
+  /* Wordmark and text on the Navy ground always use the dark-mode values. */
+  --on-navy: #EEF1F7;
+  --on-navy-muted: #9AA6BE;
+  --on-navy-link: #C9D3E8;
+  --on-navy-ai: #F0995C;
+  /* Semantic state color (brand.md: success uses standard green, never Copper). */
+  --success: #15803D;
+  --font-serif: "Alegreya", Georgia, "Times New Roman", serif;
+  --font-sans: "Alegreya Sans", "Segoe UI", system-ui, sans-serif;
+  --radius-sm: 0.3rem;
+  --radius-md: 0.6rem;
+  --radius-lg: 1rem;
+  --shadow-sm: 0 1px 2px color-mix(in srgb, var(--avb-navy-ground) 8%, transparent);
+  --shadow-md: 0 12px 30px color-mix(in srgb, var(--avb-navy-ground) 12%, transparent);
+  --shadow-lg: 0 24px 60px color-mix(in srgb, var(--avb-navy-ground) 16%, transparent);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --avb-ink: #EEF1F7;
+    --avb-ai: #F0995C;
+    --avb-ai-text: #F0995C;
+    --avb-tld: #9AA6BE;
+    --bg: #12151C;
+    --surface: #1A1E27;
+    --fg: #E7EAF0;
+    --muted: #9AA2B2;
+    --line: #2C323F;
+    --link: #C9D3E8;
+    --success: #4ADE80;
+    --shadow-sm: none;
+    --shadow-md: none;
+    --shadow-lg: none;
+    color-scheme: dark;
+  }
+}
+
+/* Wordmark — brand.md §1, unchanged */
+.avb-logo {
+  font-family: "Alegreya", Georgia, "Times New Roman", serif;
+  font-weight: 500;
+  font-size: 1.5rem;
+  letter-spacing: 0.005em;
+  line-height: 1;
+  color: var(--avb-ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.avb-logo .avb-ai  { color: var(--avb-ai); }
+.avb-logo .avb-tld { color: var(--avb-tld); }
+
+/* Base type — brand.md §3 */
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  color: var(--fg);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, h4 { font-family: var(--font-serif); color: var(--avb-ink); text-wrap: balance; margin: 0; }
+h1 { font-size: 2.5rem; line-height: 1.15; font-weight: 500; }
+h2 { font-size: 1.875rem; line-height: 1.2; font-weight: 500; }
+h3 { font-size: 1.375rem; line-height: 1.3; font-weight: 700; }
+h4 { font-size: 1.125rem; line-height: 1.35; font-weight: 700; }
+a { color: var(--link); text-decoration: underline; text-underline-offset: 0.15em; }
+:focus-visible { outline: 3px solid var(--avb-ink); outline-offset: 3px; border-radius: var(--radius-sm); }
+.wrap { max-width: 72rem; margin: 0 auto; padding: 0 1.25rem; }
+.label { margin: 0 0 0.85rem; font-size: 0.75rem; line-height: 1.3; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.label-ai { color: var(--avb-ai-text); }
+.section-lead { margin: 0.85rem 0 1.5rem; color: var(--muted); max-width: 38rem; }
+
+/* Buttons — Navy is the primary action color */
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.btn {
+  display: inline-block;
+  padding: 0.7rem 1.2rem;
+  border: 1px solid var(--avb-ink);
+  border-radius: var(--radius-sm);
+  background: var(--avb-ink);
+  color: var(--bg);
+  font-family: var(--font-sans);
+  font-weight: 500;
+  font-size: 1.0625rem;
+  line-height: 1.3;
+  text-decoration: none;
+}
+.btn:hover { background: color-mix(in srgb, var(--avb-ink) 86%, var(--bg)); color: var(--bg); }
+.btn-secondary { background: transparent; color: var(--avb-ink); }
+.btn-secondary:hover { background: var(--surface); color: var(--avb-ink); }
+
+/* Header */
+.site-header { border-bottom: 1px solid var(--line); background: var(--bg); }
+.site-header .wrap { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; height: 4.25rem; }
+.site-header .avb-logo { font-size: 1.45rem; }
+.site-nav { display: flex; align-items: center; gap: 1.5rem; font-weight: 500; }
+.site-nav a { color: var(--muted); text-decoration: none; }
+.site-nav a:hover { color: var(--avb-ink); }
+.site-nav a.nav-sign-in { color: var(--avb-ink); padding: 0.35rem 0.85rem; border: 1px solid var(--avb-ink); border-radius: var(--radius-sm); }
+.site-nav a.nav-sign-in:hover { background: var(--surface); }
+
+/* Footer — on the Navy ground, short wordmark in its fixed dark values. The
+   second row links the policies (see legal.js). */
+.site-footer { padding: 2.25rem 0 2.5rem; background: var(--avb-navy-ground); color: var(--on-navy-muted); font-size: 0.875rem; line-height: 1.45; }
+.site-footer .wrap { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1.25rem 2rem; }
+.site-footer .avb-logo { font-size: 1rem; color: var(--on-navy); }
+.site-footer .avb-logo .avb-ai { color: var(--on-navy-ai); }
+.footer-brand { display: flex; align-items: baseline; gap: 1.25rem; flex-wrap: wrap; }
+.site-footer nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
+.site-footer nav a { color: var(--on-navy-link); text-decoration: none; }
+.site-footer nav a:hover { color: var(--on-navy); text-decoration: underline; }
+.site-footer .footer-legal { flex-basis: 100%; padding-top: 1.25rem; border-top: 1px solid color-mix(in srgb, var(--on-navy-muted) 30%, transparent); }
+.site-footer .footer-legal a { color: var(--on-navy-muted); }
+.site-footer :focus-visible { outline-color: var(--on-navy); }
+
+@media (max-width: 520px) {
+  .site-nav { gap: 1rem; }
+  .site-nav .nav-optional { display: none; }
+}
+/* Short-form wordmark for headers under ~360px wide (brand.md §1 sizes). */
+@media (max-width: 359px) {
+  .site-header .avb-logo { font-size: 1.25rem; }
+  .site-header .avb-tld { display: none; }
+}
+
+
+/* Hero */
+.hero { padding: 4.5rem 0 4.25rem; }
+.hero .wrap { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 3.5rem; align-items: center; }
+/* Hero wordmark at 3–3.6rem with clear space of at least one cap height. */
+.hero-mark { margin: 0 0 1.75rem; padding-block: 0.25rem; }
+.hero-mark .avb-logo { font-size: clamp(2.25rem, 7vw, 3.4rem); }
+.hero-sub { margin: 1.25rem 0 2rem; font-size: 1.1875rem; color: var(--muted); max-width: 34rem; }
+
+/* Hero page mock — a chapter page with a live exercise and an AI check, drawn in CSS */
+.page {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 1.75rem;
+}
+.page-chapter { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.page-title { font-family: var(--font-serif); font-weight: 500; color: var(--avb-ink); font-size: 1.5rem; line-height: 1.2; margin: 0.35rem 0 0.75rem; }
+.page-text { margin: 0; font-family: var(--font-serif); font-size: 1.0625rem; line-height: 1.6; color: var(--fg); }
+.exercise { margin-top: 1.1rem; border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; }
+.exercise-head { display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 0.9rem; background: var(--surface); font-size: 0.875rem; font-weight: 500; color: var(--muted); }
+.exercise-run { background: var(--avb-ink); color: var(--bg); border-radius: var(--radius-sm); padding: 0.1rem 0.6rem; font-size: 0.8rem; }
+.exercise pre { margin: 0; padding: 0.85rem 0.9rem; background: var(--avb-navy-ground); color: var(--on-navy-link); font-size: 0.85rem; line-height: 1.55; overflow-x: auto; }
+.exercise pre b { color: var(--on-navy); font-weight: 700; }
+.exercise-result { display: flex; align-items: center; gap: 0.5rem; padding: 0.55rem 0.9rem; font-size: 0.875rem; font-weight: 500; color: var(--success); }
+.exercise-result::before { content: "✓"; display: grid; place-items: center; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: var(--success); color: var(--bg); font-size: 0.75rem; }
+.mock-ai { margin-top: 1rem; display: grid; grid-template-columns: 1fr auto; gap: 0.25rem 1rem; align-items: center; padding: 0.8rem 0.9rem; border: 1px solid var(--line); border-left: 3px solid var(--avb-ai); border-radius: var(--radius-md); }
+.mock-ai .label { margin: 0; }
+.mock-ai p { margin: 0; grid-column: 1; font-size: 0.875rem; line-height: 1.45; color: var(--muted); }
+.btn-ai { grid-column: 2; grid-row: 1 / span 2; padding: 0.3rem 0.8rem; border: 1px solid var(--avb-ai); border-radius: var(--radius-sm); color: var(--avb-ai-text); font-size: 0.875rem; font-weight: 500; }
+
+/* Features */
+.features { padding: 3.5rem 0; background: var(--surface); border-block: 1px solid var(--line); }
+.features .wrap { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.5rem; }
+.feature h3 { margin-bottom: 0.4rem; }
+.feature p { margin: 0; color: var(--muted); }
+.feature-mark { display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 50%; border: 1px solid var(--avb-ink); color: var(--avb-ink); font-family: var(--font-serif); font-weight: 500; font-size: 1.15rem; margin-bottom: 0.9rem; }
+
+/* Catalog */
+.catalog { padding: 4.5rem 0; scroll-margin-top: 1rem; }
+.section-head { display: flex; justify-content: space-between; align-items: end; gap: 1rem; flex-wrap: wrap; margin-bottom: 2rem; }
+.section-head .section-lead { margin-bottom: 0; }
+.catalog-count { font-weight: 500; color: var(--muted); }
+.catalog-empty { color: var(--muted); }
+.shelf + .shelf { margin-top: 2.75rem; }
+.shelf-title { font-family: var(--font-sans); font-size: 0.75rem; line-height: 1.3; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); padding-bottom: 0.75rem; margin-bottom: 1.25rem; border-bottom: 1px solid var(--line); }
+/* Banner strip above a shelf's heading — its own strip rather than behind
+   the heading text, since some banners have artwork across their full
+   width. 8:1 crops the 16:3 source images to their middle two-thirds —
+   any shorter and the history banner's candle flame and tankard base get
+   clipped. The image sits on ::before so the dark-mode filter below leaves
+   the border alone. */
+.shelf-banner {
+  position: relative;
+  aspect-ratio: 8 / 1;
+  min-height: 4.5rem;
+  margin-bottom: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.shelf-banner::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--banner) center / cover no-repeat;
+}
+@media (prefers-color-scheme: dark) {
+  /* The banners are drawn light; inverting (and rotating the hue back)
+     keeps their colors but on a dark ground instead of a glaring white
+     strip. */
+  .shelf-banner::before { filter: invert(1) hue-rotate(180deg); opacity: 0.85; }
+}
+.shelf-books { display: grid; grid-template-columns: repeat(auto-fill, minmax(16.5rem, 1fr)); gap: 1.25rem; }
+.book {
+  display: flex;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  text-decoration: none;
+  color: var(--fg);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+.book:hover { transform: translateY(-3px); box-shadow: var(--shadow-md); border-color: var(--avb-ink); color: var(--fg); }
+.book-spine { flex: 0 0 0.5rem; background: var(--avb-navy-ground); }
+.book-body { display: flex; flex-direction: column; gap: 0.35rem; padding: 1.1rem 1.25rem 1rem; flex: 1; min-width: 0; }
+.book-authors { margin: 0; font-size: 0.875rem; line-height: 1.45; color: var(--muted); }
+.book-description { margin: 0.2rem 0 0; font-size: 0.95rem; line-height: 1.5; }
+.book-meta { display: flex; justify-content: space-between; align-items: center; margin-top: auto; padding-top: 0.75rem; font-size: 0.875rem; color: var(--muted); }
+.book-read { font-weight: 700; color: var(--avb-ink); }
+
+/* Write your own book */
+.write { padding: 4.5rem 0; border-top: 1px solid var(--line); scroll-margin-top: 1rem; }
+.write .wrap > div { max-width: 40rem; }
+.write-image { width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; object-position: 70% center; border-radius: var(--radius-lg); box-shadow: var(--shadow-md); }
+.write-points { margin: 0 0 1.75rem; padding: 0; list-style: none; display: grid; gap: 0.75rem; }
+.write-points li { padding-left: 1.6rem; position: relative; color: var(--muted); }
+.write-points li::before { content: "✓"; position: absolute; left: 0; top: 0; color: var(--avb-ink); font-weight: 700; }
+.write-points strong { color: var(--avb-ink); font-weight: 700; }
+
+/* Footer — on the Navy ground, short wordmark in its fixed dark values */
+
+@media (max-width: 860px) {
+  .hero { padding: 3rem 0; }
+  .hero .wrap, .write .wrap { grid-template-columns: 1fr; gap: 2.5rem; }
+  .page { max-width: 32rem; }
+  .features .wrap, 
+  
+}
+@media (max-width: 520px) {
+  h1 { font-size: 2.1rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .book { transition: none; }
+  .book:hover { transform: none; }
+}
+.hero-single .wrap { grid-template-columns: 1fr; }
+.hero-single .hero-sub { max-width: 42rem; }

@@ -23,7 +23,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { renderHome, renderNotFound, publicCatalog } from "./pages.mjs";
+import { renderAuthors, renderHome, renderNotFound, publicCatalog } from "./pages.mjs";
 
 const SITE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const RUNTIME = path.resolve(SITE_ROOT, "..", "runtime");
@@ -35,7 +35,7 @@ const MAX_FILES = 19000;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 // Top-level names the site itself uses; no book may take them.
 // publisher/src/index.js refuses the same ones when an admin authorizes a book: keep the two in step.
-const RESERVED_SLUGS = new Set([...Object.keys(SYSTEM_DIRS), "me", "catalog.json", "index.html", "404.html", "assets", "authoring-chapters.md", "deploy.json", "admin"]);
+const RESERVED_SLUGS = new Set([...Object.keys(SYSTEM_DIRS), "me", "catalog.json", "index.html", "404.html", "assets", "authoring-chapters.md", "deploy.json", "admin", "authors"]);
 const SLUG_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 // Files that must not be published.
@@ -386,7 +386,11 @@ async function main() {
   for (const [version, dir] of Object.entries(SYSTEM_DIRS)) copyTree(dir, path.join(args.out, version));
   // The chapter-writing rules, linked from books' AGENTS.md.
   fs.copyFileSync(path.join(RUNTIME, "authoring-chapters.md"), path.join(args.out, "authoring-chapters.md"));
+  // The home page's styles and images.
+  copyTree(path.join(SITE_ROOT, "assets"), path.join(args.out, "assets"));
   fs.writeFileSync(path.join(args.out, "index.html"), renderHome(listed));
+  fs.mkdirSync(path.join(args.out, "authors"), { recursive: true });
+  fs.writeFileSync(path.join(args.out, "authors", "index.html"), renderAuthors());
   fs.writeFileSync(path.join(args.out, "404.html"), renderNotFound());
   fs.writeFileSync(path.join(args.out, "catalog.json"), JSON.stringify(publicCatalog(listed), null, 2));
   if (!args.only) fs.writeFileSync(path.join(args.out, "deploy.json"), JSON.stringify(deployed, null, 2));
