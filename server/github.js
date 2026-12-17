@@ -11,9 +11,9 @@
 // `published` at a staged build.
 //
 // Branches a book repository has:
-//   manuscript  the book's source (the default branch); AI assistants and
-//               authors work on other branches and merge in
-//   site        the latest staged build (written by Stage; on the book's GitHub Pages)
+//   manuscript  the book's source (the default branch); only merges from drafts reach it
+//   draft-<login>  each author's draft, where they and their AI write (js/drafts.js)
+//   site       the latest staged build (written by Stage; on the book's GitHub Pages)
 //   published   the staged build availabooks.org serves, for a listed book (moved by Publish)
 //   audio       narration clips: flat <id>.mp3 plus clips.json
 
@@ -59,6 +59,7 @@ export function permissionFor(path) {
   if (/\/repos\/[^/]+\/[^/]+\/pages\b/.test(path)) return { permission: "Pages: Read and write", what: "turn on or read GitHub Pages" };
   if (/\/repos\/[^/]+\/[^/]+\/actions\//.test(path)) return { permission: "Actions: Read and write", what: "start or read the GitHub Pages workflow" };
   if (/\/repos\/[^/]+\/[^/]+\/environments\//.test(path)) return { permission: "Administration: Read and write", what: "change the github-pages environment" };
+  if (/\/repos\/[^/]+\/[^/]+\/pulls\b/.test(path)) return { permission: "Pull requests: Read and write", what: "ask for a draft to be reviewed" };
   if (/\/repos\/[^/]+\/[^/]+\/(git|merges|contents)\b/.test(path)) return { permission: "Contents: Read and write", what: "change the book's files" };
   return null;
 }
@@ -380,6 +381,7 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
       status: result.status,
       aheadBy: result.ahead_by,
       behindBy: result.behind_by,
+      mergeBase: result.merge_base_commit?.sha || null,
       files: (result.files || []).map((file) => file.filename),
       commits: (result.commits || []).map((c) => ({ sha: c.sha, message: c.commit.message, date: c.commit.author?.date })),
     };
@@ -398,6 +400,73 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
 
   async function deleteBranch(fullName, branch) {
     await call("DELETE", `/repos/${fullName}/git/refs/heads/${encodeURIComponent(branch)}`);
+  }
+
+  // ----- Drafts, versions and editions (js/drafts.js) ------------------------------
+
+  /**
+   * A tree: `changes` on top of `baseTree`. Returns baseTree itself when there are no changes.
+   * @param {Record<string, { sha: string, mode?: string } | null>} changes - path -> blob to put, or null to remove.
+   */
+  async function createTree(fullName, baseTree, changes) {
+    const tree = Object.entries(changes).map(([path, entry]) => ({ path, mode: entry?.mode || "100644", type: "blob", sha: entry ? entry.sha : null }));
+    if (tree.length === 0 && baseTree) return baseTree;
+    const made = await call("POST", `/repos/${fullName}/git/trees`, { ...(baseTree ? { base_tree: baseTree } : {}), tree });
+    return made.sha;
+  }
+
+  /** A commit of `tree` with these parents; returns its sha. */
+  async function createCommit(fullName, { message, tree, parents }) {
+    const made = await call("POST", `/repos/${fullName}/git/commits`, { message, tree, parents });
+    return made.sha;
+  }
+
+  /**
+   * Moves a branch to a commit that has the branch's head in its history (never backwards or sideways).
+   * @returns {Promise<boolean>} false when the branch moved first (GitHub's 422), so the caller can start again.
+   */
+  async function moveBranch(fullName, branch, sha) {
+    const result = await call("PATCH", `/repos/${fullName}/git/refs/heads/${encodeURIComponent(branch)}`, { sha, force: false }, { allow: [422] });
+    return result?.status !== 422;
+  }
+
+  /**
+   * A branch's recent commits, newest first: its saved versions.
+   * @returns {Promise<{ sha: string, message: string, date: string | null, author: string | null, parents: string[] }[]>}
+   */
+  async function listCommits(fullName, branch, perPage = 30) {
+    const list = await call("GET", `/repos/${fullName}/commits?sha=${encodeURIComponent(branch)}&per_page=${perPage}`);
+    return list.map((c) => ({
+      sha: c.sha,
+      message: c.commit.message,
+      date: c.commit.committer?.date || c.commit.author?.date || null,
+      author: c.author?.login || c.commit.author?.name || null,
+      parents: (c.parents || []).map((p) => p.sha),
+    }));
+  }
+
+  /** Makes a tag (a lightweight one) at a commit. False when the name is taken. */
+  async function createTag(fullName, name, sha) {
+    const result = await call("POST", `/repos/${fullName}/git/refs`, { ref: `refs/tags/${name}`, sha }, { allow: [422] });
+    return result?.status !== 422;
+  }
+
+  /** The tags whose names start with `prefix`. @returns {Promise<{ name: string, sha: string }[]>} */
+  async function tagsStartingWith(fullName, prefix) {
+    const refs = await call("GET", `/repos/${fullName}/git/matching-refs/tags/${encodeURIComponent(prefix)}`);
+    return refs.map((ref) => ({ name: ref.ref.replace(/^refs\/tags\//, ""), sha: ref.object.sha }));
+  }
+
+  /**
+   * The open pull request from `head` into `base`, made if there is none.
+   * @returns {Promise<{ number: number, url: string, created: boolean }>}
+   */
+  async function openPull(fullName, { head, base, title, body = "" }) {
+    const owner = fullName.split("/")[0];
+    const open = await call("GET", `/repos/${fullName}/pulls?state=open&head=${encodeURIComponent(`${owner}:${head}`)}&base=${encodeURIComponent(base)}`);
+    if (open.length) return { number: open[0].number, url: open[0].html_url, created: false };
+    const made = await call("POST", `/repos/${fullName}/pulls`, { head, base, title, body });
+    return { number: made.number, url: made.html_url, created: true };
   }
 
   // ----- Creating a book ---------------------------------------------------------
@@ -599,6 +668,13 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
     compare,
     merge,
     deleteBranch,
+    createTree,
+    createCommit,
+    moveBranch,
+    listCommits,
+    createTag,
+    tagsStartingWith,
+    openPull,
     createRepo,
     setDefaultBranch,
     startBranch,

@@ -1,7 +1,7 @@
 {
   "id": "thegove/availabooks-author",
   "name": "Availabooks author",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Lets your AI assistant read and write your Availabooks books on GitHub, on its own branches, start new books, see what you're viewing in Author Tools, and builds previews of its work in your open Author Tools tab (or hands you a link) so it can fix what the check finds.",
   "platform": "usemycloud",
   "permissions": { "network": ["https://api.github.com", "https://author.availabooks.org", "https://github.com"] },

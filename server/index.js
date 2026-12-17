@@ -1,20 +1,22 @@
 // The Availabooks authoring package's server. /mcp answers the owner's AI assistant through their
 // hub (tools in tools.js); /api/activity gives the app's page what those tools changed, and when a tool last got
 // through to an open Author Tools tab.
-// github.js and instructions.js are author/js/github.js and author/js/instructions.js, copied in by scripts/build.mjs.
+// github.js, drafts.js and instructions.js are author/js/github.js, author/js/drafts.js and author/js/instructions.js, copied in
+// by scripts/build.mjs.
 
 import { createGitHub } from "./github.js";
+import * as drafts from "./drafts.js";
 import { newBookFiles, slugify } from "./instructions.js";
 import { CONTACT, makeTools } from "./tools.js";
 import { zip } from "./zip.js";
 import SKILL from "./skill/SKILL.md"; // skill/availabooks-author/SKILL.md, copied in by the build; the hub imports it as text
 
 const NAME = "availabooks-author";
-const VERSION = "0.6.0";
+const VERSION = "0.7.0";
 const INSTRUCTIONS =
-  "Tools for the owner's Availabooks books on GitHub: list books and create new ones, list branches and files, read files and the book's writing guide, write on working branches, build previews in Author Tools (or get a link to one), highlight the paragraph being worked on in the author's preview (focus), and see what the author is viewing in Author Tools (current_view).";
+  "Tools for the owner's Availabooks books on GitHub: list books and create new ones, list branches and files, read files and the book's writing guide, write only to the owner's own draft of each book (draft-<login>) and bring the manuscript's new writing into it, list and restore the draft's saved versions, build previews in Author Tools (or get a link to one), highlight the paragraph being worked on in the author's preview (focus), and see what the author is viewing in Author Tools (current_view).";
 
-const tools = makeTools({ createGitHub, newBookFiles, slugify });
+const tools = makeTools({ createGitHub, drafts, newBookFiles, slugify });
 
 export default {
   async fetch(request, env, ctx) {

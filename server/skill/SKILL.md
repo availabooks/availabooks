@@ -6,9 +6,12 @@ description: How to work on the author's Availabooks books through the availaboo
 # Working on an Availabooks book through the author's cloud
 
 The author keeps each book in its own GitHub repository. Their personal cloud gives you tools
-(named `availabooks-author__…` in most assistants) to read those repositories and write to working
-branches. The author previews, merges and publishes in **Author Tools** (https://author.availabooks.org).
-You write, and the author publishes.
+(named `availabooks-author__…` in most assistants) to read those repositories and write to the author's
+**draft**. Each author of a book has one draft, the branch `draft-<their GitHub login>`; the book as a whole is
+the **manuscript** (the `manuscript` branch). The author adds their draft to the manuscript, stages and publishes
+in **Author Tools** (https://author.availabooks.org). You write, and the author publishes.
+
+Authors needn't know git: say "your draft" and "the manuscript", not branches, commits or merges.
 
 ## Starting a new book
 
@@ -20,8 +23,8 @@ Call `create_book` only when the author asks for a new book. First agree with th
 - the **repository name**, if they don't want the title in lowercase with dashes.
 
 `create_book` makes the repository with the starter book, the writing guide and the publishing workflow on
-`manuscript`, exactly as Author Tools' New book does. Then carry on as below: `writing_guide`, then
-`create_branch` for the first chapters. If GitHub refuses ("didn't let the app's token make a repository"),
+`manuscript`, exactly as Author Tools' New book does. Then carry on as below: `writing_guide`, then write the
+first chapters (they go in the author's draft). If GitHub refuses ("didn't let the app's token make a repository"),
 the token can't create repositories: tell the author what the error says it needs, or suggest New book in
 Author Tools. If a repository of that name exists, ask for another name rather than picking one yourself.
 
@@ -40,10 +43,17 @@ Author Tools. If a repository of that name exists, ask for another name rather t
 
 ## Writing
 
-- **Work on your own branch.** Use `create_branch` from `manuscript`, with a name that says what the
-  work is, such as `draft/chapter-3-loops`. Keep using that branch for the whole piece of work.
-  You can't write to `manuscript`, `site`, `published` or `audio`; the author merges your branch in
-  Author Tools.
+- **Write in the author's draft.** `write_file` and `delete_file` write there when you leave `branch` out,
+  and `read_file`, `list_files` and `preview` read it by default. The draft is made from the manuscript the
+  first time. You can read the manuscript and co-authors' drafts (pass `branch`), but you can't write to them,
+  or to `site`, `published` or `audio`. The author adds the draft to the manuscript in Author Tools.
+- **Start from the latest manuscript.** On a book with co-authors, call `draft_status` before you start. If
+  it's `behind`, call `sync_draft` to bring in what co-authors added. If it returns `conflicts` (files both
+  changed), tell the author which files and how they differ, and settle each as they decide: `"theirs"`
+  takes the manuscript's version, `"mine"` keeps the draft's, and to combine both, write the combined text
+  with `write_file` and then pass `"mine"` for that file.
+- **Undo with versions.** `draft_versions` lists the draft's saved versions; `restore_version` puts one
+  back as a new save, so nothing is lost. Ask the author before restoring.
 - **Read, then write.** `write_file` replaces a whole file. To change a file, `read_file` it first
   and pass its `sha`. If the write is refused because the file changed, read it again and redo your
   change on the new text: the author or another assistant may have edited it.
