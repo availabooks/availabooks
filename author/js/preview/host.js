@@ -17,16 +17,20 @@ const appBase = new URL("../../", import.meta.url);
 
 // ----- The build worker -----------------------------------------------------------
 
+const CONVERTER_KEY = "author-tools.converter";
+
 /**
  * Which converter turns chapters into HTML: "pandoc", or "remark" for the trial of
- * docs/remark-plan.md's Phase 3. `?converter=remark` in the address turns it on for
- * this tab, and `?converter=pandoc` turns it off.
+ * docs/remark-plan.md's Phase 3. `?converter=remark` in the address turns it on in this
+ * browser, and `?converter=pandoc` turns it off. It's remembered (app.js reads the address
+ * when the app loads), because signing in comes back to an address without it.
  */
 export function converterName() {
   try {
     const asked = new URLSearchParams(location.search).get("converter");
-    if (asked === "remark" || asked === "pandoc") sessionStorage.setItem("ab-converter", asked);
-    return sessionStorage.getItem("ab-converter") === "remark" ? "remark" : "pandoc";
+    if (asked === "remark") localStorage.setItem(CONVERTER_KEY, asked);
+    else if (asked === "pandoc") localStorage.removeItem(CONVERTER_KEY);
+    return localStorage.getItem(CONVERTER_KEY) === "remark" ? "remark" : "pandoc";
   } catch {
     return "pandoc";
   }
