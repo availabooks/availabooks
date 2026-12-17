@@ -200,6 +200,7 @@ export async function fetchVoiceLibrary(tabId, settings) {
   const [injection] = await chrome.scripting.executeScript({
     target: { tabId },
     world: "MAIN",
+    injectImmediately: true,
     func: pageFetchJson,
     args: [settings.voices.url, settings.voices.headers],
   });
