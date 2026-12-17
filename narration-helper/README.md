@@ -8,7 +8,9 @@ only the headings or only the body, or one clip again.
 The extension is a thin relay. It keeps no state and makes no decisions. The tab works out what to make, prepares
 the words, checks and pads each MP3, and commits it to the book's `audio` branch. The extension makes one request
 at a time to a voice provider, from your own logged-in tab on that provider's site. It offers
-[VoiceWave](https://voicewave.ai) today; Revoicer is next.
+[VoiceWave](https://voicewave.ai), [Revoicer](https://revoicer.app) and HyperVoice
+([taskagi.net's HyperVoice Studio](https://taskagi.net/service/hypervoice/studio)); the tab's voice chooser switches
+between them, and the heading and body voices can come from different ones.
 
 ## Install (unpacked)
 
@@ -76,6 +78,26 @@ The voice list is `GET https://space.voicewave.ai/voices`. `background/voiceLibr
 field by itself. If that fails, the error shows the start of the response, and the path and fields can be set on the
 Options page.
 
+## Revoicer and HyperVoice
+
+Neither has a public API either. Their requests were captured on 2026-12-17 and are written into
+`background/revoicer.js` and `background/hypervoice.js`, on top of `background/site.js` (find or open the tab, check
+Site access, run a script in the tab with a time limit, download the MP3). Both make a clip with one request that
+answers with the MP3's address:
+
+| | Revoicer | HyperVoice |
+| --- | --- | --- |
+| Tab | `https://revoicer.app/speak` | `https://taskagi.net/service/hypervoice/studio` |
+| Voices | the page's own `tts.languages` (groups such as `en-US`, `multi`, `cloned`) | `GET /service/hypervoice/studio/voices` (`voices.library`) |
+| Generate | `POST /speak/generate_voice`, form field `data` (JSON: voice, its language group, the text as `<p>…</p>`, `campaignId`), header `x-csrf-token` | `POST /service/hypervoice/generate`, multipart: `text`, `voice` (a library voice's name in lower case), `speed`, `format=mp3`, `_token` |
+| Token | `<meta name="csrf-token">` | `<meta name="csrf-token">` |
+| Clip | `data.voice.download_link` on `revoicer.s3.amazonaws.com` | `audio_url` on `taskagi.net` |
+| Speed | not in the request: each voice speaks at its own | Author Tools' speed (1 = normal) |
+| Credits | one per character; the plan's monthly allowance | |
+
+An answer that mentions credits, a limit or a balance stops the run with `quota`. A 401, 403 or 419 (an expired
+page), or a web page where data was expected, is `logged_out`. Remember to switch the new sites on under Site access.
+
 ## Capturing VoiceWave's requests
 
 If VoiceWave changes its requests:
@@ -97,12 +119,15 @@ header, use a `{{localStorage.KEY}}` or `{{meta.NAME}}` placeholder instead of p
 
 | Path | What it does |
 | --- | --- |
-| `manifest.json` | Manifest V3; host access to Author Tools, localhost, VoiceWave and its file host. |
+| `manifest.json` | Manifest V3; host access to Author Tools, localhost, VoiceWave, Revoicer, HyperVoice (taskagi.net) and their file hosts. |
 | `background/worker.js` | Answers `hello`, `listVoices` and `synthesize`, and the card's status and buttons; keeps itself alive during long calls. |
 | `background/voicewave.js` | The VoiceWave provider: sends its requests from the VoiceWave tab, polls, downloads. |
+| `background/site.js` | What a provider working through its own tab needs: the tab, Site access, a script run with a time limit, the MP3 download. |
+| `background/revoicer.js` | The Revoicer provider: voices from its Speak page, one request a clip. |
+| `background/hypervoice.js` | The HyperVoice provider: voices from its Studio, one request a clip. |
 | `background/voiceLibrary.js` | VoiceWave's voice list, read into names, avatars, samples and genders. |
 | `background/settings.js` | The captured request templates, editable on the Options page. |
 | `content/bridge.js` | On Author Tools' pages: relays the tab's messages to the worker, and draws the helper's card. |
 | `popup/` | The toolbar button: shows the card on the Narration tab (`popup.js`), or says where to go (`where.js`). |
 | `options/` | The Options page (request templates, speed, timeout, access to another host). |
-| `tests/` | `npm test`: the voice list parsing, the worker's answers, and where the toolbar button sends you. |
+| `tests/` | `npm test`: the voice list parsing, the worker's answers, Revoicer's and HyperVoice's requests, and where the toolbar button sends you. |

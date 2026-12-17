@@ -6,15 +6,17 @@
 //   call listVoices { provider }   → [{ id, name, gender, avatar, sample }]
 //   call synthesize { provider, voice, text, speed } → { mp3Base64 }
 //
-// Each provider (only VoiceWave so far) makes its requests from the author's logged-in tab on its site. Errors
-// carry a code the tab acts on: logged_out, no_tab, provider_changed, quota, not_set_up.
+// Each provider (VoiceWave, Revoicer, HyperVoice) makes its requests from the author's logged-in tab on its site.
+// Errors carry a code the tab acts on: logged_out, no_tab, no_access, provider_changed, quota, not_set_up.
 
+import { hypervoice } from "./hypervoice.js";
+import { revoicer } from "./revoicer.js";
 import { voicewave } from "./voicewave.js";
 
 /** The protocol version author/js/audio/helper.js checks (its MIN_VERSION). */
 const VERSION = 1;
 
-const PROVIDERS = new Map([[voicewave.id, voicewave]]);
+const PROVIDERS = new Map([voicewave, revoicer, hypervoice].map((provider) => [provider.id, provider]));
 
 function hello() {
   return {

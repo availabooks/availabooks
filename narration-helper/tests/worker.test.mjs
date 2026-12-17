@@ -18,17 +18,21 @@ function ask(message) {
   });
 }
 
-test("hello names the protocol version and VoiceWave", async () => {
+test("hello names the protocol version and the three voice services", async () => {
   assert.deepEqual(await ask({ type: "hello" }), {
     version: 1,
-    providers: [{ id: "voicewave", name: "VoiceWave", signedIn: true }],
+    providers: [
+      { id: "voicewave", name: "VoiceWave", signedIn: true },
+      { id: "revoicer", name: "Revoicer", signedIn: true },
+      { id: "hypervoice", name: "HyperVoice", signedIn: true },
+    ],
   });
 });
 
 test("a call's failure comes back with its code", async () => {
-  assert.deepEqual(await ask({ type: "call", call: "listVoices", args: { provider: "revoicer" } }), {
+  assert.deepEqual(await ask({ type: "call", call: "listVoices", args: { provider: "nosuch" } }), {
     ok: false,
-    error: 'The Narration Helper has no provider "revoicer".',
+    error: 'The Narration Helper has no provider "nosuch".',
     code: "no_helper",
   });
   const unknown = await ask({ type: "call", call: "dance", args: {} });
@@ -39,9 +43,13 @@ test("a call's failure comes back with its code", async () => {
   assert.equal(await ask({ type: "something else" }), undefined);
 });
 
-test("status asks nothing of VoiceWave while no tab of it is open", async () => {
+test("status asks nothing of a service while no tab of it is open", async () => {
   globalThis.chrome.runtime.getManifest = () => ({ version: "9.9.9" });
-  assert.deepEqual(await ask({ type: "status" }), {
+  const answer = await ask({ type: "status" });
+  assert.equal(answer.result.extension, "9.9.9");
+  assert.deepEqual(answer.result.providers.slice(1).map(({ id, code }) => [id, code]), [["revoicer", "no_tab"], ["hypervoice", "no_tab"]]);
+  assert.match(answer.result.providers[1].error, /No Revoicer tab is open/);
+  assert.deepEqual({ ...answer, result: { ...answer.result, providers: answer.result.providers.slice(0, 1) } }, {
     ok: true,
     result: {
       version: 1,

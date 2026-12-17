@@ -304,6 +304,7 @@ Tools keeps the guide current. Adding to the manuscript is the author's button, 
 | 17 Dec | **Author Tools offers the authoring package, and gives it the GitHub token.** At sign-in, a cloud without the package gets a card to add it ("Not now" is kept in the cloud), and one with an older version gets an Update notice ("Later" hides that version); both open the cloud's own install screen, where the author approves with their Cloud Key (`js/app-offer.js`, needing hub 0.54.0 for update offers). The package (0.9.0) no longer needs its own token: it asks Author Tools for the one saved there (`github.key.request`, answered with `github.key`) and keeps it in its own data, so the author pastes it once. A token in its settings still comes first |
 | 17 Dec | The token step's permission list matches what Author Tools and the authoring package call: **Pull requests: Read and write** added (asking for a draft's review), Administration's reasons are starting new books and the `github-pages` environment rule Stage may add, Metadata is noted as automatic, and it says the AI's tools use the same token |
 | 17 Dec | **The AI can read the page itself.** `current_view` with `html: true` (package 0.10.0) returns Author Tools' page as HTML as the author sees it (hidden tabs and closed dialogs left out), 30,000 characters at a time, or with `selector` (0.11.0) just the parts a CSS selector picks (`js/page-html.js`), so the AI can read what `current_view`'s summary leaves out, such as the Narration Helper's card that the extension adds to the Narration tab. Scripts, styles, SVG drawings, data: URLs and private fields' values are left out; the book preview's frame isn't included |
+| 17 Dec | **Revoicer and HyperVoice.** The Narration Helper (1.2.0) makes clips with Revoicer (revoicer.app) and HyperVoice (taskagi.net's HyperVoice Studio) as well as VoiceWave, each from the author's own logged-in tab on its site (`narration-helper/background/revoicer.js`, `hypervoice.js`, on `site.js`). The voice chooser's provider switch shows them; voices are saved as `revoicer:<id>` and `hypervoice:<id>`. Neither has a public API: their requests were captured from DevTools |
 
 ## Open questions
 
@@ -331,6 +332,6 @@ Tools keeps the guide current. Adding to the manuscript is the author's button, 
 - **One place for the voices.** Settled (17 Dec): `config.json` is the place. The side panel extension, the only
   thing that saved `narration.json`, is retired; the Narration tab still reads `narration.json` for a voice
   `config.json` leaves out, so older books keep their voices until one is chosen again.
-- **Revoicer.** The Narration Helper is built for more than one provider, and Revoicer's voices are preferred, but
-  its requests haven't been captured yet (VoiceWave's came from DevTools the same way). It will also need a `quota`
-  stop for its monthly limit.
+- **Revoicer.** Settled (17 Dec): captured from the author's logged-in tab and added to the Narration Helper (1.2.0),
+  with HyperVoice (taskagi.net). A credit is one character; an answer about credits or limits stops the run with
+  `quota`. Revoicer's request has no speed, so its voices speak at their own.

@@ -4,7 +4,7 @@
 //    page's calls to the service worker, posting each reply back. Messages go both ways on window.postMessage, on
 //    the "availabooks-narration-helper" channel.
 // 2. The helper's card: when the toolbar button is clicked on a book's Narration tab (popup/popup.js), a card is
-//    added at the top of the tab's Audio section, saying whether VoiceWave can be used and with buttons to open
+//    added at the top of the tab's Audio section, saying whether each voice service (VoiceWave, Revoicer, HyperVoice) can be used and with buttons to open
 //    it, check again, reconnect and open the settings.
 
 (() => {
@@ -123,7 +123,7 @@
       sayHello();
       note("Reconnected: this page knows the helper is here.");
     });
-    const settings = el("button", { type: "button", textContent: "Settings", title: "VoiceWave's requests, speed and timeout" });
+    const settings = el("button", { type: "button", textContent: "Settings", title: "VoiceWave's requests, speed and timeout; access to other sites" });
     settings.addEventListener("click", () => ask({ type: "openOptions" }).catch((err) => note(err.message)));
     actions.append(check, reconnect, settings);
     card.append(actions);
@@ -131,7 +131,7 @@
     const status = el("p", { className: "hint" });
     status.dataset.part = "note";
     card.append(status);
-    card.append(el("p", { className: "hint", textContent: "Choose clips below, then press Make. Clips are made through your own VoiceWave tab." }));
+    card.append(el("p", { className: "hint", textContent: "Choose a voice and clips below, then press Make. Clips are made through your own logged-in tab on the voice's service." }));
 
     body.prepend(card);
     card.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -151,7 +151,7 @@
     if (!list.childElementCount) list.append(el("p", { className: "muted", textContent: "Checking…" }));
     let status;
     try {
-      // The worker gives up on VoiceWave after 15 s; this covers a worker that doesn't answer at all.
+      // The worker gives up on a service after 15 s; this covers a worker that doesn't answer at all.
       status = await Promise.race([
         ask({ type: "status" }),
         new Promise((_, reject) => setTimeout(() => reject(new Error("no answer in 30 s")), 30000)),
@@ -183,7 +183,7 @@
     return row;
   }
 
-  // Back from logging in on VoiceWave's tab: check again.
+  // Back from logging in on a service's tab: check again.
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && alive() && document.getElementById(CARD_ID)) refresh();
   });
