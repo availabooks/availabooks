@@ -18,12 +18,12 @@ function el(tag, className, text) {
   return node;
 }
 
-/** What the author sends their AI to add a tool: the tool, where to read how it works, and the block as a start. */
+/** What the author gives their AI to add a tool: the tool, where to read how it works, and the block as a start. */
 export function requestForAi(tool, blockText) {
   return [
-    `Please add the "${tool.title}" tool (${tool.id}) to my book, where it fits best. Ask me which chapter if it isn't clear.`,
-    `Read how it works first: use writing_guide with the reference "components", then the "${tool.title}" part.`,
-    "Here is the block, as I set it up in Author Tools. Use it as the starting point and make it about my book's subject:",
+    `Please add a "${tool.title}" to my book. Put it in the chapter I name, or ask me which chapter and where if I haven't said.`,
+    `First read how it works: get_component with id "${tool.id}" (or the Components part of the writing guide). Turn the tool on in that chapter the way it says.`,
+    "Here is the block as I set it up in Author Tools. Use it as the starting point and make its content about my book's subject:",
     "",
     blockText.trim(),
   ].join("\n");
@@ -114,6 +114,7 @@ export function createToolsView(app) {
       ? "At the very top of the chapter file, add this. If the file already starts with --- lines, put just the _$_import line between them, and if it already has an _$_import line, add the name to it."
       : "Nothing to do: the book adds this tool by itself.";
     $("tools-block").textContent = mine.text.trim();
+    $("tools-prompt").textContent = requestForAi(mine.tool, mine.text);
   }
 
   function edited(mine, text) {
@@ -184,7 +185,7 @@ export function createToolsView(app) {
   $("tools-large-close").addEventListener("click", () => large.close());
   $("tools-copy-block").addEventListener("click", () => open && copy(open.text.trim() + "\n", "The block"));
   $("tools-copy-import").addEventListener("click", () => open && copy(`${$("tools-import").textContent}\n`, "The line to turn the tool on"));
-  $("tools-ask").addEventListener("click", () => open && copy(requestForAi(open.tool, open.text), "The request"));
+  $("tools-copy-prompt").addEventListener("click", () => open && copy(requestForAi(open.tool, open.text), "The request for your AI"));
   $("tools-reset").addEventListener("click", () => {
     if (!open) return;
     open.text = open.tool.example || "";

@@ -908,6 +908,14 @@
               </div>
               <section class="tools-embed" aria-labelledby="tools-embed-title">
                 <h4 id="tools-embed-title">Add it to your book</h4>
+                <div class="tools-step">
+                  <p><strong>Ask your AI.</strong> Copy this and give it to your AI assistant, along with the chapter you want it in. It reads how the tool works and adds it for you. It updates as you change things above.</p>
+                  <div class="copy-box">
+                    <pre id="tools-prompt" class="copy-text"></pre>
+                    <button id="tools-copy-prompt" type="button" class="copy-btn primary">Copy</button>
+                  </div>
+                </div>
+                <h5 class="tools-diy">Or do it yourself</h5>
                 <p class="muted">Each chapter is a markdown file in your book's <code>chapters</code> folder. Open the one you want, then:</p>
                 <div class="tools-step">
                   <p><strong>1. Turn the tool on.</strong> <span id="tools-import-help"></span></p>
@@ -920,12 +928,10 @@
                   <p><strong id="tools-block-step">2. Paste the block</strong> where you want it in the chapter.</p>
                   <div class="copy-box">
                     <pre id="tools-block" class="copy-text"></pre>
-                    <button id="tools-copy-block" type="button" class="copy-btn primary">Copy</button>
+                    <button id="tools-copy-block" type="button" class="copy-btn">Copy</button>
                   </div>
                 </div>
-                <p class="muted small">Or let your AI do it:
-                  <button id="tools-ask" type="button" class="link-btn">copy a request that includes this block</button>.
-                  <button id="tools-reset" type="button" class="link-btn">Start over with the example</button></p>
+                <p class="muted small"><button id="tools-reset" type="button" class="link-btn">Start over with the example</button></p>
               </section>
               <p id="tools-guide" class="muted small"></p>
             </section>
