@@ -1,8 +1,8 @@
-// Draws Page Narration's icon, a white microphone on a red rounded square, as
+// Draws the Narration Helper's icon, a white microphone on a red rounded square, as
 // icon-16/32/48/128.png in this folder. No dependencies: each shape is a
 // distance function, sampled 4×4 per pixel for smooth edges.
 //
-//   node page-narration/icons/make-icons.mjs
+//   node narration-helper/icons/make-icons.mjs
 //
 // The same drawing as ../../extension/icons/make-icons.mjs, in red.
 

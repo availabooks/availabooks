@@ -43,7 +43,6 @@ document.getElementById("save-btn").addEventListener("click", async () => {
     }
   }
   next.origin = next.origin.replace(/\/+$/, "");
-  if (next.managerUrl && !next.managerUrl.endsWith("/")) next.managerUrl += "/";
   await setSettings(next);
   showStatus("Saved.");
 });

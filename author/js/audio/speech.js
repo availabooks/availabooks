@@ -2,7 +2,7 @@
 // the script an author records from, and for clips made by a narration provider. None of it changes which file
 // a clip is saved as: a clip's id comes from the page's text.
 //
-// Moved from the narration extensions (page-narration/background/pronunciations.js and voicewave.js), rule for
+// Moved from the narration extensions (the retired page-narration/background/pronunciations.js and voicewave.js), rule for
 // rule, so clips sound the same whichever way they were made.
 
 export const PRONUNCIATIONS_FILE = "pronunciations.json";

@@ -9,7 +9,7 @@
     "site",
     "author-hub",
     "publisher",
-    "page-narration"
+    "narration-helper"
   ],
   "scripts": {
     "test": "npm test --workspaces",

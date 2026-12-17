@@ -2,7 +2,7 @@
 <html>
   <head>
     <meta charset="utf-8" />
-    <title>Page Narration options</title>
+    <title>Narration Helper options</title>
     <style>
       body {
         font: 14px/1.5 system-ui, sans-serif;
@@ -53,7 +53,7 @@
     </style>
   </head>
   <body>
-    <h1>AvailaBooks Page Narration</h1>
+    <h1>AvailaBooks Narration Helper</h1>
     <p>
       VoiceWave has no public API, so this extension sends the same requests VoiceWave's own page sends, from your
       logged-in VoiceWave tab. Describe those requests here, copying them from DevTools (see the README,
@@ -65,11 +65,6 @@
       <code>{{cookie.NAME}}</code> <code>{{meta.NAME}}</code>. In a JSON body, write <code>"text": "{{text}}"</code>; the
       value is escaped for you. Paths such as <code>data.audio_url</code> pick a value out of a JSON response.
     </p>
-
-    <label
-      >Audio manager address <span class="hint">where clips are sent to be committed to GitHub</span>
-      <input data-key="managerUrl" type="text" />
-    </label>
 
     <label
       >VoiceWave origin <span class="hint">the site you log in to, no trailing slash</span>
@@ -108,8 +103,7 @@
     <label>Voice gender field <span class="hint">blank = worked out; for the Male and Female boxes</span><input data-key="voices.genderField" type="text" /></label>
 
     <h2>Pacing</h2>
-    <label>Speed <span class="hint">sent as {{speed}}; a book's own speed (config.json's narration.speed) wins</span><input data-key="speed" type="number" step="0.05" /></label>
-    <label>Delay between clips (ms) <input data-key="delayMs" type="number" min="0" /></label>
+    <label>Speed <span class="hint">sent as {{speed}}; when the Narration tab sends none; a book's own speed (config.json's narration.speed) wins</span><input data-key="speed" type="number" step="0.05" /></label>
     <label>Per-clip timeout (ms) <input data-key="timeoutMs" type="number" min="5000" /></label>
 
     <div class="row">

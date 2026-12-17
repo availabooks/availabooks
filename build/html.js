@@ -381,7 +381,7 @@ function injectChapterAudio(html, bookSlug, usedIds, { chunkWords = DEFAULT_AUDI
 // ----- What each clip says, and in which voice --------------------------------------
 //
 // A port of the narration extensions' rules (narrationTextFor and narrationRoleFor in
-// page-narration/content/extractBook.js), which read them from the published page with the DOM. The build
+// the retired page-narration/content/extractBook.js), which read them from the published page with the DOM. The build
 // works them out here instead, so clip-order.json carries each clip's full words and voice and Author Tools
 // can narrate without the page. Kept rule for rule, except that labels are always read: a callout's ("Note: ")
 // before its first paragraph, and the learning objectives' lead-in before the list. (The extensions looked for a

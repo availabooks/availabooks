@@ -1,8 +1,7 @@
-// VoiceWave's voices for the page's voice chooser: each voice's id, a
+// VoiceWave's voices for the Narration tab's voice chooser: each voice's id, a
 // readable name, its avatar and its audio sample (library/audio/<id>_en.mp3). VoiceWave's list is asked
 // for from the logged-in VoiceWave tab (as voicewave.js asks for clips), with
-// the request on the Options page ("Voice list"). The shared listVoices
-// returns only ids and names, so this reads the whole list itself.
+// the request on the Options page ("Voice list").
 //
 // The pure functions (voiceEntries, voiceGender, prettyName) are tested in Node.
 

@@ -16,13 +16,8 @@
 // Paths such as "data.audio_url" pick a value out of a JSON response.
 
 const SETTINGS_KEY = "voicewaveSettings";
-const VOICES_KEY = "voicewaveBookVoices";
 
 export const DEFAULT_SETTINGS = {
-  // Author Tools (the app in this repository). Clips are sent to its page,
-  // which commits them to the book repository's audio branch.
-  managerUrl: "https://author.availabooks.org/",
-
   // The VoiceWave app's origin (the tab the user is logged in to).
   origin: "https://space.voicewave.ai",
 
@@ -73,20 +68,17 @@ export const DEFAULT_SETTINGS = {
     listPath: "", // path to the array in the response; blank = find it
     idField: "", // blank = the field holding snake_case ids
     nameField: "", // blank = name, display_name, title or label
-    genderField: "", // blank = a gender or sex field, else a "male"/"female" tag (Page Narration's chooser)
+    genderField: "", // blank = a gender or sex field, else a "male"/"female" tag (the Narration tab's chooser)
   },
 
   speed: 1,
-  delayMs: 3000,
   timeoutMs: 300000, // long paragraphs are made in the background and take a while
 };
 
-// The retired audio manager's address; a saved one means the default now.
-const RETIRED_MANAGER_URL = /^https:\/\/availabooks\.github\.io\/audio-manager\/?$/;
-
 function mergeSettings(stored) {
-  const merged = { ...DEFAULT_SETTINGS, ...(stored || {}) };
-  if (RETIRED_MANAGER_URL.test(merged.managerUrl || "")) merged.managerUrl = DEFAULT_SETTINGS.managerUrl;
+  // Settings saved by Page Narration also had managerUrl and delayMs; they mean nothing now.
+  const { managerUrl, delayMs, ...rest } = stored || {};
+  const merged = { ...DEFAULT_SETTINGS, ...rest };
   for (const key of ["generate", "poll", "voices"]) {
     merged[key] = { ...DEFAULT_SETTINGS[key], ...(stored?.[key] || {}) };
   }
@@ -102,21 +94,4 @@ export async function setSettings(next) {
   const merged = mergeSettings(next);
   await chrome.storage.sync.set({ [SETTINGS_KEY]: merged });
   return merged;
-}
-
-/**
- * The heading and body voices chosen for one book (keyed by its audio slug).
- * @param {string} audioSlug
- * @returns {Promise<{ heading: string, body: string }>}
- */
-export async function getBookVoices(audioSlug) {
-  const { [VOICES_KEY]: all } = await chrome.storage.local.get(VOICES_KEY);
-  return { heading: "", body: "", ...(all?.[audioSlug] || {}) };
-}
-
-export async function setBookVoices(audioSlug, voices) {
-  const { [VOICES_KEY]: all } = await chrome.storage.local.get(VOICES_KEY);
-  const next = { ...(all || {}), [audioSlug]: { heading: voices.heading || "", body: voices.body || "" } };
-  await chrome.storage.local.set({ [VOICES_KEY]: next });
-  return next[audioSlug];
 }

@@ -90,7 +90,7 @@ test("clip-order.json lists every clip once, chapter by chapter, in reading orde
 });
 
 test("narrationClips reads each clip as the narration extensions did, labels included", () => {
-  // Expected values come from the extensions' DOM version (page-narration/content/extractBook.js) run on
+  // Expected values come from the extensions' DOM version (the retired page-narration/content/extractBook.js) run on
   // this same HTML, except that labels are always read (the tip and the objectives).
   const long = Array.from({ length: 14 }, (_, i) => `Sentence number ${i + 1} has a handful of words in it for the test.`).join(" ");
   const raw = [

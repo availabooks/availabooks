@@ -1,0 +1,10 @@
+{
+  "name": "availabooks-narration-helper",
+  "private": true,
+  "type": "module",
+  "description": "The Narration Helper Chrome extension: lets Author Tools' Narration tab make clips with VoiceWave. Loaded unpacked from this folder; package.json is only for its tests and scripts.",
+  "scripts": {
+    "test": "node --test \"tests/*.test.mjs\"",
+    "icons": "node icons/make-icons.mjs"
+  }
+}

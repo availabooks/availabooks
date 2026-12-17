@@ -11,8 +11,8 @@
 //
 // "heading" reads headings, callouts and learning objectives; "body" reads
 // everything else. Both are optional; "speed" (0.5 to 2) is too. The build
-// copies config.json into book.json, which is where the Page Narration
-// extension (page-narration/) reads them from the staged copy.
+// copies config.json into book.json; Author Tools' Narration tab reads them
+// from config.json on manuscript, and saves them there.
 
 /**
  * What's wrong with config.json's "narration", one sentence each; empty
