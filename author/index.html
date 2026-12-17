@@ -224,6 +224,20 @@
         <p id="ca-status" class="hint" role="status"></p>
       </dialog>
 
+      <!-- A tool's demo, large (js/views/tools.js): the same demo as in the Tools tab, so the author stays on the page. -->
+      <dialog id="tools-large" class="dialog tools-large" aria-labelledby="tools-large-title">
+        <div class="dialog-head">
+          <h2 id="tools-large-title" class="display"></h2>
+          <button type="button" id="tools-large-close" class="icon-btn close-btn" aria-label="Close">×</button>
+        </div>
+        <iframe
+          id="tools-large-frame"
+          title="Tool demo, large"
+          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
+          allow="clipboard-write; fullscreen; autoplay"
+        ></iframe>
+      </dialog>
+
       <dialog id="ai-connect" class="dialog" aria-labelledby="aic-heading">
         <div class="dialog-head">
           <div>
@@ -882,7 +896,7 @@
                 <div class="tools-demo">
                   <div class="tools-demo-head">
                     <p id="tools-demo-status" class="muted small" role="status"></p>
-                    <button id="tools-expand" type="button" class="link-btn small" disabled>Open in a new tab ↗</button>
+                    <button id="tools-expand" type="button" class="link-btn small" disabled>Make it bigger ⤢</button>
                   </div>
                   <iframe
                     id="tools-frame"

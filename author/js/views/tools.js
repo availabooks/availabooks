@@ -5,7 +5,7 @@
 // copies the block, or a request for their AI that carries it.
 
 import { demoBook, demoModules, loadEditor, publicTools, blockProblems } from "../tools.js";
-import { fetchTemplate, openFramePreviewTab, runBuild, showPreview } from "../preview/host.js";
+import { fetchTemplate, runBuild, showPreview } from "../preview/host.js";
 import { ghostLines } from "../skeleton.js";
 
 const TYPING_PAUSE = 500;
@@ -61,6 +61,7 @@ export function createToolsView(app) {
 
   function hide() {
     clearTimeout(timer);
+    if ($("tools-large").open) $("tools-large").close();
     closeEditor();
   }
 
@@ -140,6 +141,7 @@ export function createToolsView(app) {
       if (run !== builds || open !== mine) return;
       if (result.buildError) throw new Error(result.buildError);
       await showPreview({ iframe: $("tools-frame"), gh: null, source, site: result.site, open: "1.html", scratch: true });
+      mine.built = { source, site: result.site };
       if (run === builds && open === mine) {
         status.textContent = "This is how readers will see it. Try it.";
         $("tools-expand").disabled = false;
@@ -165,12 +167,21 @@ export function createToolsView(app) {
     hide();
     show();
   });
-  $("tools-expand").addEventListener("click", () => {
-    openFramePreviewTab($("tools-frame")).catch((err) => {
+  const large = $("tools-large");
+  $("tools-expand").addEventListener("click", async () => {
+    if (!open?.built) return;
+    $("tools-large-title").textContent = open.tool.title;
+    large.showModal();
+    try {
+      // The same build, in a frame of its own; the reader's place in the small one isn't carried over.
+      await showPreview({ iframe: $("tools-large-frame"), gh: null, source: open.built.source, site: open.built.site, open: "1.html", scratch: true });
+    } catch (err) {
+      large.close();
       $("tools-demo-status").textContent = err.message;
-      app.log(`Couldn't open the demo in a tab: ${err.message}`, "err");
-    });
+      app.log(`Couldn't show the demo large: ${err.message}`, "err");
+    }
   });
+  $("tools-large-close").addEventListener("click", () => large.close());
   $("tools-copy-block").addEventListener("click", () => open && copy(open.text.trim() + "\n", "The block"));
   $("tools-copy-import").addEventListener("click", () => open && copy(`${$("tools-import").textContent}\n`, "The line to turn the tool on"));
   $("tools-ask").addEventListener("click", () => open && copy(requestForAi(open.tool, open.text), "The request"));

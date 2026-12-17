@@ -262,11 +262,6 @@ function withEditor([path, data]) {
   return [path, at < 0 ? data + EDITOR_TAG : `${data.slice(0, at)}${EDITOR_TAG}\n${data.slice(at)}`];
 }
 
-/** Opens the last build shown in an iframe (the Tools tab's demo) in a tab of its own; call it straight from a click. */
-export function openFramePreviewTab(iframe) {
-  return previewFrame(iframe).openTab();
-}
-
 /** Opens the last preview in a tab of its own; call it straight from a click. */
 export function openPreviewTab() {
   if (!frame) return Promise.reject(new Error("Build a preview first."));
