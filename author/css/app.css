@@ -3049,3 +3049,94 @@ label.button.small-button {
   padding-top: 0.75rem;
   border-top: 1px solid #eef0f4;
 }
+
+/* ----- Drafts and the manuscript (js/views/drafts.js, js/views/book-home.js) ----- */
+
+.chip-other {
+  background: #eef0f4;
+  color: #3d4556;
+}
+
+.coauthors {
+  margin-top: 0.75rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line, #e3e6ec);
+}
+
+.coauthors ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.chapter-dialog #cd-where,
+.chapter-dialog #cd-note {
+  margin: 0.2rem 0 0;
+}
+
+.conflict-dialog {
+  width: min(1100px, 94vw);
+}
+
+.cf-files {
+  display: grid;
+  gap: 1rem;
+  max-height: 60vh;
+  overflow: auto;
+  margin: 0.5rem 0;
+}
+
+.cf-file {
+  border: 1px solid var(--line, #e3e6ec);
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem 0.75rem;
+}
+
+.cf-file legend {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+  padding: 0 0.3rem;
+}
+
+.cf-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.cf-side {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto 1fr;
+  gap: 0.35rem 0.5rem;
+  align-items: center;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  padding: 0.4rem;
+  cursor: pointer;
+}
+
+.cf-side:has(input:checked) {
+  border-color: var(--accent);
+}
+
+.cf-side-title {
+  font-weight: 600;
+}
+
+.cf-text {
+  grid-column: 1 / -1;
+  margin: 0;
+  max-height: 16rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 0.85rem;
+  background: #f7f8fa;
+  border-radius: 4px;
+  padding: 0.5rem;
+}
+
+@media (max-width: 700px) {
+  .cf-sides {
+    grid-template-columns: 1fr;
+  }
+}

@@ -80,3 +80,24 @@ test("saved ago reads naturally", () => {
   assert.equal(savedAgo("2026-12-10T10:00:00Z", now), "yesterday");
   assert.equal(savedAgo(null, now), "");
 });
+
+test("whoseWriting: your draft, co-authors' drafts and older branches with new writing", async () => {
+  const { whoseWriting, othersEditing } = await import("../js/book-home.js");
+  const drafts = [
+    { name: "draft-alice", aheadBy: 2, files: ["chapters/01-a.md"], savedAt: "2026-12-16T10:00:00Z" },
+    { name: "draft-bob", aheadBy: 1, files: ["chapters/01-a.md", "chapters/02-b.md"], savedAt: "2026-12-16T12:00:00Z" },
+    { name: "draft-carol", aheadBy: 0, files: [], savedAt: null },
+    { name: "claude/ch-3", aheadBy: 3, files: ["chapters/03-c.md"], savedAt: "2026-12-15T09:00:00Z" },
+  ];
+  const seen = whoseWriting(drafts, "Alice");
+  assert.equal(seen.mine, "draft-alice");
+  assert.equal(seen.own.name, "draft-alice");
+  assert.deepEqual(seen.coauthors.map((d) => d.name), ["draft-bob"]);
+  assert.equal(seen.older.name, "claude/ch-3");
+  assert.equal(whoseWriting(drafts.slice(1), "alice").own, null, "nothing new in your draft");
+  assert.deepEqual(whoseWriting([], null), { mine: null, own: null, coauthors: [], older: null });
+
+  assert.deepEqual(othersEditing("chapters/01-a.md", drafts, "alice"), ["draft-bob"]);
+  assert.deepEqual(othersEditing("chapters/02-b.md", drafts, "bob"), [], "your own draft isn't someone else's");
+  assert.deepEqual(othersEditing("chapters/03-c.md", drafts, "alice"), [], "older branches aren't co-authors");
+});

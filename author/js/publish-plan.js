@@ -23,6 +23,7 @@ import { MANUSCRIPT_BRANCH } from "./github.js";
 /**
  * @param {object} facts
  * @param {string} facts.branch - The branch being published: a draft, or manuscript.
+ * @param {string} [facts.label] - The branch in words, inside a sentence: "your draft", "bob’s draft".
  * @param {number} facts.aheadBy - The draft's commits manuscript doesn't have (0 for manuscript).
  * @param {string[]} [facts.files] - The files the draft changes.
  * @param {string | null} facts.manuscript - manuscript's head commit.
@@ -35,17 +36,17 @@ import { MANUSCRIPT_BRANCH } from "./github.js";
  * @param {CloudReady} [facts.cloudReady]
  * @returns {{ title: string, steps: { id: string, title: string, state: StepState, text: string }[], next: string | null, finished: boolean }}
  */
-export function publishTimeline({ branch, aheadBy, files = [], manuscript, staged = null, stagedUrl = null, listed, published = null, cloud = null, cloudReady = "ready" }) {
+export function publishTimeline({ branch, label = branch, aheadBy, files = [], manuscript, staged = null, stagedUrl = null, listed, published = null, cloud = null, cloudReady = "ready" }) {
   const steps = [];
   const mergeNeeded = branch !== MANUSCRIPT_BRANCH && aheadBy > 0;
   if (branch !== MANUSCRIPT_BRANCH) {
     steps.push({
       id: "merge",
-      title: "Add the new writing to your book",
+      title: "Add the new writing to the manuscript",
       state: mergeNeeded ? "todo" : "done",
       text: mergeNeeded
-        ? `${changedNote(files)} on ${branch}. Staging adds ${files.length === 1 ? "it" : "them"} to your book.`
-        : "This writing is in your book.",
+        ? `${changedNote(files)} in ${label}. Staging adds ${files.length === 1 ? "it" : "them"} to the manuscript first.`
+        : "This writing is in the manuscript.",
     });
   }
 

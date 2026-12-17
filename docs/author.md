@@ -110,8 +110,27 @@ so it fits a Worker's 50 subrequests. The package's tools are `draft_status`, `s
 to the draft too (or the manuscript before there is one). `writing_guide` still reads the manuscript, where Author
 Tools keeps the guide current. Adding to the manuscript is the author's button, never the AI's.
 
-The site's screens don't use drafts yet (their wording, the add button, conflict choices and presence warnings come
-next); until then Merge under Settings still merges any branch.
+**On the site** (`js/views/drafts.js`, `js/views/book-home.js`, `js/views/preview.js`, `js/views/publish.js`):
+
+- *Words.* Branches are "the manuscript", "your draft" and "bob's draft" (by GitHub login); an older branch that
+  isn't a draft keeps its own name. The preview's list puts your draft first, then co-authors' drafts, then other
+  branches.
+- *The overview* shows your draft's new writing as the next step ("Your draft has new writing", with Preview your
+  draft and Add it to the manuscript). Co-authors' drafts with new writing are listed under it, theirs to add and
+  yours to preview. Chapters are marked "New in your draft" or "In bob's draft". With nothing new in your draft, an
+  older branch with new writing is still offered, as before drafts. The preview opens on the same choice.
+- *Your writing goes in your draft.* Edit (on a chapter, or from the preview's "Show me") and Add new chapter make
+  your draft if you have none and catch it up with the manuscript first, then open the chapter there, saying "In
+  your draft". When another author's draft changed the same chapter and hasn't been added, the chapter dialog says
+  so. Editing in the preview of the manuscript or of a co-author's draft switches to your draft first.
+- *Catching up happens when you edit, not when a page opens.* "Nothing is committed because a page was opened"
+  still holds, so a draft is brought up to date when its author starts editing, when they add it, and when their AI
+  calls `sync_draft`; a catch-up that needs choices waits for the add.
+- *Adding.* Add it to the manuscript, and Publish's first step for a draft (Stage adds the draft, then stages the
+  manuscript, which is the one-click path for a solo author), both run `addToManuscript`. When both changed the same
+  files, a dialog shows each file side by side ("Yours" and "In the manuscript") and adds once every file has a
+  choice; closing it adds nothing. Only a draft's own author can add it: the site refuses a co-author's draft.
+- Merge under Settings, Advanced still merges any branch, for older branches.
 
 ## Design choices
 
@@ -251,14 +270,17 @@ next); until then Merge under Settings still merges any branch.
 | 16 Dec | Everything the author's AI does here (previews it asks for, `current_view`, focus, saves and deletes) goes in the activity log, in purple, with the AI's name. The pill's details show the last three and link to the log; the list of changes with Undo stays beside the preview |
 | 16 Dec | **Staging on GitHub Pages is back, for every book.** Publish is two steps again: **Stage** builds the book, saves it to the `site` branch and puts it on the book's GitHub Pages (installing `pages.yml`, turning Pages on), the review copy; **Publish** takes exactly the staged build, to availabooks.org for a book an admin authorized, otherwise to a website in the author's cloud (downloaded from the `site` branch, sizes checked against the hub's limits first). Pages trouble is a note, not a stop. The overview's next step after staging is "Your review copy is ready"; the header links the review copy |
 | 16 Dec | **Drafts and the manuscript.** Each author of a book has one draft (`draft-<login>`), and the manuscript is the book as a whole: only drafts reach it, and only it is staged and published (publish.availabooks.org refuses a build not made from it). `js/drafts.js` brings the manuscript into a draft file by file (conflicts settled per file, mine or theirs), adds a draft to the manuscript (or opens a pull request when a book asks for review), lists and restores saved versions as new commits, and tags each published commit as an edition. The authoring package 0.7.0 writes only to its author's draft and gained `draft_status`, `sync_draft`, `draft_versions` and `restore_version`; `create_branch` is gone. The site's screens follow in a separate change |
+| 16 Dec | **Drafts on the site.** The overview, preview, chapter dialogs and Publish speak of "your draft", "bob's draft" and "the manuscript". The author's edits and new chapters go in their own draft, caught up with the manuscript first; a chapter a co-author's draft also changed says so. "Add it to the manuscript" (and Stage, for a draft) asks about files both changed in a side-by-side chooser. Co-authors' drafts are listed for preview; only their author adds them |
 
 ## Open questions
 
-- **Drafts on the site.** Still to build: drafts and the manuscript named in the site's words; "Add my changes to
-  the manuscript" with the conflict chooser (side by side, per chapter); syncing each draft automatically when the
-  manuscript changes and nothing conflicts; warnings when another author's draft has changed the chapter being
-  opened (from `draftStatus` and the AI presence); and a one-click "add to manuscript and stage" so a solo author
-  hardly notices their draft.
+- **Drafts on the site: what's left.** Settled (16 Dec): drafts are named in the site's words, Add to the manuscript
+  has a side-by-side chooser, edits go to the author's draft, co-authors' changes to a chapter are flagged, and Stage
+  adds a solo author's draft in the same click. Decided against catching drafts up when a page opens (it would commit
+  because a page was opened); they catch up when edited or added. Still open: co-authors' display names (GitHub's
+  name rather than the login), a live "bob is editing this chapter" from the AI presence, a combined view in the
+  chooser for files where both versions should be kept, and a version history screen using `versions` and
+  `restoreVersion`.
 - **Where a book asks for review.** `addToManuscript` takes `review`, but nothing stores the book's choice yet. A
   setting in `config.json` (on the manuscript, so every author sees it) is the likely place. Review is a pull
   request today; making it binding needs branch protection on `manuscript`, which needs a token with

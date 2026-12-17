@@ -9,7 +9,8 @@
 
 import { MANUSCRIPT_BRANCH } from "../github.js";
 import { draftBranches } from "../book-status.js";
-import { newestDraft, savedAgo } from "../book-home.js";
+import { savedAgo, whoseWriting } from "../book-home.js";
+import { draftBranchFor, draftOwner } from "../drafts.js";
 import { fixRequest, plainReport, problemsHeading } from "../check-words.js";
 import { loadBookSource } from "../book-source.js";
 import { fetchTemplate, loadAudio, openPreviewTab, publishTarget, runBuild, showPreview } from "../preview/host.js";
@@ -38,7 +39,8 @@ const WATCH_MS = 10_000;
  * @param {(on: boolean) => void} app.busy
  * @param {(path: string, branch: string) => void} app.editChapter
  * @param {() => void} app.publish
- * @param {() => string | null} app.login - The signed-in GitHub account, to name a new draft for editing.
+ * @param {() => string | null} app.login - The signed-in GitHub account: whose draft is "yours".
+ * @param {ReturnType<import("./drafts.js").createDraftFlow>} app.drafts - The author's draft, made and caught up to edit.
  */
 export function createPreviewView(app) {
   const $ = (id) => document.getElementById(id);
@@ -52,7 +54,8 @@ export function createPreviewView(app) {
   // ----- The header: what's showing, and choosing something else -----------
 
   function title(branch) {
-    if (branch === MANUSCRIPT_BRANCH) return "Preview of the book";
+    if (branch === MANUSCRIPT_BRANCH) return "Preview of the manuscript";
+    if (draftOwner(branch)) return `Preview of ${app.drafts.named(branch)}`;
     if (newest?.repo === app.repo() && newest.name === branch) return "Preview of the new writing";
     return `Preview of ${branch}`;
   }
@@ -80,10 +83,15 @@ export function createPreviewView(app) {
     const names = draftBranches(branches)
       .map((b) => b.name)
       .sort((a, b) => Date.parse(ahead.get(b)?.savedAt || 0) - Date.parse(ahead.get(a)?.savedAt || 0) || a.localeCompare(b));
-    select.replaceChildren(new Option("The book as it is (manuscript)", MANUSCRIPT_BRANCH));
+    // Your draft first, then co-authors' drafts, then older branches.
+    const mine = myDraft();
+    const rank = (name) => (name === mine ? 0 : draftOwner(name) ? 1 : 2);
+    names.sort((a, b) => rank(a) - rank(b));
+    select.replaceChildren(new Option("The manuscript (the book as it is)", MANUSCRIPT_BRANCH));
     for (const name of names) {
       const draft = ahead.get(name);
-      select.add(new Option(draft ? `${name}: new writing, saved ${savedAgo(draft.savedAt)}` : name, name));
+      const label = draftOwner(name) ? app.drafts.label(name) : name;
+      select.add(new Option(draft ? `${label}: new writing, saved ${savedAgo(draft.savedAt)}` : label, name));
     }
     select.value = app.branch() || MANUSCRIPT_BRANCH;
   }
@@ -188,24 +196,41 @@ export function createPreviewView(app) {
     $("preview-card").classList.toggle("editing", on);
     $("edit-card").hidden = !on && $("edit-start").hidden;
     const branch = app.branch();
-    $("edit-where").textContent = on && branch ? `Changes save to ${branch} as you type, and readers see them when you publish.` : "";
+    $("edit-where").textContent =
+      on && branch ? `Changes save to ${app.drafts.named(branch)} as you type. Add it to the manuscript, then publish, for readers to see them.` : "";
   }
 
-  /** The name of a new draft for the signed-in author: draft-<login>. */
-  function draftName() {
-    return `draft-${(app.login() || "edits").toLowerCase().replace(/[^a-z0-9-]+/g, "-")}`;
+  /** The signed-in author's draft: draft-<login>; null when the login isn't known. */
+  function myDraft() {
+    try {
+      return draftBranchFor(app.login());
+    } catch {
+      return null;
+    }
   }
 
   async function setEditing(on) {
     if (on === edit.on) return;
-    if (on && app.branch() === MANUSCRIPT_BRANCH) {
-      // The book itself is what readers get: edits go to a draft, and publishing brings them in.
+    if (on && app.branch() !== myDraft()) {
+      // The author writes only in their own draft: the manuscript changes when a draft is added to it.
+      const branch = app.branch();
       $("edit-start").hidden = false;
       $("edit-start-text").textContent =
-        `This is the book as readers have it. Your edits go to a draft, ${draftName()}, and readers see them when you publish.`;
+        branch === MANUSCRIPT_BRANCH
+          ? "This is the manuscript, the book as readers have it. Your edits go to your draft, and you add your draft to the manuscript when it's ready."
+          : `This is ${draftOwner(branch) ? app.drafts.named(branch) : branch}. Your edits go to your own draft, which shows here instead.`;
       $("edit-card").hidden = false;
       $("edit-start-go").focus();
       return;
+    }
+    if (on) {
+      // Catch the draft up with the manuscript before writing in it, and show what that brought in.
+      const repo = app.repo();
+      const { caughtUp } = await app.drafts.prepare(repo).catch((err) => {
+        app.log(`Couldn't get your draft of ${repo} ready: ${err.message}`, "err");
+        return {};
+      });
+      if (caughtUp && app.repo() === repo) await refresh({ force: true });
     }
     edit.set(on);
     renderMode();
@@ -230,20 +255,18 @@ export function createPreviewView(app) {
 
   $("edit-start-go").addEventListener("click", async () => {
     const repo = app.repo();
-    const name = draftName();
+    const from = app.branch();
     const button = $("edit-start-go");
     button.disabled = true;
     button.textContent = "Starting…";
     try {
-      const gh = app.gh();
-      if (!(await gh.headSha(repo, name))) {
-        await gh.setBranch(repo, name, await gh.headSha(repo, MANUSCRIPT_BRANCH));
-        app.log(`Started the draft ${name} for editing in the preview.`, "ok");
-      }
+      const { branch: name, created } = await app.drafts.prepare(repo);
       if (app.repo() !== repo || !app.useBranch(name)) return;
       $("edit-start").hidden = true;
-      // The draft has what the preview shows: it stays, with its sha.
-      if (built) built.branch = name;
+      // A draft just made from the manuscript has what the preview shows: it stays, with its sha. Otherwise the
+      // draft has its own writing: build it first.
+      if (built && created && from === MANUSCRIPT_BRANCH) built.branch = name;
+      else await refresh({ force: true });
       edit.set(true);
       renderMode();
       renderHead();
@@ -571,7 +594,10 @@ export function createPreviewView(app) {
         const { drafts } = await loadDrafts(app.gh(), repo);
         // The author may have moved on meanwhile: pick a branch only for a preview that's showing.
         if (app.repo() !== repo || !visible) return;
-        const draft = newestDraft(drafts);
+        // The author's own draft when it has new writing, else an older branch with some; co-authors' drafts are
+        // a choice in the list.
+        const writing = whoseWriting(drafts, app.login());
+        const draft = writing.own || writing.older;
         newest = draft ? { repo, name: draft.name } : null;
         if (!app.branchChosen()) app.useBranch(draft ? draft.name : MANUSCRIPT_BRANCH, { chosen: false });
       } catch (err) {
