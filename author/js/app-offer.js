@@ -3,7 +3,7 @@
 //
 // Author Tools can't install anything in a cloud. "Add it" and "Update" open the cloud's own install screen
 // (SDK cloud.installUrl, hub install links), where the owner reviews the app and approves it with their Cloud Key;
-// for an app that's installed, the same screen is the update. The cloud says what it has (channel.status; clouds from
+// for an app that's installed, the same screen is the update. The cloud says what it has (channel.status, hub 0.54.0; clouds from
 // before it came in say only whether it's installed, so they get no update offers), and the author's "Not now" and "Later" are kept in their
 // cloud, so every browser respects them.
 

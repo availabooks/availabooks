@@ -11,7 +11,7 @@
 // With { encrypt: true }, values and files are locked in the browser before they
 // are sent, with a key only the visitor's own devices can unlock.
 
-export const SDK_VERSION = '0.11.0';
+export const SDK_VERSION = '0.12.0';
 
 const SESSION_KEY = 'usemycloud:session';
 const HUB_KEY = 'usemycloud:hub';
@@ -1492,7 +1492,7 @@ class CloudChannel {
   }
 
   /**
-   * Whether the app is installed and names this site, and (hub vNEXT) its installed version and a newer one, if one
+   * Whether the app is installed and names this site, and (hub 0.54.0) its installed version and a newer one, if one
    * is out: { installed, paired, version, update: { version } | null }. version is null for an app the visitor built
    * themselves, and on an older hub. With check, the hub looks for a newer version first (at most once an hour);
    * send the visitor to installUrl() to install or update it.
