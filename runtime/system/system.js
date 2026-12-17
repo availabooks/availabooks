@@ -1571,7 +1571,7 @@ function handleLogin() {
         ? [{ label: "Sign out", icon: "logout", onclick: signOutReader, divided: true }]
         : [
             { label: "Sign in with Google", icon: "login", onclick: () => signInReader("teather") },
-            { label: "Use my useMyCloud", icon: "cloud", keepOpen: true, onclick: () => showCloudForm(menu) },
+            { label: "Sign in with useMyCloud", icon: "cloud", keepOpen: true, onclick: () => showCloudForm(menu) },
             { label: "About AvailaBooks", icon: "public", href: "https://availabooks.org/", divided: true },
         ]
     for (const item of items) {
