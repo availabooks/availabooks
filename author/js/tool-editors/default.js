@@ -30,11 +30,11 @@ export function mount(container, { tool, text, onChange }) {
   }
 
   function fieldRow(field) {
-    const row = el("label", "tool-field");
+    const row = el("label", field.type === "boolean" ? "check tool-check" : "field");
     const id = `tool-field-${tool.id}-${field.name.replace(/\W/g, "")}`;
     let input;
     if (field.type === "choice") {
-      input = el("select");
+      input = el("select", "text-field");
       const none = el("option", null, field.required ? "Choose…" : "(not set)");
       none.value = "";
       input.append(none, ...(field.options || []).map((o) => Object.assign(el("option", null, o), { value: o })));
@@ -42,7 +42,7 @@ export function mount(container, { tool, text, onChange }) {
       input = el("input");
       input.type = "checkbox";
     } else {
-      input = el("input");
+      input = el("input", "text-field");
       input.type = field.type === "number" ? "number" : "text";
       if (field.type === "number") input.min = "0";
     }
@@ -54,10 +54,16 @@ export function mount(container, { tool, text, onChange }) {
       change(setField(block, field, field.type === "boolean" ? input.checked : input.value));
     });
     inputs.set(field.name, input);
-    const label = el("span", "tool-field-label", field.label + (field.required ? " *" : ""));
-    if (field.type === "boolean") row.append(input, label);
-    else row.append(label, input);
-    if (field.help) row.append(el("span", "muted small", field.help));
+    const label = el("span", null, field.label + (field.required ? " *" : ""));
+    if (field.type === "boolean") {
+      row.append(input, label);
+      if (!field.help) return row;
+      const wrap = el("div", "field");
+      wrap.append(row, el("span", "muted small field-help", field.help));
+      return wrap;
+    }
+    row.append(label, input);
+    if (field.help) row.append(el("span", "muted small field-help", field.help));
     return row;
   }
 
@@ -67,9 +73,9 @@ export function mount(container, { tool, text, onChange }) {
       root.append(el("p", "muted", "This block's text isn't in the usual shape, so it can only be edited as text."));
     } else {
       for (const field of tool.fields || []) root.append(fieldRow(field));
-      const bodyRow = el("label", "tool-field");
-      bodyRow.append(el("span", "tool-field-label", "What's inside the block"));
-      body = el("textarea", "tool-body");
+      const bodyRow = el("label", "field");
+      bodyRow.append(el("span", null, "What's inside the block"));
+      body = el("textarea", "text-field mono");
       body.rows = Math.min(16, Math.max(4, block.body.split("\n").length + 1));
       body.spellcheck = false;
       body.value = block.body;
@@ -78,8 +84,8 @@ export function mount(container, { tool, text, onChange }) {
       root.append(bodyRow);
     }
     const details = el("details", "tool-raw");
-    details.append(el("summary", null, "Show the text"));
-    raw = el("textarea", "tool-body");
+    details.append(el("summary", "small", "Show the text"));
+    raw = el("textarea", "text-field mono");
     raw.rows = 8;
     raw.spellcheck = false;
     raw.value = current;

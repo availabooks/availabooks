@@ -25,7 +25,7 @@ test("shows an input for each field, filled from the block", () => {
   assert.equal(inputs.length, recap.fields.length);
   assert.equal(box.querySelector('input[type="number"]').value, "5");
   assert.equal(box.querySelector("select").value, "section");
-  assert.match(box.querySelector("textarea.tool-body").value, /Make sure they can tell an offer/);
+  assert.match(box.querySelector("textarea.mono").value, /Make sure they can tell an offer/);
 });
 
 test("changing a field hands back the whole block", () => {
@@ -39,7 +39,7 @@ test("changing a field hands back the whole block", () => {
 
 test("editing the body or the raw text hands the block back", () => {
   const { box, changes, editor } = setup(recap, recap.example);
-  const body = box.querySelector("textarea.tool-body");
+  const body = box.querySelector("textarea.mono");
   body.value = "Only this.";
   body.dispatchEvent(new dom.window.Event("input"));
   assert.match(changes.at(-1), /\nOnly this\.\n:::\n$/);
