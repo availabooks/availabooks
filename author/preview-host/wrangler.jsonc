@@ -4,16 +4,21 @@
 	// previewed book's scripts can't reach Author Tools or the author's GitHub token (public/origins.js).
 	// Static files only, like availabooks.org: with no script, requests never invoke a Worker, so they're
 	// free. .github/workflows/deploy-preview-host.yml deploys it with --domain preview.availabooks.org.
-	// No routes here, like Author Tools' own Worker (../wrangler.jsonc): Author Tools' PR previews
-	// (.github/workflows/preview-author.yml) make pr-<number>-availabooks-previews.<subdomain>.workers.dev
-	// with `wrangler preview`, paired with the PR's Author Tools, and that needs workers.dev addresses on.
-	// The plain workers.dev address shows only the "what is this" page: no Author Tools pairs with it.
+	// Author Tools' PR previews (.github/workflows/preview-author.yml) make
+	// pr-<number>-availabooks-previews.<subdomain>.workers.dev with `wrangler preview`, paired with the
+	// PR's Author Tools, and that needs workers.dev addresses on. The plain workers.dev address shows only
+	// the "what is this" page: no Author Tools pairs with it.
 	// (Not "availabooks-preview": that name's Worker was first made with workers.dev addresses off, which
 	// `wrangler preview` never changes afterwards.)
 	"name": "availabooks-previews",
 	// availabooks@gmail.com's account, like availabooks.org and publish.availabooks.org.
 	"account_id": "56ae4ee353abdf6d3abb11acc10c1041",
 	"compatibility_date": "2026-11-01",
+	// Both said outright: wrangler counts --domain as a route, and with a route it turns workers.dev
+	// addresses off unless the config asks for them. Every deploy of preview.availabooks.org did that,
+	// so PR previews' preview sites answered Cloudflare error 1042.
+	"workers_dev": true,
+	"preview_urls": true,
 	"assets": {
 		"directory": "./public",
 		"html_handling": "auto-trailing-slash",
