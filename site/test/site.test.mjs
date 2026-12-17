@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { readCatalog } from "../scripts/assemble.mjs";
-import { escapeHtml, publicCatalog, renderHome, renderNotFound } from "../scripts/pages.mjs";
+import { escapeHtml, publicCatalog, renderAuthors, renderHome, renderNotFound } from "../scripts/pages.mjs";
 
 function catalogFile(value) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "site-test-"));
@@ -60,6 +60,12 @@ test("the home page groups books into shelves by subject, unlabelled ones last",
 
 test("the home page says so when there are no books", () => {
   assert.match(renderHome([]), /No books are published yet/);
+});
+
+test("the authors page leads to Author Tools and the home page links to it", () => {
+  const authors = renderAuthors();
+  assert.match(authors, /href="https:\/\/author\.availabooks\.org"/);
+  assert.match(renderHome([]), /href="\/authors\/"/);
 });
 
 test("the 404 page links home", () => {

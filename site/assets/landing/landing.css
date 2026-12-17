@@ -261,3 +261,5 @@ a { color: var(--link); text-decoration: underline; text-underline-offset: 0.15e
   .book { transition: none; }
   .book:hover { transform: none; }
 }
+.hero-single .wrap { grid-template-columns: 1fr; }
+.hero-single .hero-sub { max-width: 42rem; }

@@ -1,6 +1,7 @@
 // The pages assemble.mjs generates: the home page catalog, the 404 page, and /catalog.json.
 
 const ORIGIN = "https://availabooks.org";
+const AUTHOR_TOOLS = "https://author.availabooks.org";
 
 export function escapeHtml(text) {
   return String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -38,7 +39,7 @@ const HEADER = `<header class="site-header">
     ${BRAND("AvailaBooks.org")}
     <nav class="site-nav" aria-label="Main">
       <a href="/#catalog">Catalog</a>
-      <a class="nav-optional" href="/#write">Write a book</a>
+      <a class="nav-optional" href="/authors/">Write a book</a>
       <a class="nav-sign-in" href="https://author.availabooks.org">Author Tools</a>
     </nav>
   </div>
@@ -52,20 +53,20 @@ const FOOTER = `<footer class="site-footer">
     </div>
     <nav aria-label="Footer">
       <a href="/#catalog">Catalog</a>
-      <a href="/#write">Write a book</a>
+      <a href="/authors/">Write a book</a>
       <a href="https://author.availabooks.org">Author Tools</a>
       <a href="mailto:support@availabooks.com">Contact us</a>
     </nav>
   </div>
 </footer>`;
 
-function page(title, main, { description, home = false } = {}) {
-  const meta = home
+function page(title, main, { description, home = false, path = "/" } = {}) {
+  const meta = description
     ? `<meta name="description" content="${escapeHtml(description)}">
-<meta property="og:title" content="AvailaBooks.org">
+<meta property="og:title" content="${escapeHtml(title)}">
 <meta property="og:description" content="${escapeHtml(description)}">
 <meta property="og:type" content="website">
-<meta property="og:url" content="${ORIGIN}/">
+<meta property="og:url" content="${ORIGIN}${path}">
 <meta property="og:image" content="${ORIGIN}/assets/landing/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -150,7 +151,7 @@ export function renderHome(books) {
       <p class="hero-sub">Every AvailaBooks title is free to read in your browser, with no account and no access code. Exercises sit right in the chapters, so you practice as you read.</p>
       <div class="actions">
         <a class="btn" href="#catalog">Browse the free books</a>
-        <a class="btn btn-secondary" href="#write">Write your own</a>
+        <a class="btn btn-secondary" href="/authors/">Write your own</a>
       </div>
     </div>
     <div class="page" aria-hidden="true">
@@ -210,7 +211,8 @@ ${shelvesHtml}
         <li><strong>Sign in with useMyCloud.</strong> Your books and your account stay yours.</li>
       </ul>
       <div class="actions">
-        <a class="btn" href="https://author.availabooks.org">Open Author Tools</a>
+        <a class="btn" href="/authors/">How writing a book works</a>
+        <a class="btn btn-secondary" href="https://author.availabooks.org">Open Author Tools</a>
       </div>
     </div>
   </div>
@@ -229,5 +231,63 @@ export function renderNotFound() {
 <div class="actions"><a class="btn" href="/">See all books</a></div>
 </div>
 </div></section>`,
+  );
+}
+
+const AUTHORS_DESCRIPTION = "Write a free textbook with the AI you already use, preview it, and publish it on AvailaBooks.org. No coding and no GitHub knowledge needed.";
+
+export function renderAuthors() {
+  return page(
+    "Write a book — AvailaBooks.org",
+    `<section class="hero hero-single">
+  <div class="wrap">
+    <div>
+      <p class="label">For authors</p>
+      <h1>Write your textbook with your own AI.</h1>
+      <p class="hero-sub">If you know your subject, you can write a book. Work with the AI assistant you already use to outline and draft it, then publish it here for anyone to read, free. You don't need to code or know anything about GitHub.</p>
+      <div class="actions">
+        <a class="btn" href="${AUTHOR_TOOLS}">Open Author Tools</a>
+        <a class="btn btn-secondary" href="#how">See how it works</a>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="features" aria-label="Who it is for">
+  <div class="wrap">
+    <div class="feature">
+      <div class="feature-mark" aria-hidden="true">1</div>
+      <h3>For people who know a subject</h3>
+      <p>Teachers, pastors, historians, tradespeople: if you could teach it, you can write it down.</p>
+    </div>
+    <div class="feature">
+      <div class="feature-mark" aria-hidden="true">2</div>
+      <h3>Bring your own AI</h3>
+      <p>Use the assistant you already have. AvailaBooks gives it the rules for writing a good book, and you stay in charge of what it says.</p>
+    </div>
+    <div class="feature">
+      <div class="feature-mark" aria-hidden="true">3</div>
+      <h3>Free to readers</h3>
+      <p>Your book is free to read in a browser, with exercises in the page if you add them. Readers never need an account.</p>
+    </div>
+  </div>
+</section>
+<section class="write" id="how">
+  <div class="wrap">
+    <div>
+      <p class="label">How it works</p>
+      <h2>From notes to a published book</h2>
+      <ul class="write-points">
+        <li><strong>Sign in.</strong> Author Tools signs you in with your useMyCloud account.</li>
+        <li><strong>Write.</strong> Work with your AI on an outline and chapters, in your own words and on your own schedule.</li>
+        <li><strong>Preview.</strong> Stage a review copy and read it just as your readers will.</li>
+        <li><strong>Publish.</strong> When you're happy, publish it. It appears in the <a href="/#catalog">catalog</a> within a few minutes of approval.</li>
+      </ul>
+      <div class="actions">
+        <a class="btn" href="${AUTHOR_TOOLS}">Open Author Tools</a>
+      </div>
+    </div>
+  </div>
+</section>`,
+    { description: AUTHORS_DESCRIPTION, path: "/authors/" },
   );
 }
