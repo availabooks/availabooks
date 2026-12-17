@@ -1,4 +1,5 @@
-// Narration providers: services that turn a clip's words into an MP3 in a chosen voice (VoiceWave, Revoicer).
+// Narration providers: services that turn a clip's words into an MP3 in a chosen voice (VoiceWave, Revoicer,
+// HyperVoice).
 // None is built in. A narration helper extension registers the ones it can reach (js/audio/helper.js), and the
 // Narration tab offers making clips only while at least one is registered. Nothing else in the tab depends on
 // this: recording is the author's to do however she likes.
@@ -86,7 +87,7 @@ export async function synthesize({ voice, text, speed = null }) {
   const { provider: id, id: voiceId } = splitVoice(voice);
   const provider = registry.get(id);
   if (!provider) {
-    const known = id === "voicewave" ? "VoiceWave" : id === "revoicer" ? "Revoicer" : id;
+    const known = { voicewave: "VoiceWave", revoicer: "Revoicer", hypervoice: "HyperVoice" }[id] || id;
     throw providerError(`This voice is ${known}'s, and the narration helper can't reach ${known} here. Install or update the helper, or choose another voice.`, "no_helper");
   }
   return provider.synthesize({ voice: voiceId, text, speed });
