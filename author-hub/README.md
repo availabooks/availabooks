@@ -6,7 +6,9 @@ assistant tools for their books over MCP, plus a skill that says how to use them
 the author's hub gets the tools, including ones that can't run git, such as Claude in the browser or the
 desktop app.
 
-The assistant reads the author's book repositories and writes only to its own working branches. To check
+The assistant reads the author's book repositories and writes only to the author's own draft of each book: the branch
+`draft-<their GitHub login>`, made from `manuscript` the first time it writes (see `author/js/drafts.js` and
+[docs/author.md](../docs/author.md#drafts-and-the-manuscript)). To check
 its work, it asks the author's open Author Tools tab (author.availabooks.org) to build the branch and reads
 what the book check found; when no tab is open, it hands the author a link that opens the branch and builds
 the preview. Merging and publishing stay in Author Tools, with the author.
@@ -19,16 +21,18 @@ The hub lists them as `availabooks-author__<tool>` (the prefix is the app's name
 | --- | --- |
 | `list_books` | Repositories the token can read and the owner can push to, whose `config.json` has a numeric `availabooksVersion` (the rule in `author/js/book-config.js`). One GraphQL request reads 100 repositories with their `config.json`, so a call stays well under a Worker's 50 subrequests (up to 2,000 repositories). GraphQL's `viewer.repositories` leaves out private repositories for a fine-grained token, so the REST list of private repositories (100 most recent) fills them in, reading `config.json` for up to 25 that GraphQL missed. GitHub lets any token read public repositories and reports the owner's role, not the token's, so a fine-grained token may still be refused writes to some listed books; the result says so |
 | `create_book` | A new book, as Author Tools' **New book** does: a repository (under the token's account or an organization, public or private) whose `manuscript` branch holds the starter book, the AI instructions and the Pages workflow, from Author Tools' live bundle (`https://author.availabooks.org/gen/instructions.json`, laid out by `author/js/instructions.js`'s `newBookFiles`). `manuscript` becomes the default branch, GitHub's first branch is deleted, and Pages is turned on (or left for staging). The files go in one tree request (`startBranch` in `author/js/github.js`), so it stays well under a Worker's 50 subrequests. Needs a token that can create repositories |
-| `list_branches`, `list_files`, `read_file` | Browse a branch; `read_file` returns the blob sha |
+| `list_branches`, `list_files`, `read_file` | Browse a branch (by default the author's draft, or `manuscript` before there is one); `read_file` returns the blob sha. `list_branches` marks the manuscript, each draft's owner and the author's own draft |
 | `writing_guide` | The book's `.claude/skills/availabooks/SKILL.md` (or one of its `references/`) and `AGENTS.md` |
-| `create_branch` | A working branch from `manuscript` or another branch |
-| `write_file`, `delete_file` | One file, one commit, on a working branch. The sha the assistant read must still be current, so nobody's edit is lost. Each announces the save to the author's open Author Tools |
+| `draft_status` | The author's draft (made from `manuscript` if missing) and how it stands: `ahead`, `behind`, `changed`, `incoming` and `conflicts` |
+| `sync_draft` | Brings `manuscript`'s new writing into the draft, file by file; files both changed come back as `conflicts` until `choices` settles each (`mine` or `theirs`). Never merges into `manuscript` |
+| `draft_versions`, `restore_version` | The draft's saved versions (commits), and putting one back as a new commit on top |
+| `write_file`, `delete_file` | One file, one commit, in the author's draft (any other branch is refused). The sha the assistant read must still be current, so nobody's edit is lost. Each announces the save to the author's open Author Tools |
 | `preview` | Builds the branch in an open Author Tools tab over a useMyCloud channel and returns the check's results (`built`, `build_failed`, `failed`, or `pending` with a `jobId`). With no tab listening, or a hub before 0.27.0, returns `link`: `https://author.availabooks.org/?repo=…&branch=…&step=preview&build=1` (see `author/js/deep-link.js`) |
 | `focus` | Highlights a paragraph in the author's open Author Tools preview, with a short note, so they can see what the assistant is reading or about to change; `done: true` clears it. Announces over the channel and changes nothing in the book. With no tab open it says `no_tab` |
 | `current_view` | What the author is viewing in an open Author Tools tab: the book, branch and tab; on Preview the page, chapter, paragraphs on screen (with chapter file and block) and selected words; in the chapter editor (opened from the overview) the file open, whether it has unsaved changes, and its selection. `no_tab` when none is listening, `no_answer` when the tab doesn't reply within 8 seconds |
 | `preview_result` | The result of a `pending` preview, by `jobId` (the hub keeps results for an hour) |
 
-**Never written** (except when `create_book` starts a new book's `manuscript`): `manuscript`, `site`, `published`, `audio`, `gh-pages`, `.github/` and
+**Never written** (except when `create_book` starts a new book's `manuscript`): `manuscript`, `site`, `published`, `audio`, `gh-pages`, any branch but the author's own draft, `.github/` and
 `.claude/skills/availabooks/`. Writes are logged to the app's data (`activity`), and the app's page shows the log
 to the owner. The app also keeps the last time a tool got through to an open Author Tools tab (an announcement a
 listening tab took, or a preview it answered) in `status/author-tools-contact` (`at`, `tool`, and the `repo`,
@@ -40,7 +44,7 @@ listening tab took, or a preview it answered) in `status/author-tools-contact` (
 | --- | --- |
 | `code.json` | The package manifest: scopes `data`, network `api.github.com`, `author.availabooks.org` (the starter bundle) and `github.com` (only links on the app's page, which the installer's check counts too), the MCP path, the `GITHUB_TOKEN` setting, and Author Tools as a companion site (for the preview channel) |
 | `server/index.js` | `/mcp` through `env.CLOUD.mcp.serve`, and `/api/activity` for the page |
-| `server/tools.js` | The tools. They take `createGitHub` as an argument, so tests pass a stand-in |
+| `server/tools.js` | The tools. They take `createGitHub` and `drafts` as arguments, so tests pass stand-ins |
 | `index.html`, `app.js`, `style.css` | The app's page: setup, the skill download, the activity log |
 | `skill/availabooks-author/SKILL.md` | The skill, zipped by the build |
 | `scripts/build.mjs` | Writes `dist/`, the exact files deployed and published. It copies `author/js/github.js` to `server/github.js` (one GitHub client for both apps) and `author/js/instructions.js` to `server/instructions.js` (one new-book layout) and zips the skill. `dist/files.json` is the file list in `deploy_app`'s shape |

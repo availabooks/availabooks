@@ -13,6 +13,8 @@
 //   -> 200 { status: "deploying" | "live" | "approved", slug }  approved; deploy started, already live, or left to the 30-minute check
 //      404 { status: "not-listed" }   AvailaBooks hasn't authorized the book (it isn't in site/catalog.json or an admin's list)
 //      409 { status: "not-staged" }   the commit is neither the book's site nor its published branch
+//      409 { status: "not-manuscript" }  the build wasn't made from the book's manuscript (its build.json names no
+//                                        commit, or one the manuscript branch doesn't have)
 //      503 { status: "not-ready" }    the approvals store (KV) isn't there
 //     Without "commit", the head of the book's `published` branch (as Author Tools before 16 Dec 2026 sent).
 //   GET /approved -> { books: { "<owner/name, lowercase>": { repository, commit, at } }, listed: [{ slug, repository }] }
@@ -28,7 +30,10 @@
 //   POST   /api/deploy                                start a deploy now
 //
 // The commit must be the head of the book's `site` (the build Author Tools just made) or `published`
-// branch, so an approval is always for a build the book's own repository holds.
+// branch, so an approval is always for a build the book's own repository holds. And the build must have been made
+// from the manuscript: its build.json names the source commit, which must be on the book's `manuscript` branch.
+// Authors write in drafts (draft-<login>); only the manuscript is published, and this is where that's enforced,
+// since Author Tools runs in the author's browser.
 //
 // Secret: GITHUB_TOKEN, a fine-grained token with Actions: Read and write on availabooks/availabooks only
 // (it can start workflow runs; it can't change code). Var: ADMIN_HUBS, the admins' hub addresses. KV
@@ -137,6 +142,30 @@ async function head(env, fetchImpl, repository, branch) {
   return (await ref.json()).object.sha;
 }
 
+/**
+ * Whether a build commit was made from the book's manuscript: its build.json's `commit` (the source it built) is
+ * the manuscript branch's head or in its history.
+ */
+async function builtFromManuscript(env, fetchImpl, repository, buildCommit) {
+  const file = await github(env, fetchImpl, `/repos/${repository}/contents/build.json?ref=${buildCommit}`);
+  if (file.status === 404) return false;
+  if (!file.ok) throw new Error(`build.json of ${repository} at ${buildCommit}: HTTP ${file.status}`);
+  let source;
+  try {
+    const { content } = await file.json();
+    source = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(content.replace(/\s/g, "")), (c) => c.charCodeAt(0)))).commit;
+  } catch {
+    return false;
+  }
+  if (typeof source !== "string" || !COMMIT.test(source)) return false;
+  // base = the build's source, head = manuscript: "ahead" or "identical" means the manuscript has the source.
+  const compare = await github(env, fetchImpl, `/repos/${repository}/compare/${source}...manuscript`);
+  if (compare.status === 404) return false;
+  if (!compare.ok) throw new Error(`comparing ${source} with manuscript in ${repository}: HTTP ${compare.status}`);
+  const { status } = await compare.json();
+  return status === "ahead" || status === "identical";
+}
+
 /** The live site's deploy.json, or null. */
 async function liveDeploy(fetchImpl) {
   try {
@@ -183,6 +212,7 @@ async function approve(request, env, fetchImpl) {
   const [site, published] = await Promise.all([head(env, fetchImpl, book.repository, "site"), head(env, fetchImpl, book.repository, "published")]);
   const commit = body.commit ?? published;
   if (!commit || (commit !== site && commit !== published)) return reply(request, 409, { status: "not-staged", slug: book.slug });
+  if (!(await builtFromManuscript(env, fetchImpl, book.repository, commit))) return reply(request, 409, { status: "not-manuscript", slug: book.slug });
 
   const approval = { repository: book.repository, commit, at: new Date().toISOString() };
   await env.APPROVALS.put(APPROVAL_PREFIX + lower(book.repository), JSON.stringify(approval), { metadata: approval });

@@ -73,6 +73,46 @@ what is still open. Status as of December 2026.
      File Vault. The website's name and address, and which `site` commit it has, are kept in the author's hub
      (`book-site.<owner>~<repo>` in Author Tools' store).
 
+## Drafts and the manuscript
+
+Most authors have never used git, and a book can have several. So the site never shows branches, commits or
+merges, only these words:
+
+- **The manuscript** is the book as a whole: the `manuscript` branch, the book's default. Nothing writes to it
+  directly; it changes only when an author adds their draft to it. Only the manuscript is staged and published.
+  publish.availabooks.org enforces that for availabooks.org (a build whose `build.json` names a commit the
+  `manuscript` branch doesn't have is refused, `not-manuscript`), since Author Tools runs in the author's browser.
+- **A draft** is one author's workspace: the branch `draft-<GitHub login>`, lower case, made from the manuscript
+  the first time that author (or their AI) writes. Each author has exactly one draft per book. The site calls it
+  "Your draft" or "Alice's draft" (`branchLabel`); a branch that isn't a draft still shows by its own name. The
+  author's AI writes only to its author's draft: the authoring package refuses every other branch.
+- **Any branch can be previewed.** Preview isn't limited to drafts or the manuscript.
+- **Add my changes to the manuscript** (`addToManuscript`) first brings the manuscript into the draft, then moves
+  the manuscript forward to the draft's head. Afterwards the draft and the manuscript are the same commit, so
+  "one draft per author" holds forever with no branch to reset. A book can ask for review instead: the same step
+  then opens (or finds) a pull request from the draft for the book's owner to approve.
+- **Keeping drafts current** (`syncDraft`): when the manuscript has writing a draft lacks, it comes in file by
+  file. A file only the manuscript changed comes in, a file only the draft changed stays, and a file both changed
+  is a conflict. Nothing is written until every conflict has a choice: "mine" keeps the draft's file, "theirs"
+  takes the manuscript's. Combining both means writing the combined text in the draft and then choosing "mine".
+  Conflict markers never reach a file. A draft with nothing of its own just moves up to the manuscript.
+- **Versions.** A draft's commits are its saved versions (`versions`). Restoring one (`restoreVersion`) makes a
+  new commit with that version's files on top, so a restore can be undone the same way. Nothing is force-pushed.
+  The manuscript is never restored directly: restore a draft, then add it.
+- **Editions.** Each publish tags the manuscript commit the build came from, `edition-YYYY-MM-DD` (then `-2`, `-3`
+  on the same day), so published versions are named checkpoints. A tag that can't be made doesn't stop the publish.
+
+The logic is `js/drafts.js`, shared with the authoring package (copied in at build time) and tested against a
+stand-in GitHub that keeps real history (`tests/drafts.test.mjs`). Bringing the manuscript in compares the three
+trees (merge base, draft, manuscript) and writes one merge commit with both parents, in about ten GitHub requests,
+so it fits a Worker's 50 subrequests. The package's tools are `draft_status`, `sync_draft`, `draft_versions` and
+`restore_version`; `write_file` and `delete_file` write to the draft when `branch` is left out, and reading defaults
+to the draft too (or the manuscript before there is one). `writing_guide` still reads the manuscript, where Author
+Tools keeps the guide current. Adding to the manuscript is the author's button, never the AI's.
+
+The site's screens don't use drafts yet (their wording, the add button, conflict choices and presence warnings come
+next); until then Merge under Settings still merges any branch.
+
 ## Design choices
 
 - **Nothing to install.** Authors need a browser, a GitHub account and an AI assistant. The VS Code extension and the
@@ -163,8 +203,9 @@ what is still open. Status as of December 2026.
 - **The authoring package** (`author-hub/`, CODE id `thegove/availabooks-author`) is a useMyCloud app the author
   installs in their own cloud. Its tools, listed in the hub's MCP server, let any assistant connected to the hub work
   on a book, including assistants that can't run git. The tools list books, read files and the book's writing guide,
-  and write one file per commit to the assistant's own branches. Every write must give the sha it read, so nobody's
-  edit is lost. They never touch `manuscript`, `site`, `published`, `audio`, `.github/` or the managed skill, with one
+  and write one file per commit to the author's own draft (`draft-<login>`, see Drafts and the manuscript above). Every
+  write must give the sha it read, so nobody's edit is lost. They never touch `manuscript`, `site`, `published`,
+  `audio`, anyone else's draft, `.github/` or the managed skill, with one
   exception: `create_book` (0.3.0) starts a new book the way New book here does, from this site's live bundle
   (`gen/instructions.json`, laid out by `js/instructions.js`), writing the new repository's first `manuscript`
   commit. It needs a token that may create repositories (Administration: Read and write, All repositories). The
@@ -209,8 +250,22 @@ what is still open. Status as of December 2026.
 | 16 Dec | **Books are published to the author's own cloud.** Publish builds the book and puts it on a website in the author's useMyCloud hub (hub websites, SDK `cloud.websites`, scope `websites`, asked for once with "Let Author Tools publish"), and shows its address; the build is saved to the `site` branch too. GitHub Pages is no longer used: Stage, `pages.yml` and the GitHub Pages runs are gone, and a book already there is asked to publish once to its cloud. Publishing to availabooks.org is an option for books an AvailaBooks admin authorized at admin.availabooks.org (no code to type); publish.availabooks.org approves the commit and availabooks.org deploys only approved commits. Technical details keep only Merge |
 | 16 Dec | Everything the author's AI does here (previews it asks for, `current_view`, focus, saves and deletes) goes in the activity log, in purple, with the AI's name. The pill's details show the last three and link to the log; the list of changes with Undo stays beside the preview |
 | 16 Dec | **Staging on GitHub Pages is back, for every book.** Publish is two steps again: **Stage** builds the book, saves it to the `site` branch and puts it on the book's GitHub Pages (installing `pages.yml`, turning Pages on), the review copy; **Publish** takes exactly the staged build, to availabooks.org for a book an admin authorized, otherwise to a website in the author's cloud (downloaded from the `site` branch, sizes checked against the hub's limits first). Pages trouble is a note, not a stop. The overview's next step after staging is "Your review copy is ready"; the header links the review copy |
+| 16 Dec | **Drafts and the manuscript.** Each author of a book has one draft (`draft-<login>`), and the manuscript is the book as a whole: only drafts reach it, and only it is staged and published (publish.availabooks.org refuses a build not made from it). `js/drafts.js` brings the manuscript into a draft file by file (conflicts settled per file, mine or theirs), adds a draft to the manuscript (or opens a pull request when a book asks for review), lists and restores saved versions as new commits, and tags each published commit as an edition. The authoring package 0.7.0 writes only to its author's draft and gained `draft_status`, `sync_draft`, `draft_versions` and `restore_version`; `create_branch` is gone. The site's screens follow in a separate change |
 
 ## Open questions
+
+- **Drafts on the site.** Still to build: drafts and the manuscript named in the site's words; "Add my changes to
+  the manuscript" with the conflict chooser (side by side, per chapter); syncing each draft automatically when the
+  manuscript changes and nothing conflicts; warnings when another author's draft has changed the chapter being
+  opened (from `draftStatus` and the AI presence); and a one-click "add to manuscript and stage" so a solo author
+  hardly notices their draft.
+- **Where a book asks for review.** `addToManuscript` takes `review`, but nothing stores the book's choice yet. A
+  setting in `config.json` (on the manuscript, so every author sees it) is the likely place. Review is a pull
+  request today; making it binding needs branch protection on `manuscript`, which needs a token with
+  Administration access, so who sets that up is open.
+- **Older branches.** Books have branches from before drafts (`draft/chapter-3`, AI-named branches). They can still
+  be previewed and merged under Settings, but the AI can no longer write to them. Should the site offer to fold one
+  into the author's draft?
 
 - **Narration on the author's cloud.** The narration extensions run on availabooks.org and `*.github.io` pages; a
   book on the author's cloud (`*.workers.dev`) isn't one of them yet. An unlisted narrated book's clips are sent to

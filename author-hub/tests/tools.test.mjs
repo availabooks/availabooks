@@ -8,6 +8,7 @@ import { isBookConfig as authorIsBookConfig } from "../../author/js/book-config.
 import { readDeepLink } from "../../author/js/deep-link.js";
 import { answerPreviewRequests, PACKAGE_ID } from "../../author/js/assistant-channel.js";
 import { newBookFiles, slugify } from "../../author/js/instructions.js";
+import * as realDrafts from "../../author/js/drafts.js";
 import { instructionsBundle } from "../../author/scripts/bundle.mjs";
 import { zip } from "../server/zip.js";
 
@@ -15,11 +16,14 @@ import { zip } from "../server/zip.js";
 function fakeGitHub() {
   const branches = {
     manuscript: { "config.json": { sha: "c1", text: '{"availabooksVersion":1}' }, "chapters/01.md": { sha: "a1", text: "# One" } },
-    "draft/x": { "config.json": { sha: "c1", text: '{"availabooksVersion":1}' }, "chapters/01.md": { sha: "a1", text: "# One" } },
+    "draft-alice": { "config.json": { sha: "c1", text: '{"availabooksVersion":1}' }, "chapters/01.md": { sha: "a1", text: "# One" } },
   };
   let n = 0;
   return {
     branches,
+    async user() {
+      return { login: "Alice" };
+    },
     async fileAt(_repo, path, ref = "manuscript") {
       const file = branches[ref]?.[path];
       return file ? { text: file.text, sha: file.sha } : null;
@@ -103,9 +107,9 @@ function fakeGraphQL(repos, restPrivate = []) {
   return { fetch, calls };
 }
 
-function setup({ token = "t", fetch } = {}) {
+function setup({ token = "t", fetch, drafts = realDrafts } = {}) {
   const gh = fakeGitHub();
-  const tools = makeTools({ createGitHub: () => gh, newBookFiles, slugify, fetch, sleep: async () => {} });
+  const tools = makeTools({ createGitHub: () => gh, drafts, newBookFiles, slugify, fetch, sleep: async () => {} });
   const env = { GITHUB_TOKEN: token, CLOUD: fakeCloud() };
   const call = (name, args = {}) => tools.find((t) => t.name === name).handler(args, { env });
   return { gh, env, call, tools };
@@ -168,69 +172,157 @@ test("list_books says when GitHub refuses the token", async () => {
   await assert.rejects(call("list_books"), /didn't accept the app's token/);
 });
 
-test("list_branches marks the branches only Author Tools writes", async () => {
-  const { call } = setup();
-  const { branches } = await call("list_branches", { repo: "alice/book" });
-  assert.deepEqual(branches, [{ name: "manuscript", authorToolsOnly: true }, { name: "draft/x" }]);
+test("list_branches marks the manuscript, each author's draft and the branches only Author Tools writes", async () => {
+  const { call, gh } = setup();
+  gh.branches["draft-bob"] = structuredClone(gh.branches.manuscript);
+  gh.branches["claude/old"] = structuredClone(gh.branches.manuscript);
+  const { draft, branches, note } = await call("list_branches", { repo: "alice/book" });
+  assert.equal(draft, "draft-alice");
+  assert.equal(note, undefined);
+  assert.deepEqual(branches, [
+    { name: "manuscript", manuscript: true, authorToolsOnly: true },
+    { name: "draft-alice", draftOf: "alice", yours: true },
+    { name: "draft-bob", draftOf: "bob" },
+    { name: "claude/old" },
+  ]);
+  delete gh.branches["draft-alice"];
+  assert.match((await call("list_branches", { repo: "alice/book" })).note, /no draft of this book yet; draft-alice is made from manuscript/);
 });
 
-test("read_file returns the text and sha", async () => {
-  const { call } = setup();
+test("read_file returns the text and sha, from the author's draft by default", async () => {
+  const { call, gh } = setup();
   const file = await call("read_file", { repo: "alice/book", path: "chapters/01.md" });
   assert.equal(file.text, "# One");
   assert.equal(file.sha, "a1");
+  assert.equal(file.branch, "draft-alice");
   await assert.rejects(call("read_file", { repo: "alice/book", path: "nope.md" }), /no file/);
+  delete gh.branches["draft-alice"];
+  assert.equal((await call("read_file", { repo: "alice/book", path: "chapters/01.md" })).branch, "manuscript", "no draft yet: the manuscript");
+  assert.equal((await call("list_files", { repo: "alice/book" })).branch, "manuscript");
 });
 
-test("write_file refuses Author Tools' branches and folders", async () => {
-  const { call } = setup();
+test("write_file writes only to the author's own draft", async () => {
+  const { call, gh } = setup();
+  gh.branches["draft-bob"] = structuredClone(gh.branches.manuscript);
   for (const branch of ["manuscript", "site", "published", "audio"]) {
-    await assert.rejects(call("write_file", { repo: "alice/book", branch, path: "chapters/01.md", text: "x", sha: "a1" }), /only by Author Tools/);
+    await assert.rejects(call("write_file", { repo: "alice/book", branch, path: "chapters/01.md", text: "x", sha: "a1" }), /only by Author Tools.*draft-alice/);
   }
+  await assert.rejects(call("write_file", { repo: "alice/book", branch: "draft-bob", path: "chapters/01.md", text: "x", sha: "a1" }), /another author's draft/);
+  await assert.rejects(call("write_file", { repo: "alice/book", branch: "claude/old", path: "chapters/01.md", text: "x", sha: "a1" }), /isn't your author's draft/);
   for (const path of [".github/workflows/pages.yml", ".claude/skills/availabooks/SKILL.md"]) {
-    await assert.rejects(call("write_file", { repo: "alice/book", branch: "draft/x", path, text: "x" }), /kept current by Author Tools/);
+    await assert.rejects(call("write_file", { repo: "alice/book", path, text: "x" }), /kept current by Author Tools/);
   }
   for (const path of ["../x.md", "/abs.md", "a//b.md", "a/./b.md"]) {
-    await assert.rejects(call("write_file", { repo: "alice/book", branch: "draft/x", path, text: "x" }), /isn't a path inside the book/);
+    await assert.rejects(call("write_file", { repo: "alice/book", path, text: "x" }), /isn't a path inside the book/);
   }
+  assert.equal(gh.branches["draft-bob"]["chapters/01.md"].text, "# One");
 });
 
 test("write_file needs the sha it read, and refuses if the file changed", async () => {
   const { call, gh } = setup();
-  const done = await call("write_file", { repo: "alice/book", branch: "draft/x", path: "chapters/01.md", text: "# One, revised", sha: "a1" });
-  assert.equal(gh.branches["draft/x"]["chapters/01.md"].text, "# One, revised");
-  assert.equal(readDeepLink(new URL(done.preview).search).branch, "draft/x");
+  const done = await call("write_file", { repo: "alice/book", branch: "draft-alice", path: "chapters/01.md", text: "# One, revised", sha: "a1" });
+  assert.equal(gh.branches["draft-alice"]["chapters/01.md"].text, "# One, revised");
+  assert.equal(readDeepLink(new URL(done.preview).search).branch, "draft-alice");
 
   await assert.rejects(
-    call("write_file", { repo: "alice/book", branch: "draft/x", path: "chapters/01.md", text: "stale", sha: "a1" }),
-    /changed on draft\/x since you read it/,
+    call("write_file", { repo: "alice/book", path: "chapters/01.md", text: "stale", sha: "a1" }),
+    /changed on draft-alice since you read it/,
   );
-  await assert.rejects(call("write_file", { repo: "alice/book", branch: "draft/x", path: "chapters/01.md", text: "no sha" }), /already exists/);
-  await call("write_file", { repo: "alice/book", branch: "draft/x", path: "chapters/02.md", text: "# Two" });
-  assert.equal(gh.branches["draft/x"]["chapters/02.md"].text, "# Two");
+  await assert.rejects(call("write_file", { repo: "alice/book", path: "chapters/01.md", text: "no sha" }), /already exists/);
+  await call("write_file", { repo: "alice/book", path: "chapters/02.md", text: "# Two" });
+  assert.equal(gh.branches["draft-alice"]["chapters/02.md"].text, "# Two");
   assert.equal(gh.branches.manuscript["chapters/02.md"], undefined, "manuscript is untouched");
 });
 
-test("write_file needs the branch to exist", async () => {
-  const { call } = setup();
-  await assert.rejects(call("write_file", { repo: "alice/book", branch: "draft/new", path: "a.md", text: "x" }), /create_branch/);
-});
-
-test("create_branch starts from manuscript and won't reuse a name", async () => {
-  const { call, gh, env } = setup();
-  await call("create_branch", { repo: "alice/book", branch: "draft/ch-2" });
-  assert.equal(gh.branches["draft/ch-2"]["chapters/01.md"].text, "# One");
-  await assert.rejects(call("create_branch", { repo: "alice/book", branch: "draft/ch-2" }), /already has a branch/);
-  await assert.rejects(call("create_branch", { repo: "alice/book", branch: "manuscript" }), /only by Author Tools/);
-  const logged = [...env.CLOUD.store.keys()].filter((key) => key.startsWith("activity/"));
-  assert.equal(logged.length, 1);
-});
-
-test("delete_file removes a file from a working branch", async () => {
+test("the first write makes the author's draft from the manuscript", async () => {
   const { call, gh } = setup();
-  await call("delete_file", { repo: "alice/book", branch: "draft/x", path: "chapters/01.md", sha: "a1" });
-  assert.equal(gh.branches["draft/x"]["chapters/01.md"], undefined);
+  delete gh.branches["draft-alice"];
+  const done = await call("write_file", { repo: "alice/book", path: "chapters/01.md", text: "# One, new", sha: "a1" });
+  assert.equal(done.branch, "draft-alice");
+  assert.equal(gh.branches["draft-alice"]["config.json"].text, '{"availabooksVersion":1}');
+  assert.equal(gh.branches["draft-alice"]["chapters/01.md"].text, "# One, new");
+  assert.equal(gh.branches.manuscript["chapters/01.md"].text, "# One");
+});
+
+test("delete_file removes a file from the author's draft", async () => {
+  const { call, gh } = setup();
+  await call("delete_file", { repo: "alice/book", path: "chapters/01.md", sha: "a1" });
+  assert.equal(gh.branches["draft-alice"]["chapters/01.md"], undefined);
   await assert.rejects(call("delete_file", { repo: "alice/book", branch: "manuscript", path: "chapters/01.md", sha: "a1" }), /only by Author Tools/);
+});
+
+/** drafts.js with its GitHub work stood in for, recording what the tools asked. */
+function stubDrafts(answers = {}) {
+  const asked = [];
+  const record = (name) => async (...args) => {
+    asked.push([name, ...args.slice(1)]);
+    const answer = answers[name];
+    if (answer instanceof Error) throw answer;
+    return typeof answer === "function" ? answer(...args) : answer;
+  };
+  return {
+    asked,
+    drafts: {
+      ...realDrafts,
+      draftStatus: record("draftStatus"),
+      syncDraft: record("syncDraft"),
+      versions: record("versions"),
+      restoreVersion: record("restoreVersion"),
+    },
+  };
+}
+
+test("draft_status makes the draft when needed and says how it stands", async () => {
+  const status = { draft: "draft-alice", ahead: 2, behind: 1, changed: ["chapters/01.md"], incoming: ["chapters/02.md"], conflicts: [] };
+  const { drafts, asked } = stubDrafts({ draftStatus: status });
+  const { call, gh, env } = setup({ drafts });
+  delete gh.branches["draft-alice"];
+  const result = await call("draft_status", { repo: "alice/book" });
+  assert.equal(result.created, true);
+  assert.equal(result.behind, 1);
+  assert.equal(readDeepLink(new URL(result.preview).search).branch, "draft-alice");
+  assert.deepEqual(asked, [["draftStatus", "alice/book", "draft-alice"]]);
+  assert.ok(gh.branches["draft-alice"]);
+  assert.equal([...env.CLOUD.store.keys()].filter((k) => k.startsWith("activity/")).length, 1);
+  assert.equal((await call("draft_status", { repo: "alice/book" })).created, undefined);
+});
+
+test("sync_draft brings in the manuscript, returns conflicts, and passes the author's choices", async () => {
+  let reply = { status: "conflict", conflicts: ["chapters/01.md"] };
+  const { drafts, asked } = stubDrafts({ syncDraft: () => reply });
+  const { call, env } = setup({ drafts });
+  const stopped = await call("sync_draft", { repo: "alice/book" });
+  assert.deepEqual(stopped.conflicts, ["chapters/01.md"]);
+  assert.match(stopped.note, /changed in both/);
+  assert.equal([...env.CLOUD.store.keys()].filter((k) => k.startsWith("activity/")).length, 0, "nothing written, nothing logged");
+
+  reply = { status: "updated", commit: "m1", files: ["chapters/01.md", "chapters/02.md"] };
+  const done = await call("sync_draft", { repo: "alice/book", choices: { "chapters/01.md": "theirs" } });
+  assert.equal(done.status, "updated");
+  assert.deepEqual(asked.at(-1), ["syncDraft", "alice/book", "draft-alice", { choices: { "chapters/01.md": "theirs" }, label: "draft-alice" }]);
+  assert.equal([...env.CLOUD.store.keys()].filter((k) => k.startsWith("activity/")).length, 1);
+
+  await assert.rejects(call("sync_draft", { repo: "alice/book", choices: { "chapters/01.md": "both" } }), /must be "mine" or "theirs"/);
+  await assert.rejects(call("sync_draft", { repo: "alice/book", choices: ["mine"] }), /maps each conflicting file/);
+});
+
+test("draft_versions lists saved versions and restore_version puts one back in the author's draft only", async () => {
+  const { drafts, asked } = stubDrafts({
+    versions: [{ sha: "c2", message: "v2" }],
+    restoreVersion: { status: "restored", commit: "c3" },
+  });
+  const { call } = setup({ drafts });
+  assert.deepEqual((await call("draft_versions", { repo: "alice/book", count: 500 })).versions, [{ sha: "c2", message: "v2" }]);
+  assert.deepEqual(asked.at(-1), ["versions", "alice/book", "draft-alice", 100]);
+  const restored = await call("restore_version", { repo: "alice/book", version: "c1" });
+  assert.equal(restored.status, "restored");
+  assert.deepEqual(asked.at(-1), ["restoreVersion", "alice/book", "draft-alice", "c1", { label: "draft-alice" }]);
+});
+
+test("drafts' refusals come back as messages the AI can act on", async () => {
+  const { drafts } = stubDrafts({ restoreVersion: new realDrafts.DraftError('"zz" isn\'t a version\'s id.') });
+  const { call } = setup({ drafts });
+  await assert.rejects(call("restore_version", { repo: "alice/book", version: "zz" }), (err) => err.constructor.name === "ToolError" && /isn't a version's id/.test(err.message));
 });
 
 test("writing_guide returns the guide and AGENTS.md, or says how to install it", async () => {
@@ -246,12 +338,12 @@ test("writing_guide returns the guide and AGENTS.md, or says how to install it",
 
 test("the preview link opens the branch in Author Tools and builds it", async () => {
   const { call } = setup();
-  const { status, link } = await call("preview", { repo: "alice/book", branch: "draft/x" });
+  const { status, link } = await call("preview", { repo: "alice/book", branch: "draft-alice" });
   assert.equal(status, "link");
-  assert.equal(link, previewLink("alice/book", "draft/x"));
+  assert.equal(link, previewLink("alice/book", "draft-alice"));
   const url = new URL(link);
   assert.equal(url.origin, "https://author.availabooks.org");
-  assert.deepEqual(readDeepLink(url.search), { repo: "alice/book", branch: "draft/x", step: "preview", build: true });
+  assert.deepEqual(readDeepLink(url.search), { repo: "alice/book", branch: "draft-alice", step: "preview", build: true });
 });
 
 test("the skill zip holds SKILL.md, stored as written", () => {
@@ -357,29 +449,29 @@ test("preview builds in an open Author Tools tab and returns what the check foun
     return builtReport(repo, branch);
   });
   await open();
-  const result = await call("preview", { repo: "alice/book", branch: "draft/x" });
-  assert.deepEqual(asked, [["alice/book", "draft/x"]]);
+  const result = await call("preview", { repo: "alice/book", branch: "draft-alice" });
+  assert.deepEqual(asked, [["alice/book", "draft-alice"]]);
   assert.equal(result.status, "built");
   assert.equal(result.errors, 1);
   assert.equal(result.chapters, 4);
   assert.deepEqual(result.problems, [{ severity: "error", file: "chapters/01.md", line: 12, message: "Figure images/a.png doesn't exist." }]);
-  assert.equal(result.link, previewLink("alice/book", "draft/x"));
+  assert.equal(result.link, previewLink("alice/book", "draft-alice"));
   assert.equal(hub.messages[0].type, "preview.request");
   assert.equal(hub.messages[1].replyTo, hub.messages[0].id);
 });
 
 test("preview falls back to the link when no tab is open, or the hub has no channels", async () => {
   const { call } = setupWithAuthorTools(async () => assert.fail("no tab"));
-  const closed = await call("preview", { repo: "alice/book", branch: "draft/x" });
+  const closed = await call("preview", { repo: "alice/book", branch: "draft-alice" });
   assert.equal(closed.status, "link");
-  assert.equal(closed.link, previewLink("alice/book", "draft/x"));
+  assert.equal(closed.link, previewLink("alice/book", "draft-alice"));
 
   const { call: callOld } = setup(); // env.CLOUD has no channels (hub before 0.27.0)
-  assert.equal((await callOld("preview", { repo: "alice/book", branch: "draft/x" })).status, "link");
+  assert.equal((await callOld("preview", { repo: "alice/book", branch: "draft-alice" })).status, "link");
 
   const { call: callNoCompanion, open } = setupWithAuthorTools(async () => assert.fail("not named"), { companions: [] });
   await open();
-  assert.equal((await callNoCompanion("preview", { repo: "alice/book", branch: "draft/x" })).status, "link");
+  assert.equal((await callNoCompanion("preview", { repo: "alice/book", branch: "draft-alice" })).status, "link");
 });
 
 test("a slow build returns pending, and preview_result collects it", async () => {
@@ -390,7 +482,7 @@ test("a slow build returns pending, and preview_result collects it", async () =>
     return builtReport(repo, branch);
   });
   await open();
-  const pending = await call("preview", { repo: "alice/book", branch: "draft/x" });
+  const pending = await call("preview", { repo: "alice/book", branch: "draft-alice" });
   assert.equal(pending.status, "pending");
   assert.match(pending.jobId, /^[0-9a-f-]{36}$/);
   assert.equal((await call("preview_result", { jobId: pending.jobId })).status, "pending");
@@ -406,7 +498,7 @@ test("a build Author Tools couldn't run comes back as failed", async () => {
     throw new Error("Author Tools is busy with another build or a publish. Ask again in a minute.");
   });
   await open();
-  const result = await call("preview", { repo: "alice/book", branch: "draft/x" });
+  const result = await call("preview", { repo: "alice/book", branch: "draft-alice" });
   assert.equal(result.status, "failed");
   assert.match(result.error, /busy/);
 });
@@ -480,7 +572,7 @@ function bookSetup({ existing = [], refuse = false, startFailures = 0, startStat
     assert.equal(url, "https://author.availabooks.org/gen/instructions.json");
     return bundleOk ? Response.json(bundle) : new Response("nope", { status: 503 });
   };
-  const tools = makeTools({ createGitHub: () => gh, newBookFiles, slugify, fetch, sleep: async () => {} });
+  const tools = makeTools({ createGitHub: () => gh, drafts: realDrafts, newBookFiles, slugify, fetch, sleep: async () => {} });
   const env = { GITHUB_TOKEN: "t", CLOUD: fakeCloud() };
   const call = (args) => tools.find((t) => t.name === "create_book").handler(args, { env });
   return { call, log, made, bundle, env };
@@ -539,37 +631,37 @@ test("create_book says what went wrong", async () => {
 test("focus shows the author which paragraph the AI is on, and done clears it", async () => {
   const { call, open, hub } = setupWithAuthorTools(async (repo, branch) => builtReport(repo, branch));
   await open();
-  const shown = await call("focus", { repo: "alice/book", branch: "draft/x", path: "chapters/03-joins.md", text: "  To keep every customer…  ", note: "adding an example" });
+  const shown = await call("focus", { repo: "alice/book", branch: "draft-alice", path: "chapters/03-joins.md", text: "  To keep every customer…  ", note: "adding an example" });
   assert.equal(shown.status, "shown");
-  assert.deepEqual(hub.messages.at(-1).body, { repo: "alice/book", branch: "draft/x", path: "chapters/03-joins.md", text: "To keep every customer…", note: "adding an example" });
+  assert.deepEqual(hub.messages.at(-1).body, { repo: "alice/book", branch: "draft-alice", path: "chapters/03-joins.md", text: "To keep every customer…", note: "adding an example" });
   assert.equal(hub.messages.at(-1).type, "ai.focus");
-  const cleared = await call("focus", { repo: "alice/book", branch: "draft/x", path: "chapters/03-joins.md", done: true });
+  const cleared = await call("focus", { repo: "alice/book", branch: "draft-alice", path: "chapters/03-joins.md", done: true });
   assert.equal(cleared.status, "cleared");
   assert.equal(hub.messages.at(-1).body.done, true);
 });
 
 test("focus changes nothing and says so when no Author Tools tab is open", async () => {
   const { call, hub } = setupWithAuthorTools(async () => ({}));
-  const result = await call("focus", { repo: "alice/book", branch: "draft/x", path: "chapters/03-joins.md", note: "reading" });
+  const result = await call("focus", { repo: "alice/book", branch: "draft-alice", path: "chapters/03-joins.md", note: "reading" });
   assert.equal(result.status, "no_tab");
   assert.equal(hub.messages.length, 0);
 });
 
 test("focus checks what it is given", async () => {
   const { call } = setupWithAuthorTools(async () => ({}));
-  await assert.rejects(call("focus", { repo: "not a repo", branch: "draft/x", path: "chapters/a.md" }));
-  await assert.rejects(call("focus", { repo: "alice/book", branch: "draft/x", path: "../secrets" }));
+  await assert.rejects(call("focus", { repo: "not a repo", branch: "draft-alice", path: "chapters/a.md" }));
+  await assert.rejects(call("focus", { repo: "alice/book", branch: "draft-alice", path: "../secrets" }));
 });
 
 test("write_file and delete_file tell an open Author Tools tab what changed, and still succeed without one", async () => {
   const { call, open, hub } = setupWithAuthorTools(async (repo, branch) => builtReport(repo, branch));
-  await call("write_file", { repo: "alice/book", branch: "draft/x", path: "chapters/02.md", text: "# Two" });
+  await call("write_file", { repo: "alice/book", branch: "draft-alice", path: "chapters/02.md", text: "# Two" });
   assert.equal(hub.messages.length, 0, "no tab, nothing sent");
   await open();
-  const written = await call("write_file", { repo: "alice/book", branch: "draft/x", path: "chapters/01.md", text: "# One, revised", sha: "a1" });
+  const written = await call("write_file", { repo: "alice/book", branch: "draft-alice", path: "chapters/01.md", text: "# One, revised", sha: "a1" });
   const sent = hub.messages.at(-1);
   assert.equal(sent.type, "ai.edited");
-  assert.deepEqual(sent.body, { repo: "alice/book", branch: "draft/x", path: "chapters/01.md", commit: written.commit, action: "write" });
+  assert.deepEqual(sent.body, { repo: "alice/book", branch: "draft-alice", path: "chapters/01.md", commit: written.commit, action: "write" });
 });
 
 test("the AI can name itself, cleaned, and the name goes with what it shows", async () => {
@@ -580,25 +672,25 @@ test("the AI can name itself, cleaned, and the name goes with what it shows", as
   assert.equal(cleanAiName(42), undefined);
   const { call, open, hub } = setupWithAuthorTools(async (repo, branch) => builtReport(repo, branch));
   await open();
-  await call("focus", { repo: "alice/book", branch: "draft/x", path: "chapters/01.md", note: "reading", ai: "ChatGPT" });
+  await call("focus", { repo: "alice/book", branch: "draft-alice", path: "chapters/01.md", note: "reading", ai: "ChatGPT" });
   assert.equal(hub.messages.at(-1).body.ai, "ChatGPT");
-  await call("write_file", { repo: "alice/book", branch: "draft/x", path: "chapters/02.md", text: "# Two", ai: "Claude" });
+  await call("write_file", { repo: "alice/book", branch: "draft-alice", path: "chapters/02.md", text: "# Two", ai: "Claude" });
   assert.equal(hub.messages.at(-1).body.ai, "Claude");
-  await call("focus", { repo: "alice/book", branch: "draft/x", path: "chapters/01.md" });
+  await call("focus", { repo: "alice/book", branch: "draft-alice", path: "chapters/01.md" });
   assert.equal("ai" in hub.messages.at(-1).body, false, "no name, none sent");
 });
 
 test("the app notes when a tool last got through to an open Author Tools tab", async () => {
   const { call, open, env } = setupWithAuthorTools(async (repo, branch) => builtReport(repo, branch));
   const contact = () => env.CLOUD.store.get("status/author-tools-contact");
-  await call("focus", { repo: "alice/book", branch: "draft/x", path: "chapters/01.md", note: "reading" });
+  await call("focus", { repo: "alice/book", branch: "draft-alice", path: "chapters/01.md", note: "reading" });
   assert.equal(contact(), undefined, "no tab was listening");
   await open();
-  await call("focus", { repo: "alice/book", branch: "draft/x", path: "chapters/01.md", note: "reading", ai: "Claude" });
+  await call("focus", { repo: "alice/book", branch: "draft-alice", path: "chapters/01.md", note: "reading", ai: "Claude" });
   assert.equal(contact().tool, "ai.focus");
   assert.equal(contact().ai, "Claude");
   assert.ok(Date.parse(contact().at) > 0);
-  await call("preview", { repo: "alice/book", branch: "draft/x" });
+  await call("preview", { repo: "alice/book", branch: "draft-alice" });
   assert.equal(contact().tool, "preview");
   assert.equal(contact().repo, "alice/book");
 });
@@ -607,11 +699,11 @@ test("current_view returns what the author is viewing in an open Author Tools ta
   const view = {
     screen: "book",
     repo: "alice/book",
-    branch: "draft/x",
+    branch: "draft-alice",
     tab: "preview",
     preview: {
       page: "full/3.html",
-      branch: "draft/x",
+      branch: "draft-alice",
       editing: false,
       chapter: { path: "chapters/03-joins.md", title: "Joins" },
       visible: [
@@ -637,7 +729,7 @@ test("current_view keeps only what a view may say, capped", async () => {
     describe: async () => ({
       screen: "book",
       repo: "not a repo",
-      branch: "draft/x",
+      branch: "draft-alice",
       tab: "secrets",
       token: "ghp_should_not_pass",
       file: { path: "../etc/passwd", unsaved: true },
@@ -682,7 +774,7 @@ test("current_view and preview pass the AI's name to Author Tools, so it can sho
   await call("current_view", { ai: "Claude<script>" });
   assert.equal(hub.messages[0].body.ai, "Claudescript");
   assert.equal((await env.CLOUD.data.get("status", "author-tools-contact"))?.ai, "Claudescript");
-  await call("preview", { repo: "alice/book", branch: "draft/x", ai: "Claude" });
+  await call("preview", { repo: "alice/book", branch: "draft-alice", ai: "Claude" });
   assert.equal(hub.messages.find((m) => m.type === "preview.request").body.ai, "Claude");
   assert.deepEqual(seen, [["view", "Claudescript"], ["build", "Claude"]]);
   await call("current_view");

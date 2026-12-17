@@ -308,3 +308,46 @@ test("a refused request names the permission the token needs", async () => {
   });
   await assert.rejects(() => gh.pages("o/r"), /can't turn on or read GitHub Pages in this repository \(Resource not accessible by personal access token\)\. It needs Pages: Read and write/);
 });
+
+test("draft helpers: fast-forward moves, tags and pull requests say when GitHub refuses", async () => {
+  const calls = [];
+  const answers = [];
+  const fetch = async (url, init) => {
+    calls.push({ url: url.replace("https://api.github.com", ""), method: init.method, body: init.body ? JSON.parse(init.body) : null });
+    const [status, body] = answers.shift();
+    return new Response(body === undefined ? null : JSON.stringify(body), { status });
+  };
+  const gh = createGitHub("t", { fetch });
+
+  answers.push([200, { object: { sha: "x" } }], [422, { message: "Update is not a fast forward" }]);
+  assert.equal(await gh.moveBranch("o/r", "draft-alice", "c1"), true);
+  assert.equal(await gh.moveBranch("o/r", "manuscript", "c2"), false);
+  assert.deepEqual(calls[1], { url: "/repos/o/r/git/refs/heads/manuscript", method: "PATCH", body: { sha: "c2", force: false } });
+
+  answers.push([201, { ref: "refs/tags/edition-2026-12-16" }], [422, { message: "Reference already exists" }]);
+  assert.equal(await gh.createTag("o/r", "edition-2026-12-16", "c1"), true);
+  assert.equal(await gh.createTag("o/r", "edition-2026-12-16", "c1"), false);
+
+  answers.push([200, [{ ref: "refs/tags/edition-2026-12-16", object: { sha: "c1" } }]]);
+  assert.deepEqual(await gh.tagsStartingWith("o/r", "edition-"), [{ name: "edition-2026-12-16", sha: "c1" }]);
+
+  answers.push([200, [{ number: 4, html_url: "https://github.com/o/r/pull/4" }]]);
+  assert.deepEqual(await gh.openPull("o/r", { head: "draft-bob", base: "manuscript", title: "t" }), { number: 4, url: "https://github.com/o/r/pull/4", created: false });
+  assert.match(calls.at(-1).url, /pulls\?state=open&head=o%3Adraft-bob&base=manuscript$/);
+  answers.push([200, []], [201, { number: 5, html_url: "https://github.com/o/r/pull/5" }]);
+  assert.equal((await gh.openPull("o/r", { head: "draft-bob", base: "manuscript", title: "t" })).created, true);
+
+  answers.push([200, [{ sha: "c2", commit: { message: "m", committer: { date: "2026-12-16T00:00:00Z" }, author: { name: "Bob" } }, author: null, parents: [{ sha: "c1" }, { sha: "c0" }] }]]);
+  assert.deepEqual(await gh.listCommits("o/r", "draft-bob", 5), [{ sha: "c2", message: "m", date: "2026-12-16T00:00:00Z", author: "Bob", parents: ["c1", "c0"] }]);
+
+  answers.push([201, { sha: "tree2" }]);
+  assert.equal(await gh.createTree("o/r", "tree1", { "a.md": { sha: "b1" }, "gone.md": null }), "tree2");
+  assert.deepEqual(calls.at(-1).body, {
+    base_tree: "tree1",
+    tree: [
+      { path: "a.md", mode: "100644", type: "blob", sha: "b1" },
+      { path: "gone.md", mode: "100644", type: "blob", sha: null },
+    ],
+  });
+  assert.equal(await gh.createTree("o/r", "tree1", {}), "tree1", "no changes, no request");
+});
