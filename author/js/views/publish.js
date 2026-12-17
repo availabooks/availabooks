@@ -528,11 +528,6 @@ export function createPublishView(app) {
     }
   }
 
-  $("pub-back").addEventListener("click", (event) => {
-    event.preventDefault();
-    app.tab("preview");
-  });
-
   return {
     /** The Publish screen is showing: where the book stands, and what's next. Not reloaded while something runs. */
     show() {

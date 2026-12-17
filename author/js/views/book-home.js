@@ -304,7 +304,7 @@ export function createBookHome(app) {
     } else if (step.kind === "changed") {
       title.textContent = "Your book has changes that aren't online yet";
       text.replaceChildren(paragraph("New writing has been added to the book since it was last staged. Preview it, then stage a review copy and publish it."));
-      actions.append(button("Preview and publish", () => app.preview(MANUSCRIPT_BRANCH)));
+      actions.append(button("Edit and Preview", () => app.preview(MANUSCRIPT_BRANCH)));
     } else if (step.kind === "staged") {
       title.textContent = "Your review copy is ready";
       text.replaceChildren(

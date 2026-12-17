@@ -307,13 +307,14 @@
           </div>
           <nav aria-label="This book" class="book-tabs">
             <a data-tab="overview">Overview</a>
-            <a data-tab="preview">Preview and publish</a>
+            <a data-tab="preview">Edit and Preview</a>
+            <a data-tab="publish">Publish</a>
             <a data-tab="narration">Narration</a>
             <a data-tab="settings">Settings</a>
           </nav>
         </header>
 
-        <!-- The branch the Chapters, Preview and publish and Settings tabs work on. -->
+        <!-- The branch the Chapters, Edit and Preview and Settings tabs work on. -->
         <div id="book-bar" class="branch-bar" hidden>
           <label title="Chapters, Preview and Merge work on this branch">Working on <select id="branch-select"></select></label>
           <button id="repo-refresh" type="button">Refresh</button>
@@ -570,7 +571,6 @@
 
         <div class="tab-panel" data-panel="publish" hidden>
           <!-- Publish: a timeline, each step unlocking the next (js/views/publish.js) -->
-          <a id="pub-back" href="#" class="back-link">← Back to the preview</a>
           <section id="pub-main" class="publish-main" aria-labelledby="pub-title" aria-busy="true">
             <h2 id="pub-title" class="display"></h2>
             <p id="pub-intro" class="pub-intro"></p>
