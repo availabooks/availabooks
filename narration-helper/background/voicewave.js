@@ -152,6 +152,42 @@ async function openVoicewaveTab() {
   return tab;
 }
 
+/** How long the card waits for VoiceWave's voice list before saying the tab isn't answering. */
+const STATUS_TIMEOUT_MS = 15000;
+
+/**
+ * Makes a tab Chrome unloaded to save memory usable again (reloads it and waits), and asks Chrome not to unload it
+ * while clips are being made. A paused ("frozen") tab can't be woken from here; see asleep().
+ */
+async function wake(tab) {
+  chrome.tabs.update(tab.id, { autoDiscardable: false }).catch(() => {});
+  if (!tab.discarded) return;
+  await chrome.tabs.reload(tab.id);
+  for (let waited = 0; waited < 20000; waited += 500) {
+    const current = await chrome.tabs.get(tab.id).catch(() => null);
+    if (!current || current.status === "complete") return;
+    await sleepMs(500);
+  }
+}
+
+/** Why a tab can't answer now, or null: Chrome unloaded or paused it in the background. */
+export function asleep(tab) {
+  if (tab.discarded) return "Chrome unloaded the VoiceWave tab to save memory.";
+  if (tab.frozen) return "Chrome paused the VoiceWave tab in the background.";
+  return null;
+}
+
+/** The promise, or a ProviderError with the code once ms have passed. */
+function withTimeout(promise, ms, message, code) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new ProviderError(message, code)), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 /**
  * An open VoiceWave tab: the one used last when it still is one, else any, else a new one opened in the
  * background (the author logs in there the first time).
@@ -160,6 +196,7 @@ async function voicewaveTab({ active = false } = {}) {
   const { origin } = await getSettings();
   const found = await openVoicewaveTab();
   if (found) {
+    await wake(found);
     if (active) {
       await chrome.tabs.update(found.id, { active: true });
       await chrome.windows.update(found.windowId, { focused: true }).catch(() => {});
@@ -435,7 +472,8 @@ export const voicewave = {
    */
   async status() {
     const { origin } = await getSettings();
-    if (!(await openVoicewaveTab())) {
+    const tab = await openVoicewaveTab();
+    if (!tab) {
       // Say where it looked, and which VoiceWave tabs it passed over, so a wrong origin is easy to spot.
       const elsewhere = (await voicewaveTabs()).map((tab) => tab.url || tab.pendingUrl);
       const error = elsewhere.length
@@ -444,11 +482,27 @@ export const voicewave = {
         : `No tab is open at ${origin}. Open VoiceWave and log in; clips are made through it.`;
       return { tab: false, signedIn: null, voices: null, error, code: "no_tab", origin };
     }
+    const sleeping = asleep(tab);
+    if (sleeping) {
+      return {
+        tab: true,
+        signedIn: null,
+        voices: null,
+        error: `${sleeping} Press Open VoiceWave to bring it back, then Check again. (Making clips reloads it by itself.)`,
+        code: "asleep",
+      };
+    }
     try {
-      const voices = await this.listVoices();
+      const voices = await withTimeout(
+        fetchVoiceLibrary(tab.id, await getSettings()),
+        STATUS_TIMEOUT_MS,
+        `The VoiceWave tab (${tab.url}) didn't answer within ${STATUS_TIMEOUT_MS / 1000} s. Chrome may have paused it in ` +
+          "the background, or it is still loading: press Open VoiceWave, then Check again.",
+        "no_answer",
+      );
       return { tab: true, signedIn: true, voices: voices.length, error: null, code: null };
     } catch (err) {
-      const code = err.code || null;
+      const code = err.code || (/log(ged)? in/i.test(err.message) ? "logged_out" : null);
       return { tab: true, signedIn: code === "logged_out" ? false : null, voices: null, error: err.message, code };
     }
   },

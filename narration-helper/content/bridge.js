@@ -96,7 +96,7 @@
     card.style.borderLeft = "4px solid #b42318";
     const close = el("button", { type: "button", textContent: "Hide", title: "Hide the Narration Helper's card" });
     close.addEventListener("click", () => card.remove());
-    const version = el("span", { className: "muted" });
+    const version = el("span", { className: "muted", textContent: `version ${chrome.runtime.getManifest().version}` });
     version.dataset.part = "version";
     card.append(
       el(
@@ -151,7 +151,11 @@
     if (!list.childElementCount) list.append(el("p", { className: "muted", textContent: "Checking…" }));
     let status;
     try {
-      status = await ask({ type: "status" });
+      // The worker gives up on VoiceWave after 15 s; this covers a worker that doesn't answer at all.
+      status = await Promise.race([
+        ask({ type: "status" }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("no answer in 30 s")), 30000)),
+      ]);
     } catch (err) {
       list.replaceChildren(el("p", { textContent: `The helper isn't answering (${err.message}). Reload this page.` }));
       return;
