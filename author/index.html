@@ -344,6 +344,7 @@
                 <ol id="home-chapter-list" class="home-chapters"></ol>
                 <div class="home-chapters-add">
                   <button id="chapter-add-open" type="button" class="secondary" hidden>Add new chapter</button>
+                  <a id="history-open" class="small" data-tab="history">Version history</a>
                 </div>
               </section>
             </div>
@@ -741,6 +742,41 @@
                 </div>
               </details>
             </details>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-panel="history" hidden>
+          <!-- Version history (js/views/history.js): your draft's saved versions, the manuscript's, and published editions. -->
+          <div class="details-layout history-layout">
+            <div class="details-main">
+              <div class="details-head">
+                <a class="back-link" data-tab="overview">← Overview</a>
+                <h2 class="display">Version history</h2>
+                <p class="muted">Every save is kept. Going back to an earlier version adds a new one on top, so you can always undo it here.</p>
+              </div>
+              <p id="hist-status" class="sr-only" role="status"></p>
+              <section class="card" aria-labelledby="hist-draft-title">
+                <div class="card-title-row">
+                  <h3 id="hist-draft-title">Your draft</h3>
+                  <span id="hist-draft-note" class="muted small"></span>
+                </div>
+                <div id="hist-draft" class="history-list" aria-busy="true"></div>
+              </section>
+              <section class="card" aria-labelledby="hist-editions-title">
+                <div class="card-title-row">
+                  <h3 id="hist-editions-title">Published editions</h3>
+                  <span class="muted small">Bring one into your draft, then add your draft to the manuscript, to make it the book again</span>
+                </div>
+                <div id="hist-editions" class="history-list" aria-busy="true"></div>
+              </section>
+              <section class="card" aria-labelledby="hist-manuscript-title">
+                <div class="card-title-row">
+                  <h3 id="hist-manuscript-title">The manuscript</h3>
+                  <span class="muted small">What's been added to the book</span>
+                </div>
+                <div id="hist-manuscript" class="history-list" aria-busy="true"></div>
+              </section>
+            </div>
           </div>
         </div>
 

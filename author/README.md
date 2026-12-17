@@ -92,6 +92,7 @@ review copy on GitHub Pages and the published copy are the same files.
 | `js/github.js` | GitHub's REST and Git Data APIs: commits with retry, `replaceBranch`, merges, Pages, workflows, the audio branch |
 | `js/book-source.js`, `js/blob-cache.js` | Loading a branch's source; blobs cached in IndexedDB by sha |
 | `js/preview/` | The build worker (`worker.js`, bundled to `gen/worker.js`) and the page side of previewing (`host.js`) |
+| `js/views/history.js`, `js/history.js` | Version history, under the overview: the author's draft's saves by day, published editions (`edition-` tags) and the manuscript's history, in words. Going back to a version, or bringing an edition or earlier manuscript into the draft, is a new save on top of the draft (`restoreVersion`), so it can be undone there |
 | `js/views/drafts.js` | The author's own draft: made and caught up with the manuscript before they edit (`prepare`), and "Add it to the manuscript" with a side-by-side chooser for files both changed (`add`). The rules are `js/drafts.js` |
 | `js/views/preview.js` | The Edit and Preview tab: picks the author's draft when it has new writing, builds it on arrival and again when the branch is saved, phone view, and the check's problems with their fix requests |
 | `js/views/publish.js` | The Publish tab (also reached from the preview's Publish button): the timeline, each step's parts as they happen, its buttons, and "Your book is live" |

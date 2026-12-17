@@ -19,6 +19,7 @@ import { createPreviewView } from "./views/preview.js";
 import { createPublishView } from "./views/publish.js";
 import { createSettings, SEPARATE_STEPS_KEY } from "./views/settings.js";
 import { createBookDetails } from "./views/book-details.js";
+import { createHistoryView } from "./views/history.js";
 import { ghost, ghostBookCard } from "./skeleton.js";
 import { scopeSentence, tokenScope } from "./token-scope.js";
 import { NOT_DRAFTS, bookTitle, coverColor, draftBranches, editedAgo, shelfStatus, whereLine } from "./book-status.js";
@@ -122,6 +123,7 @@ const views = createViews({
       publishView.hide();
       settingsView.hide();
       detailsView.hide();
+      historyView.hide();
     }
     if (route.view === "books") renderRepos();
     // While signing in, the book opens once signed in (signIn), not now.
@@ -145,7 +147,7 @@ const STEP_TABS = { configure: "settings", chapters: "overview", preview: "previ
 // Settings and Book details work on manuscript, but Settings' Advanced has the branch too.
 const BRANCH_TABS = new Set();
 // Screens reached from a tab, which light that tab. (Publish was one, under Preview, until it got its own tab.)
-const UNDER_TAB = { details: "settings" };
+const UNDER_TAB = { details: "settings", history: "overview" };
 
 /** Shows one of the open book's tabs: its panel, its steps opened, and the overview loaded. */
 function showTab(tab) {
@@ -167,6 +169,8 @@ function showTab(tab) {
   else settingsView.hide();
   if (name === "details" && state.repo) detailsView.show();
   else detailsView.hide();
+  if (name === "history" && state.repo) historyView.show();
+  else historyView.hide();
   if (name === "overview" && state.repo) home.show(state.repo);
   if (name === "publish" && state.repo) publishView.show();
   else publishView.hide();
@@ -313,6 +317,19 @@ const settingsView = createSettings({
     if (state.branch === MANUSCRIPT_BRANCH && !agentsEditor.isDirty()) {
       agentsEditor.load(state.repo, MANUSCRIPT_BRANCH, "AGENTS.md").catch((err) => log(err.message, "err"));
     }
+  },
+});
+
+const historyView = createHistoryView({
+  gh: () => state.gh,
+  log,
+  repo: () => state.repo,
+  login: () => state.user?.login || null,
+  preview(branch) {
+    if (useBranch(branch)) goTab("preview");
+  },
+  onChanged(repo) {
+    if (repo === state.repo) forgetDrafts(repo);
   },
 });
 
