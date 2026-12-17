@@ -1,11 +1,11 @@
 import yaml from "js-yaml";
 
-import { convertMarkdownToHtml } from "./pandoc.js";
+import { markdownToHtml } from "./remark/index.js";
 import { runPreProcess, prefixFigureNumbers } from "./html.js";
 import { chapterPath } from "./book.js";
 
 // Fenced-div classes whose body is YAML, not markdown: each is rewritten to a
-// code fence of the same name before pandoc runs (see protectCircuitLabDivs).
+// code fence of the same name before conversion (see protectCircuitLabDivs).
 const YAML_DIV_CLASSES = ["circuit-lab", "tutor", "act"];
 const CODE_FENCE_OPEN = /^(```+|~~~+)/;
 const DIV_OPEN = /^(:+)\s*\{\s*([^}]*)\}\s*$/;
@@ -30,7 +30,7 @@ function yamlDivAttrs(inner) {
 
 /**
  * Rewrites `::: {.circuit-lab ...}`, `::: {.tutor ...}`, and `::: {.act ...}`
- * YAML divs into fenced code blocks of the same name so pandoc keeps the YAML
+ * YAML divs into fenced code blocks of the same name so the YAML is kept
  * as a `pre.circuit-lab` / `pre.tutor` / `pre.act`. Divs collapse to one
  * `<p>`, which neither client can parse. Existing ` ```circuit-lab `
  * fences, and any `:::` nested inside a code fence, are left unchanged.
@@ -121,18 +121,23 @@ function getPreProcessArgs(fileContents) {
  * them into <script> tags in the page's <head> instead of markers for a
  * runtime loader to find (see tools/system-files/<version>/template.html).
  * Circuit-lab fenced divs are rewritten to code fences first
- * (see protectCircuitLabDivs) so pandoc keeps the YAML as pre.circuit-lab.
+ * (see protectCircuitLabDivs) so the YAML is kept as pre.circuit-lab.
  * @param {string} fileContents - Full markdown file contents.
  * @param {string} chapterBase - Chapter id without extension, e.g. '1'.
- * @param {number} [chapterNumber] - Numeric heading offset for pandoc's -N
- *   (see pandoc.js's convertMarkdownToHtml). Defaults to Number(chapterBase),
+ * @param {number | string} [chapterNumber] - Sections are numbered from it ("4.1", "4.2", ...); an
+ *   appendix's letter leaves them unnumbered. Defaults to Number(chapterBase),
  *   which only works when chapterBase is itself a plain number (e.g. '1' for
  *   1.md) — books whose chapter files are named descriptively (e.g.
  *   '01-welcome.md') must pass this explicitly (see staticSite.js's
  *   versioned build, which uses the chapter's position within its version).
  */
-function processDocument(pandoc, fileContents, chapterBase, chapterNumber = Number(chapterBase)) {
-  return convertMarkdownToHtml(pandoc, protectCircuitLabDivs(fileContents), chapterNumber);
+function processDocument(fileContents, chapterBase, chapterNumber = Number(chapterBase)) {
+  // Chapter markdown never has a level-1 heading (prependChapterHeading adds it afterwards), so the
+  // chapter's number is the parent number of its H2s.
+  const html = markdownToHtml(protectCircuitLabDivs(fileContents), {
+    chapterNumber: Number.isInteger(chapterNumber) ? chapterNumber : undefined,
+  });
+  return html.replace(/\r\n?/g, "\n");
 }
 
 // Older module names that now load another file. `knowledge-check` became
@@ -174,12 +179,11 @@ function chapterModules(book, chapterBase) {
  * @param {string} chapterBase - Chapter file name without .md.
  * @param {number | string} [chapterNumber] - See processDocument. Also used to prefix
  *   this chapter's formal figure numbers (see html.js's prefixFigureNumbers).
- * @param {import("./pandoc.js").Pandoc} pandoc
  */
-function localChapterHtml(book, chapterBase, chapterNumber, pandoc) {
+function localChapterHtml(book, chapterBase, chapterNumber) {
   const fileContents = book.read(chapterPath(chapterBase));
   const resolvedChapterNumber = chapterNumber === undefined ? Number(chapterBase) : chapterNumber;
-  const html = processDocument(pandoc, fileContents, chapterBase, resolvedChapterNumber);
+  const html = processDocument(fileContents, chapterBase, resolvedChapterNumber);
   return runPreProcess(prefixFigureNumbers(html, resolvedChapterNumber));
 }
 

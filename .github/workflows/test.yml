@@ -26,12 +26,4 @@ jobs:
 
       - run: npm ci
 
-      # pandoc.wasm (~60 MB) for the build's golden tests; its version is in build/version.js.
-      - uses: actions/cache@v4
-        with:
-          path: build/vendor/pandoc
-          key: pandoc-${{ hashFiles('build/version.js') }}
-
-      - run: npm run fetch-pandoc
-
       - run: npm test

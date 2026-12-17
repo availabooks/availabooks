@@ -1,5 +1,5 @@
 // Serves the app from this folder for local work, laid out as on GitHub Pages:
-// build/ is the repository's build library, and vendor/pandoc/ is build/vendor/pandoc/.
+// build/ is the repository's build library.
 // The preview site (preview-host/public/, preview.availabooks.org) is served on the next port, its own
 // origin as in production (preview-host/public/origins.js pairs the two).
 //   npm run serve          (bundles first; then open http://localhost:8080/; previews on :8081)
@@ -15,8 +15,6 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const buildDir = join(root, "..", "build");
 // URL prefix -> folder on disk; the first match wins, and the app folder is the fallback.
 const MOUNTS = [
-  ["/build/vendor/", null], // not served here: the app loads pandoc from /vendor/pandoc/
-  ["/vendor/pandoc/", join(buildDir, "vendor", "pandoc")],
   ["/build/", buildDir],
   ["/", root],
 ];

@@ -108,18 +108,12 @@ jobs:
         if: steps.setup.outputs.deploy == 'true'
         run: npm ci || { echo "- \`npm ci\` failed." >> "$RUNNER_TEMP/problems.md"; exit 1; }
 
-      - uses: actions/cache/restore@v4
-        if: steps.setup.outputs.deploy == 'true' && github.event.action != 'closed'
-        with:
-          path: build/vendor/pandoc
-          key: pandoc-${{ hashFiles('build/version.js') }}
-
-      # The same files deploy-author.yml puts on GitHub Pages, with pandoc.wasm in parts (see layout.mjs).
+      # The same files deploy-author.yml puts on GitHub Pages.
       - name: Build
         if: steps.setup.outputs.deploy == 'true' && github.event.action != 'closed'
         run: |
-          { npm run fetch-pandoc && npm run bundle -w author && node author/scripts/layout.mjs author/dist --split-wasm; } \
-            || { echo "- The build failed (\`fetch-pandoc\`, \`bundle\` or \`layout.mjs\`)." >> "$RUNNER_TEMP/problems.md"; exit 1; }
+          { npm run bundle -w author && node author/scripts/layout.mjs author/dist; } \
+            || { echo "- The build failed (\`bundle\` or \`layout.mjs\`)." >> "$RUNNER_TEMP/problems.md"; exit 1; }
 
       - name: Deploy this PR's preview
         id: deploy
@@ -238,13 +232,6 @@ jobs:
               cat "$RUNNER_TEMP/verify.log"
               echo "- The authoring package copy comes back with a different fingerprint than the one the comment gives." >> "$problems"
             fi
-          fi
-          # pandoc.wasm is served in parts and joined by author/cloudflare/worker.js: it must come back whole.
-          code=$(get "$URL/vendor/pandoc/pandoc.wasm")
-          if [ "$code" != 200 ]; then
-            echo "- pandoc.wasm doesn't load on the preview (HTTP $code), so Preview and Stage can't build." >> "$problems"
-          elif ! cmp -s "$RUNNER_TEMP/body" build/vendor/pandoc/pandoc.wasm; then
-            echo "- pandoc.wasm comes back different from the one built here, so Preview and Stage can't build." >> "$problems"
           fi
 
       - name: Delete this PR's preview

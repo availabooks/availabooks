@@ -15,7 +15,7 @@ const TITLES = {
   "no-h1": "A chapter has its own top heading",
   footnote: "A footnote doesn't match up",
   "front-matter": "A chapter's opening settings are broken",
-  pandoc: "A chapter couldn't be read",
+  convert: "A chapter couldn't be read",
   config: "The book's settings need a fix",
   "chapter-id": "The chapter list doesn't match the chapter files",
   "unlisted-chapter": "A chapter isn't in the book",

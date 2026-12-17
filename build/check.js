@@ -228,9 +228,9 @@ function checkMarkdown(book, rel, markdown, report) {
 }
 
 /**
- * Checks that need the chapter built by pandoc — unresolved figure refs,
- * malformed figure attributes, book-links and figure-links to nowhere, and
- * pandoc failures — mapping each back to a markdown line.
+ * Checks that need the chapter built — unresolved figure refs, malformed
+ * figure attributes, book-links and figure-links to nowhere, and chapters that
+ * couldn't be converted — mapping each back to a markdown line.
  * @param {import("./book.js").BookFiles} book
  * @param {object} config
  * @param {string} base
@@ -239,16 +239,16 @@ function checkMarkdown(book, rel, markdown, report) {
  * @param {string[]} bases
  * @param {(p: Problem) => void} report
  */
-function checkRendered(book, config, base, rel, markdown, bases, report, pandoc) {
+function checkRendered(book, config, base, rel, markdown, bases, report) {
   const lines = proseLines(markdown);
   let html;
   try {
-    html = renderChapterHtml(book, config, base, pandoc, { rewriteLinks: false });
+    html = renderChapterHtml(book, config, base, { rewriteLinks: false });
   } catch (error) {
     const message = String(error.message || error);
     const lineMatch = /line (\d+)/i.exec(message);
     report({
-      severity: "error", rule: "pandoc", file: rel, line: lineMatch ? Number(lineMatch[1]) : undefined,
+      severity: "error", rule: "convert", file: rel, line: lineMatch ? Number(lineMatch[1]) : undefined,
       message: message.split("\n").slice(0, 6).join("\n"),
     });
     return;
@@ -433,14 +433,14 @@ function checkAssessments(book, report) {
 /**
  * Lints a book.
  * @param {import("./book.js").BookFiles} book
- * @param {{ chapters?: string[], pandoc?: import("./pandoc.js").Pandoc, log?: (text: string) => void }} [options]
+ * @param {{ chapters?: string[], render?: boolean, log?: (text: string) => void }} [options]
  *   chapters: only these chapter bases (config and assessments are still checked).
- *   pandoc: also build each chapter, the only way to catch broken figure refs
- *   and links. Without it, only the markdown-level checks run.
+ *   render: also build each chapter (the default), the only way to catch broken
+ *   figure refs and links. With false, only the markdown-level checks run.
  * @returns {Promise<{ problems: Problem[], chaptersChecked: number, errors: number, warnings: number }>}
  */
 function checkBook(book, options = {}) {
-  const { pandoc = null, log = () => {} } = options;
+  const { render = true, log = () => {} } = options;
   const problems = [];
   const report = (problem) => problems.push(problem);
   const bases = listChapters(book);
@@ -457,9 +457,9 @@ function checkBook(book, options = {}) {
       continue;
     }
     checkMarkdown(book, rel, markdown, report);
-    if (pandoc && config) {
+    if (render && config) {
       log(`Checking ${rel}...`);
-      checkRendered(book, config, base, rel, markdown, bases, report, pandoc);
+      checkRendered(book, config, base, rel, markdown, bases, report);
     }
   }
 

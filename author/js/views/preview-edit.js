@@ -1,7 +1,7 @@
 // Editing in the preview: Author Tools' side (the book page's side is preview-host/public/book-editor.js).
 //
 // With Edit on, clicking a block in the preview asks here how it can be edited. A paragraph, heading or
-// list is edited in place when its HTML turns back into the same markdown (checked with pandoc, in the
+// list is edited in place when its HTML turns back into the same markdown (checked with remark, in the
 // build worker); a figure's caption is too. Anything else opens as text in the panel beside the preview.
 // Each change saves a moment later as one commit to the draft being previewed, changing only that block
 // (js/edit-blocks.js): an AI's changes elsewhere in the chapter meanwhile are kept, and if the AI changed

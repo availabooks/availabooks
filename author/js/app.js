@@ -25,7 +25,7 @@ import { NOT_DRAFTS, bookTitle, coverColor, draftBranches, editedAgo, shelfStatu
 import { createFileEditor } from "./file-editor.js";
 import { createChapterDialog } from "./chapters.js";
 import { checkConfigText, isBookConfig } from "./book-config.js";
-import { converterName, fetchCatalog, forgetOldPreviews, loadAudio, pagesUrl, publishTarget } from "./preview/host.js";
+import { fetchCatalog, forgetOldPreviews, loadAudio, pagesUrl, publishTarget } from "./preview/host.js";
 import { mergeIntoManuscript, withNarrationOn } from "./publish.js";
 import { stepList } from "./steps.js";
 import { readDeepLink, withoutDeepLink } from "./deep-link.js";
@@ -50,10 +50,6 @@ const REPO_NAME = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 const FILTER_FROM = 8;
 
 const $ = (id) => document.getElementById(id);
-
-// The remark trial (?converter=remark): remembered now, before signing in drops it from the address, and
-// shown in the header while it's on.
-$("converter-badge").hidden = converterName() !== "remark";
 
 // A link that names a book and branch (js/deep-link.js), used at the first sign-in and then dropped.
 let deepLink = readDeepLink(location.search);

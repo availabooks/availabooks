@@ -1,8 +1,8 @@
 # Plan: replacing pandoc with remark
 
-Status: **Phases 0 to 3 done (16 Dec 2026), on the branch `try-remark` only.** Nothing here is on `main`. If the
-work doesn't pay off, the branch is deleted and nothing else changes. `main` keeps building with pandoc throughout.
-"Results so far", below the phases, says what Phases 0 to 3 found.
+Status: **done (17 Dec 2026).** remark is the only converter: pandoc is gone from the build, Author Tools and the
+workflows (build 2.0.0). "Results so far", below the phases, says what each phase found, and "The switch" what
+changed at the end. `main` before the switch is the tag `pre-remark` and the branch `restore`.
 
 ## Decided (16 Dec 2026)
 
@@ -249,8 +249,32 @@ on the owner's go-ahead.
 - The bundle uses packages' `worker` builds: micromark's `browser` build decodes entities with `document`, which a
   worker hasn't got.
 
-Still to do: real books in the browser. The owner opens the branch's preview of Author Tools with
-`?converter=remark`, and previews and edits a few books.
+The owner tried real books on author.availabooks.org with `?converter=remark` (a badge in the header showed it
+was on) and found them right.
+
+### The switch (Phases 4 and 5, 17 Dec 2026)
+
+- **Editing.** Edited HTML goes back to markdown with `build/remark/to-markdown.js` (hast-util-to-mdast and
+  mdast-util-to-markdown, with GFM tables, math and pandoc's `~sub~` and `^sup^`). The editor still checks every
+  in-place edit by building the markdown back and comparing, as it did with pandoc.
+- **Editing kept up.** Across the 19 books' 22,701 paragraphs, headings, lists, quotes and tables, the editor's
+  check lets remark edit 99.0% in place, against pandoc's 98.9% (lowth, with its converted tables: 80.7% against
+  80.6%). 23 blocks that pandoc allowed now open as text, and 61 that it didn't now edit in place. To get there,
+  the HTML-to-markdown side writes pipe tables with separator dashes that keep their column widths, lettered
+  lists, task lists, bracketed spans (`[…]{lang=la}`, lowth's page anchors), tight lists with sub-lists, and line
+  breaks at a paragraph's edges as pandoc did.
+- **Not done, not needed now:** mapping clicks to source positions from the parse tree, in place of
+  `edit-blocks.js`'s `ab-src` marks. The marks land on the same element with remark as with pandoc in every book, so
+  they keep working; replacing them is a change of its own.
+- **Removed:** `pandoc.wasm` and `fetch-pandoc`, `build/pandoc.js` and its Lua figure filter, the WASI shim,
+  `layout.mjs --split-wasm` and the PR previews' Worker that joined its parts (`author/cloudflare/worker.js`), the
+  trial's `?converter` switch and badge, and `compare-converters.mjs` (the comparison is recorded above).
+- **Build 2.0.0.** `build.json` says `"converter": "remark"` where it said `"pandoc": "3.14"`. `checkBook` builds
+  each chapter unless asked not to (`render: false`), and a chapter that can't be converted is reported as rule
+  `convert`.
+- **lowth** needs its `remark-tables` branch merged into `manuscript`, or its tables show as text.
+- **Recordings** of the 4 accepted paragraphs (excelcert 3 and 11, martin 6, sql 11) are made again when those
+  books are next narrated.
 
 ## When to stop
 

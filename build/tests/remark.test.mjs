@@ -1,11 +1,12 @@
 // The remark converter (build/remark/) on syntax no book uses yet: what AI
-// assistants commonly write (docs/remark-plan.md, "AI-style markdown"). The
-// books' own syntax is held to pandoc's output by build.test.mjs
-// (BUILD_CONVERTER=remark) and scripts/compare-converters.mjs.
+// assistants commonly write (docs/remark-plan.md, "AI-style markdown"); and
+// HTML back to markdown, for editing in the preview. The books' own syntax is
+// held to the old pandoc build's output by build.test.mjs.
 
 import test from "node:test";
 import assert from "node:assert/strict";
 import { markdownToHtml } from "../remark/index.js";
+import { htmlToMarkdown } from "../remark/to-markdown.js";
 
 const html = (markdown, chapterNumber = 2) => markdownToHtml(markdown, { chapterNumber });
 
@@ -61,4 +62,39 @@ test("lettered lists, and a list straight after a paragraph stays paragraph text
   assert.match(html("a. one\nb. two\n"), /<ol type="a">/);
   assert.match(html("A.  One\nB.  Two\n"), /<ol type="A">/);
   assert.match(html("Steps:\n1. first\n2. second\n"), /<p>Steps: 1\. first 2\. second<\/p>/);
+});
+
+// What the preview's editor checks before it lets a block be edited in place: the block's HTML turns back
+// into markdown that builds into the same HTML (author/js/views/preview-edit.js sameAs).
+const roundTrip = (markdown) => {
+  const built = markdownToHtml(markdown);
+  const back = htmlToMarkdown(built).trim();
+  return { back, same: markdownToHtml(back).replace(/\s+/g, " ") === built.replace(/\s+/g, " ") };
+};
+
+test("edited HTML goes back to markdown that builds the same", () => {
+  for (const markdown of [
+    "Some *text* with **bold**, `code`, a [link](https://x.org) and ~~gone~~.",
+    "H~2~O and x^2^, and $\\pi r^2$.",
+    "- a\n- b\n  - c",
+    "a. first\nb. second",
+    "A.  First\nB.  Second",
+    "- [ ] todo\n- [x] done",
+    "> quoted *x*",
+    "## A heading *here*",
+    "P. V. Fithian.\\",
+    "| A | B |\n|:--|--:|\n| 1 | 2 |",
+    "| Term | Meaning | Example |\n| --- | --- | --- |\n| Anterior (ventral) | Toward the front | The chest is on the anterior side of the body. |",
+    "Costs $5 and ⟦ab:0⟧ more.",
+  ]) {
+    const { back, same } = roundTrip(markdown);
+    assert.ok(same, `${JSON.stringify(markdown)} came back as ${JSON.stringify(back)}`);
+  }
+});
+
+test("edited HTML keeps the book's markdown style", () => {
+  assert.equal(htmlToMarkdown("<p>A <em>new</em> and <strong>bold</strong> word.</p>").trim(), "A *new* and **bold** word.");
+  assert.equal(htmlToMarkdown("<ul><li>one</li><li>two</li></ul>").trim(), "- one\n- two");
+  assert.equal(htmlToMarkdown("<ol type=\"a\"><li>one</li><li>two</li></ol>").trim(), "a. one\nb. two");
+  assert.equal(htmlToMarkdown("<p>Kept ⟦ab:0⟧ whole.</p>").trim(), "Kept ⟦ab:0⟧ whole.");
 });

@@ -4,8 +4,8 @@
 // A chapter is split into its top-level blocks: a paragraph, a heading, a
 // whole list, a code block, a fenced div (a callout, a quiz, a tutor lesson)
 // with everything inside it, a figure, a table. For a preview, each block gets
-// a hidden comment before it, <!--ab-src:<path>:<n>-->, which pandoc and the
-// build pass through untouched, so on the page every block's element comes
+// a hidden comment before it, <!--ab-src:<path>:<n>-->, which the build passes
+// through untouched, so on the page every block's element comes
 // right after its comment. The editor in the page (preview-host/public/
 // book-editor.js) finds them, and an edit comes back as block n of a file.
 //

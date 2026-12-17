@@ -3,8 +3,8 @@
 // block's text must come out the same, because narration clip ids and reader
 // note anchors are hashes of it (html.js's paragraphHashId).
 //
-// createRemarkPandoc() returns an object shaped like the pandoc instance
-// (convert(options, stdin) → { stdout }), so the build can take either.
+// The build converts with it (markdown.js), and editing in the preview turns
+// HTML back into markdown with to-markdown.js.
 //
 // How a chapter is converted:
 //   1. Front matter is blanked out, keeping line numbers.
@@ -93,23 +93,6 @@ const TOKEN_CLASSES = {
 
 const INLINE_HTML = /^<(img|a|span|b|i|em|strong|code|kbd|sub|sup|br|small|abbr|mark|q|s|u|input|label|time|var|cite)[\s/>]/i;
 const BOX_FOR_ALERT = { NOTE: "note", TIP: "tip", IMPORTANT: "note", WARNING: "caution", CAUTION: "caution" };
-
-/** An object that converts the way the build's pandoc instance does. */
-export function createRemarkPandoc() {
-  const cache = new Map();
-  return {
-    convert(options, stdin) {
-      if (options.from && !String(options.from).startsWith("markdown")) throw new Error(`remark converter reads markdown only, not ${options.from}`);
-      const chapterNumber = options["number-sections"] ? options["number-offset"]?.[0] : undefined;
-      const key = `${chapterNumber}\u0000${stdin}`;
-      if (cache.has(key)) return cache.get(key);
-      const result = { stdout: markdownToHtml(stdin, { chapterNumber }), stderr: "", warnings: [] };
-      cache.set(key, result);
-      if (cache.size > 400) cache.delete(cache.keys().next().value);
-      return result;
-    },
-  };
-}
 
 /**
  * Converts one chapter.

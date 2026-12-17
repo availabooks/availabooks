@@ -4,8 +4,7 @@
   browser and writes the result into #result as JSON. For checking the bundle
   after changing the build library:
     npm run serve, then open http://localhost:8080/tests/browser/worker-smoke.html
-  Add ?converter=remark to build with the remark converter (gen/remark.js) instead of pandoc;
-  "ids" lists every paragraph's id, to compare the two.
+  "ids" lists every paragraph's id.
   or headless:
     chrome --headless --dump-dom --virtual-time-budget=120000 http://localhost:8080/tests/browser/worker-smoke.html
 -->
@@ -22,7 +21,6 @@
       for (const path of ["config.json", "skills.yaml", "assessments/ab12.json", "chapters/01-welcome.md", "chapters/02-figures.md", "chapters/03-extras.md"]) {
         texts[path] = await (await fetch(book + path)).text();
       }
-      const converter = new URLSearchParams(location.search).get("converter") || "pandoc";
       const template = await (await fetch("/build/tests/fixtures/template.html")).text();
       const worker = new Worker("../../gen/worker.js", { type: "module" });
       const started = performance.now();
@@ -30,7 +28,7 @@
       worker.onmessage = (event) => {
         const message = event.data;
         if (message.type === "progress") return progress.push(message.text);
-        const out = { type: message.type, converter, ms: Math.round(performance.now() - started), steps: progress.length };
+        const out = { type: message.type, ms: Math.round(performance.now() - started), steps: progress.length };
         if (message.type === "done") {
           out.buildError = message.buildError;
           out.errors = message.report.errors;
@@ -49,7 +47,7 @@
       const finished = new Promise((resolve) => {
         new MutationObserver(resolve).observe(document.getElementById("result"), { childList: true, characterData: true, subtree: true });
       });
-      worker.postMessage({ type: "build", id: 1, texts, images: ["images/a.png", "images/b.png"], template, slug: "fixture", target: "pages", clips: {}, converter });
+      worker.postMessage({ type: "build", id: 1, texts, images: ["images/a.png", "images/b.png"], template, slug: "fixture", target: "pages", clips: {} });
       // Holding the module open keeps headless Chrome's --dump-dom waiting for the result.
       await finished;
     </script>

@@ -2,7 +2,7 @@ node_modules/
 .DS_Store
 *.zip
 
-# pandoc.wasm (npm run fetch-pandoc) and the author app's bundles (npm run bundle -w author)
+# The author app's bundles (npm run bundle -w author), and pandoc.wasm, which builds before 2.0.0 fetched
 build/vendor/
 author/gen/
 

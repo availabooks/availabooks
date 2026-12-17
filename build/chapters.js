@@ -57,23 +57,22 @@ function chapterNumberFor(entry, versionChapters) {
 }
 
 /**
- * A chapter's body HTML as the build produces it (pandoc + the figure filter +
+ * A chapter's body HTML as the build produces it (markdown converted, figures numbered,
  * the pre-process pass + figure numbering + book-link rewriting), without the
  * page template around it. Uses the first version that lists the chapter for
  * numbering and link targets.
  * @param {import("./book.js").BookFiles} book
  * @param {object} config
  * @param {string} base - Chapter file basename.
- * @param {import("./pandoc.js").Pandoc} pandoc
  * @param {{ rewriteLinks?: boolean }} [options] - rewriteLinks: false leaves
  *   `.book-link` hrefs as the bare chapter ids written in the markdown.
  */
-function renderChapterHtml(book, config, base, pandoc, options = {}) {
+function renderChapterHtml(book, config, base, options = {}) {
   const [first] = versionEntriesFor(config, base, listChapters(book));
   if (!first) {
-    return localChapterHtml(book, base, undefined, pandoc);
+    return localChapterHtml(book, base, undefined);
   }
-  const html = localChapterHtml(book, base, chapterNumberFor(first.entry, first.versionChapters), pandoc);
+  const html = localChapterHtml(book, base, chapterNumberFor(first.entry, first.versionChapters));
   if (options.rewriteLinks === false) {
     return html;
   }

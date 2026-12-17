@@ -3049,20 +3049,3 @@ label.button.small-button {
   padding-top: 0.75rem;
   border-top: 1px solid #eef0f4;
 }
-
-/* The remark trial's badge in the header (index.html #converter-badge). */
-.converter-badge {
-  margin-left: 0.75rem;
-  padding: 0.15rem 0.6rem;
-  border-radius: 999px;
-  background: #fff4d6;
-  color: #6b4a00;
-  font-size: 0.8rem;
-  white-space: nowrap;
-}
-.converter-badge[hidden] {
-  display: none;
-}
-.converter-badge a {
-  color: inherit;
-}

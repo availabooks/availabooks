@@ -8,18 +8,22 @@
     "./*": "./*"
   },
   "scripts": {
-    "fetch-pandoc": "node scripts/fetch-pandoc.mjs",
     "test": "node --test \"tests/*.test.mjs\""
   },
   "dependencies": {
-    "@bjorn3/browser_wasi_shim": "^0.4.2",
     "cheerio": "^1.0.0",
     "entities": "^5.0.0",
+    "hast-util-from-html": "^2.1.0",
     "hast-util-to-html": "^9.0.7",
+    "hast-util-to-mdast": "^10.1.4",
+    "hast-util-to-string": "^3.0.1",
     "highlight.js": "^11.11.2",
     "js-yaml": "^4.1.0",
     "lowlight": "^3.3.0",
+    "mdast-util-gfm": "^3.1.0",
+    "mdast-util-math": "^3.0.0",
     "mdast-util-to-hast": "^13.2.2",
+    "mdast-util-to-markdown": "^2.2.6",
     "remark-definition-list": "^2.0.1",
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
