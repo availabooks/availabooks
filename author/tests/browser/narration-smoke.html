@@ -209,8 +209,13 @@
           const message = event.data;
           if (message?.channel !== "availabooks-narration-helper" || message.from !== "page") return;
           const answer = (body) => window.postMessage({ channel: "availabooks-narration-helper", from: "helper", ...body }, location.origin);
-          if (message.type === "ping") answer({ type: "hello", version: 1, providers: [{ id: "voicewave", name: "VoiceWave", signedIn: true }] });
-          if (message.type === "call" && message.call === "listVoices") {
+          if (message.type === "ping") answer({ type: "hello", version: 1, providers: [{ id: "voicewave", name: "VoiceWave", signedIn: true }, { id: "hypervoice", name: "HyperVoice", signedIn: true }] });
+          if (message.type === "call" && message.call === "listVoices" && message.args?.provider === "hypervoice") {
+            answer({ type: "reply", id: message.id, ok: true, result: [
+              { id: "ava", name: "Ava · English", gender: "female", language: "English" },
+              { id: "lena", name: "Lena · German", gender: "female", language: "German" },
+            ] });
+          } else if (message.type === "call" && message.call === "listVoices") {
             answer({ type: "reply", id: message.id, ok: true, result: [
               { id: "h1", name: "Hank", gender: "male" },
               { id: "b7", name: "Bea", gender: "female" },
@@ -221,7 +226,7 @@
             setTimeout(() => answer({ type: "reply", id: message.id, ok: true, result: { mp3Base64: clipBase64 } }), 20);
           }
         });
-        window.postMessage({ channel: "availabooks-narration-helper", from: "helper", type: "hello", version: 1, providers: [{ id: "voicewave", name: "VoiceWave", signedIn: true }] }, location.origin);
+        window.postMessage({ channel: "availabooks-narration-helper", from: "helper", type: "hello", version: 1, providers: [{ id: "voicewave", name: "VoiceWave", signedIn: true }, { id: "hypervoice", name: "HyperVoice", signedIn: true }] }, location.origin);
         await until(() => !$("generate-slot").hidden && !$("voices-card").hidden, "Make and Voices to appear");
         check($("generate-offer").hidden, "the offer goes once a helper is here");
         await until(() => /Hank \(VoiceWave\)/.test($("voices-card").textContent), "the heading voice's name");
@@ -237,6 +242,18 @@
         [...bea.querySelectorAll("button")].find((button) => /Use for body/.test(button.textContent)).click();
         await until(() => commits.some((commit) => commit.branch === "manuscript"), "the voice to be saved");
         check(JSON.parse(configText).narration.voices.body === "voicewave:b7", "config.json names the body voice with its provider");
+        // The service switch: one button per service; the list is that service's, in English first.
+        const services = () => [...$("voice-provider").querySelectorAll("button")];
+        check(services().length === 2 && services()[0].getAttribute("aria-pressed") === "true", "two service buttons, VoiceWave chosen");
+        check($("voice-language").hidden, "no language filter for a service that doesn't say its voices' languages");
+        services()[1].click();
+        await until(() => /Ava/.test($("voice-list").textContent), "HyperVoice's voices");
+        check($("voice-list").children.length === 1 && !$("voice-language").hidden && $("voice-language").value === "English", "English only, by default");
+        $("voice-language").value = "";
+        $("voice-language").dispatchEvent(new Event("change"));
+        check($("voice-list").children.length === 2, "All languages shows Lena too");
+        services()[0].click();
+        check(/Bea/.test($("voice-list").textContent) && $("voice-language").hidden, "back to VoiceWave's voices");
         // Make the missing heading clips in chapter 1 (aaaa11 has audio, so all of chapter 1, headings: aaaa11 only).
         $("clip-filter").value = "";
         $("clip-filter").dispatchEvent(new Event("input"));
