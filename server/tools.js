@@ -243,6 +243,8 @@ export function readView(msg) {
     if (at(body.htmlTotal) !== undefined) view.htmlTotal = body.htmlTotal;
     const next = at(body.htmlNext) ?? (body.html.length > MAX_HTML ? view.htmlFrom + MAX_HTML : undefined);
     if (next !== undefined && next > view.htmlFrom) view.htmlNext = Math.min(next, view.htmlFrom + view.html.length);
+    const problem = words(body.htmlError, 300);
+    if (problem) view.htmlError = problem;
   }
   return view;
 }
@@ -1073,18 +1075,28 @@ export function makeTools({ createGitHub, drafts, newBookFiles, slugify, fetch: 
           html: {
             type: "boolean",
             description:
-              "True to also get Author Tools' page as HTML (not the book preview inside its frame), 30,000 characters at a time: " +
-              "html, htmlFrom, htmlTotal (its whole length) and htmlNext when there's more (pass it as htmlFrom). Scripts, styles and " +
-              "private fields' values are left out.",
+              "True to also get Author Tools' page as HTML, as the author sees it (hidden tabs and closed dialogs left out, and not the " +
+              "book preview inside its frame), 30,000 characters at a time: html, htmlFrom, htmlTotal (its whole length) and htmlNext " +
+              "when there's more (pass it as htmlFrom). Scripts, styles and private fields' values are left out. Pages such as Narration " +
+              "are long: pass selector for just the part you want.",
+          },
+          selector: {
+            type: "string",
+            description:
+              'With html: true, a CSS selector for just those parts of the page (up to 20 elements), such as "#narration-helper-card" ' +
+              "(the Narration Helper extension's card) or \"[data-panel='narration'] summary\". htmlError says when nothing matches.",
           },
           htmlFrom: { type: "integer", minimum: 0, description: "With html: true, where to start in the page's HTML: htmlNext from the call before. Default 0." },
           ai: AI_ARG,
         },
       },
       annotations: { readOnlyHint: true },
-      async handler({ ai, controls, html, htmlFrom } = {}, { env }) {
+      async handler({ ai, controls, html, htmlFrom, selector } = {}, { env }) {
         if (htmlFrom !== undefined && !(Number.isInteger(htmlFrom) && htmlFrom >= 0 && htmlFrom <= MAX_HTML_FROM)) {
           throw new ToolError("htmlFrom is a whole number from 0: htmlNext from the call before.");
+        }
+        if (selector !== undefined && (typeof selector !== "string" || selector.length > 200)) {
+          throw new ToolError("selector is a CSS selector of at most 200 characters.");
         }
         const channel = authorToolsChannel(env);
         const presence = channel ? await channel.presence().catch(() => null) : null;
@@ -1100,7 +1112,7 @@ export function makeTools({ createGitHub, drafts, newBookFiles, slugify, fetch: 
           {
             jobId,
             ...(controls === true ? { controls: true } : {}),
-            ...(html === true ? { html: true, htmlFrom: htmlFrom ?? 0 } : {}),
+            ...(html === true ? { html: true, htmlFrom: htmlFrom ?? 0, ...(selector ? { selector } : {}) } : {}),
             ...(cleanAiName(ai) ? { ai: cleanAiName(ai) } : {}),
           },
           { ttlSeconds: VIEW_REQUEST_TTL },
