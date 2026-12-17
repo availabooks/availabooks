@@ -1,6 +1,8 @@
 // What a book's home screen says: its chapters with their titles, the
-// newest draft with writing manuscript doesn't have, and the one next step
-// to show. No DOM and no network here, so it can be tested in Node.
+// author's draft and co-authors' drafts with writing the manuscript doesn't
+// have, and the one next step to show. No DOM and no network here, so it can be tested in Node.
+
+import { draftBranchFor, draftOwner } from "./drafts.js";
 
 const CHAPTER = /^chapters\/([^/]+)\.md$/i;
 
@@ -45,6 +47,37 @@ export function chapterList(config, paths) {
 export function newestDraft(drafts) {
   const time = (draft) => (draft.savedAt ? Date.parse(draft.savedAt) : 0);
   return drafts.filter((draft) => draft.aheadBy > 0).sort((a, b) => time(b) - time(a))[0] || null;
+}
+
+/**
+ * Whose writing is where (js/drafts.js): the signed-in author's draft, co-authors' drafts with writing the
+ * manuscript doesn't have yet, and the newest older branch with new writing (from before drafts, such as one an AI
+ * named), which the overview still offers when the author's own draft has nothing new.
+ * @param {{ name: string, aheadBy: number, behindBy?: number, files: string[], savedAt: string | null }[]} drafts
+ * @param {string | null} me - The signed-in GitHub login.
+ * @returns {{ mine: string | null, own: object | null, coauthors: object[], older: object | null }}
+ *   mine: the author's draft's name (null when signed out); own: its entry when it has new writing.
+ */
+export function whoseWriting(drafts, me) {
+  const mine = me ? draftBranchFor(me) : null;
+  const time = (draft) => (draft.savedAt ? Date.parse(draft.savedAt) : 0);
+  const ahead = drafts.filter((d) => d.aheadBy > 0).sort((a, b) => time(b) - time(a));
+  return {
+    mine,
+    own: ahead.find((d) => d.name === mine) || null,
+    coauthors: ahead.filter((d) => d.name !== mine && draftOwner(d.name)),
+    older: ahead.find((d) => !draftOwner(d.name)) || null,
+  };
+}
+
+/**
+ * The co-authors' drafts that changed a chapter and haven't been added to the manuscript yet, for a warning when the
+ * author opens it.
+ * @returns {string[]} their drafts' branch names
+ */
+export function othersEditing(path, drafts, me) {
+  const mine = me ? draftBranchFor(me) : null;
+  return drafts.filter((d) => d.aheadBy > 0 && d.name !== mine && draftOwner(d.name) && d.files.includes(path)).map((d) => d.name);
 }
 
 /**

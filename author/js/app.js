@@ -31,6 +31,7 @@ import { stepList } from "./steps.js";
 import { readDeepLink, withoutDeepLink } from "./deep-link.js";
 import { answerPreviewRequests, channelNamesFor } from "./assistant-channel.js";
 import { createAiConnect } from "./views/ai-connect.js";
+import { createDraftFlow } from "./views/drafts.js";
 import { AI_EDITED, AI_FOCUS, announce as announceAi, aiHeardAt, bus as aiBus, cleanAiName, connectedAiName, describeAiMessage } from "./ai-presence.js";
 import { installedVersion, managedBlock, newBookFiles, slugify } from "./instructions.js";
 
@@ -206,10 +207,27 @@ function useBranch(branch, { chosen = true } = {}) {
   return true;
 }
 
+// The author's own draft of each book: made and caught up when they edit, and added to the manuscript (js/views/drafts.js).
+const draftFlow = createDraftFlow({
+  gh: () => state.gh,
+  log,
+  login: () => state.user?.login || null,
+  onChanged(repo) {
+    if (repo === state.repo) home.show(repo);
+  },
+});
+/** "In your draft", "In bob’s draft", for the chapter dialogs. */
+const inDraft = (branch) => `In ${draftFlow.named(branch)}`;
+
 const home = createBookHome({
   gh: () => state.gh,
   vault: () => vault,
   log,
+  login: () => state.user?.login || null,
+  drafts: draftFlow,
+  addDraft(branch) {
+    draftFlow.add(state.repo, branch).catch((err) => log(`Couldn't add ${draftFlow.named(branch)} to the manuscript: ${err.message}`, "err"));
+  },
   preview(branch) {
     if (!useBranch(branch)) return;
     goTab("preview");
@@ -218,11 +236,11 @@ const home = createBookHome({
     if (!useBranch(MANUSCRIPT_BRANCH)) return;
     goTab("publish");
   },
-  editChapter(path, branch, title) {
-    chapters.open(state.repo, branch, path, title);
+  editChapter(path, branch, title, { note = "" } = {}) {
+    chapters.open(state.repo, branch, path, title, { where: inDraft(branch), note });
   },
   addChapter(branch) {
-    chapters.add(state.repo, branch);
+    chapters.add(state.repo, branch, { where: inDraft(branch) });
   },
   tab: goTab,
   onFacts(facts) {
@@ -246,15 +264,24 @@ const preview = createPreviewView({
   useBranch,
   isBusy: () => state.busy,
   busy,
-  editChapter(path, branch) {
-    chapters.open(state.repo, branch, path);
+  // A chapter the preview points at opens in the author's own draft, whichever branch is previewed.
+  async editChapter(path) {
+    const repo = state.repo;
+    try {
+      const { branch } = await draftFlow.prepare(repo);
+      if (state.repo === repo) chapters.open(repo, branch, path, "", { where: inDraft(branch) });
+    } catch (err) {
+      log(`Couldn't get your draft of ${repo} ready: ${err.message}`, "err");
+    }
   },
   // Publish what's previewed.
   publish: () => goTab("publish"),
   login: () => state.user?.login || null,
+  drafts: draftFlow,
 });
 
 const publishView = createPublishView({
+  drafts: draftFlow,
   gh: () => state.gh,
   vault: () => vault,
   log,

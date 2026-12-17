@@ -14,7 +14,9 @@ test("new writing: staging is next (it adds the writing), and publishing waits f
   assert.deepEqual(states(t), { merge: "todo", stage: "current", publish: "locked" });
   assert.equal(t.next, "stage");
   assert.equal(t.title, "Publish the new writing");
-  assert.match(t.steps[0].text, /^2 chapters changed on draft\. Staging adds them/);
+  assert.match(t.steps[0].text, /^2 chapters changed in draft\. Staging adds them to the manuscript first/);
+  const yours = publishTimeline({ ...listed, branch: "draft-alice", label: "your draft", aheadBy: 1, files: ["chapters/01-a.md"], staged: forSite });
+  assert.match(yours.steps[0].text, /in your draft\. Staging adds it to the manuscript first/);
   assert.match(t.steps[2].text, /Stage it first/);
   assert.equal(t.finished, false);
 });

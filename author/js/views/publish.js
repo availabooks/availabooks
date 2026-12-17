@@ -1,5 +1,6 @@
 // The book's Publish screen: a timeline of what it takes to get the book out
-// (js/publish-plan.js). Add the draft's writing to the book, then stage it:
+// (js/publish-plan.js). Add the draft to the manuscript (js/views/drafts.js, which asks about files both
+// changed), then stage the manuscript:
 // build, check, save the build to the site branch and put a review copy on the
 // book's GitHub Pages. Then publish exactly that staged version: to
 // availabooks.org for a book an AvailaBooks admin authorized (at
@@ -10,7 +11,7 @@
 // details (js/app.js).
 
 import { MANUSCRIPT_BRANCH, PUBLISHED_BRANCH, SITE_BRANCH } from "../github.js";
-import { buildInfo, mergeIntoManuscript, publishStagedToCloud, publishToAvailabooks, PublishError, stage } from "../publish.js";
+import { buildInfo, publishStagedToCloud, publishToAvailabooks, PublishError, stage } from "../publish.js";
 import { pagesUrl, publishTarget } from "../preview/host.js";
 import { requestApproval, watchLive } from "../live-watch.js";
 import { changedNote, cloudPart, publishTimeline, stagePart } from "../publish-plan.js";
@@ -23,6 +24,7 @@ import { forgetDrafts } from "./book-home.js";
 /**
  * @param {object} app
  * @param {() => any} app.gh
+ * @param {ReturnType<import("./drafts.js").createDraftFlow>} app.drafts - Adds a draft to the manuscript, asking about conflicts.
  * @param {() => ReturnType<import("../vault.js").createVault>} app.vault
  * @param {(text: string, kind?: string) => void} app.log
  * @param {() => string | null} app.repo
@@ -249,6 +251,7 @@ export function createPublishView(app) {
     return {
       repo,
       branch,
+      label: app.drafts.named(branch),
       aheadBy: comparison?.aheadBy || 0,
       files: comparison?.files || [],
       manuscript,
@@ -346,7 +349,7 @@ export function createPublishView(app) {
     app.busy(true);
     $("pub-copied").textContent = "";
     const parts = [
-      ...(merge ? [part("Adding the new writing", "todo")] : []),
+      ...(merge ? [part("Adding the new writing to the manuscript", "todo")] : []),
       part("Building and checking the book", "todo"),
       part(`Saving it to the ${SITE_BRANCH} branch`, "todo"),
       part("Putting the review copy on GitHub Pages", "todo"),
@@ -366,11 +369,14 @@ export function createPublishView(app) {
     try {
       if (merge) {
         at(0, "doing");
-        const merged = await mergeIntoManuscript(app.gh(), repo, branch);
+        const added = await app.drafts.add(repo, branch);
+        if (!added) throw new PublishError("Nothing was added or staged: choose what to keep in each file both changed, then stage again.", { chooser: true });
         changed = true;
         forgetDrafts(repo);
-        overlay.merge = { state: "done", text: merged.upToDate ? "Your book already had this writing." : `Added: ${changedNote(facts.files)}.` };
-        app.log(`Merged ${branch} into ${MANUSCRIPT_BRANCH} in ${repo}.`, "ok");
+        overlay.merge = {
+          state: "done",
+          text: added.status === "nothing-new" ? "The manuscript already had this writing." : `Added: ${changedNote(added.files || facts.files)}.`,
+        };
       }
       at(offset, "doing");
       let reached = 0;
@@ -397,14 +403,17 @@ export function createPublishView(app) {
       delete overlay.merge;
     } catch (err) {
       app.log(`Staging ${repo} stopped: ${err.message}`, "err");
-      parts[current] = { ...parts[current], state: "fail", note: err.conflict || err.report ? "" : err.message };
+      parts[current] = { ...parts[current], state: "fail", note: err.chooser || err.report ? "" : err.message };
       let view;
       if (err instanceof PublishError && err.report) view = problemsView(err);
-      else if (err.conflict) {
-        const ask = `Please merge ${MANUSCRIPT_BRANCH} into ${branch} in my book ${repo}, resolve the conflicts so both sets of changes are kept, and save.`;
+      else if (err.chooser) {
+        const ask = `In my book ${repo}, call sync_draft to bring the manuscript into my draft, and where we both changed a file, combine both versions in my draft and keep mine.`;
         view = {
-          text: `${branch} and your book both changed the same lines, so they can't be put together automatically. Your AI can combine them.`,
-          actions: [button("Copy a request for your AI", () => copy(ask, `Copied. Paste it into ${aiLink(chosenAi(), repo).name}.`), "primary")],
+          text: `${facts.label[0].toUpperCase()}${facts.label.slice(1)} and the manuscript both changed the same files. Stage again to choose which version of each to keep, or ask your AI to combine them in your draft.`,
+          actions: [
+            button("Choose and stage", () => runStage({ ignoreProblems }), "primary"),
+            button("Copy a request for your AI", () => copy(ask, `Copied. Paste it into ${aiLink(chosenAi(), repo).name}.`), "secondary"),
+          ],
         };
       } else {
         view = { text: err.message, actions: [button("Try again", () => runStage({ ignoreProblems }), "secondary")] };
