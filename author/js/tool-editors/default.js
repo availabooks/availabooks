@@ -83,20 +83,20 @@ export function mount(container, { tool, text, onChange }) {
       bodyRow.append(body);
       root.append(bodyRow);
     }
-    const details = el("details", "tool-raw");
-    details.append(el("summary", "small", "Show the text"));
-    raw = el("textarea", "text-field mono");
-    raw.rows = 8;
-    raw.spellcheck = false;
-    raw.value = current;
-    raw.setAttribute("aria-label", "The block's text");
-    raw.addEventListener("input", () => {
-      current = raw.value;
-      block = parseBlock(current);
-      onChange(current);
-    });
-    details.append(raw);
-    root.append(details);
+    if (!block) {
+      // Not in the usual shape: the text is all there is to edit.
+      raw = el("textarea", "text-field mono");
+      raw.rows = 8;
+      raw.spellcheck = false;
+      raw.value = current;
+      raw.setAttribute("aria-label", "The block's text");
+      raw.addEventListener("input", () => {
+        current = raw.value;
+        block = parseBlock(current);
+        onChange(current);
+      });
+      root.append(raw);
+    } else raw = null;
   }
   render();
 

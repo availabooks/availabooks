@@ -889,11 +889,27 @@
                   ></iframe>
                 </div>
               </div>
-              <div class="tools-actions">
-                <button id="tools-copy" type="button" class="primary">Copy this block</button>
-                <button id="tools-ask" type="button">Copy a request for my AI</button>
-                <button id="tools-reset" type="button" class="link-btn">Start over with the example</button>
-              </div>
+              <section class="tools-embed" aria-labelledby="tools-embed-title">
+                <h4 id="tools-embed-title">Add it to your book</h4>
+                <p class="muted">Each chapter is a markdown file in your book's <code>chapters</code> folder. Open the one you want, then:</p>
+                <div class="tools-step">
+                  <p><strong>1. Turn the tool on.</strong> <span id="tools-import-help"></span></p>
+                  <div id="tools-import-box" class="copy-box">
+                    <pre id="tools-import" class="copy-text"></pre>
+                    <button id="tools-copy-import" type="button" class="copy-btn">Copy</button>
+                  </div>
+                </div>
+                <div class="tools-step">
+                  <p><strong id="tools-block-step">2. Paste the block</strong> where you want it in the chapter.</p>
+                  <div class="copy-box">
+                    <pre id="tools-block" class="copy-text"></pre>
+                    <button id="tools-copy-block" type="button" class="copy-btn primary">Copy</button>
+                  </div>
+                </div>
+                <p class="muted small">Or let your AI do it:
+                  <button id="tools-ask" type="button" class="link-btn">copy a request that includes this block</button>.
+                  <button id="tools-reset" type="button" class="link-btn">Start over with the example</button></p>
+              </section>
               <p id="tools-guide" class="muted small"></p>
             </section>
           </div>

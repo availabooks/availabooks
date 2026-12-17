@@ -4,7 +4,7 @@
 // readers will see it, in a one-chapter book built here and shown on the preview site. Nothing is saved: the author
 // copies the block, or a request for their AI that carries it.
 
-import { demoBook, loadEditor, publicTools, blockProblems } from "../tools.js";
+import { demoBook, demoModules, loadEditor, publicTools, blockProblems } from "../tools.js";
 import { fetchTemplate, runBuild, showPreview } from "../preview/host.js";
 import { ghostLines } from "../skeleton.js";
 
@@ -98,12 +98,26 @@ export function createToolsView(app) {
     const editorModule = await loadEditor(tool, importer);
     if (open !== mine) return;
     mine.module = editorModule;
+    renderEmbed(mine);
     mine.editor = editorModule.mount($("tools-editor"), { tool, text: mine.text, onChange: (text) => edited(mine, text) });
     runDemo(mine);
   }
 
+  /** The two things to put in the chapter file, shown with Copy buttons. */
+  function renderEmbed(mine) {
+    const modules = demoModules(mine.tool);
+    const box = $("tools-import-box");
+    box.hidden = modules.length === 0;
+    $("tools-import").textContent = `---\n_$_import: ${modules.join(", ")}\n---`;
+    $("tools-import-help").textContent = modules.length
+      ? "At the very top of the chapter file, add this. If the file already starts with --- lines, put just the _$_import line between them, and if it already has an _$_import line, add the name to it."
+      : "Nothing to do: the book adds this tool by itself.";
+    $("tools-block").textContent = mine.text.trim();
+  }
+
   function edited(mine, text) {
     mine.text = text;
+    renderEmbed(mine);
     clearTimeout(timer);
     timer = setTimeout(() => runDemo(mine), TYPING_PAUSE);
   }
@@ -147,12 +161,14 @@ export function createToolsView(app) {
     hide();
     show();
   });
-  $("tools-copy").addEventListener("click", () => open && copy(open.text, "The block"));
+  $("tools-copy-block").addEventListener("click", () => open && copy(open.text.trim() + "\n", "The block"));
+  $("tools-copy-import").addEventListener("click", () => open && copy(`${$("tools-import").textContent}\n`, "The line to turn the tool on"));
   $("tools-ask").addEventListener("click", () => open && copy(requestForAi(open.tool, open.text), "The request"));
   $("tools-reset").addEventListener("click", () => {
     if (!open) return;
     open.text = open.tool.example || "";
     open.editor?.setText(open.text);
+    renderEmbed(open);
     runDemo(open);
   });
 
