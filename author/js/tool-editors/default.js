@@ -4,7 +4,11 @@
 //   mount(container, { tool, text, onChange(text) }) -> { setText(text), destroy() }
 // and calls onChange with the whole block's text whenever the author changes something.
 
+import { createCodeEditor } from "../code-editor.js";
 import { getField, parseBlock, setBody, setField, writeBlock } from "../tools.js";
+
+// What a block's inside is written in, for the code editor's coloring.
+const BODY_LANGUAGE = { spreadsheet: "json", "circuit-lab": "yaml", tutor: "yaml", conversation: "markdown" };
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -19,7 +23,7 @@ export function mount(container, { tool, text, onChange }) {
   const root = el("div", "tool-editor");
   container.replaceChildren(root);
   let raw = null;
-  let body = null;
+  let body = null; // the code editor for what's inside the block
   const inputs = new Map();
 
   function change(nextBlock) {
@@ -68,19 +72,23 @@ export function mount(container, { tool, text, onChange }) {
   }
 
   function render() {
+    body?.destroy();
+    body = null;
     root.replaceChildren();
     if (!block) {
       root.append(el("p", "muted", "This block's text isn't in the usual shape, so it can only be edited as text."));
     } else {
       for (const field of tool.fields || []) root.append(fieldRow(field));
-      const bodyRow = el("label", "field");
+      const bodyRow = el("div", "field");
       bodyRow.append(el("span", null, "What's inside the block"));
-      body = el("textarea", "text-field mono");
-      body.rows = Math.min(16, Math.max(4, block.body.split("\n").length + 1));
-      body.spellcheck = false;
-      body.value = block.body;
-      body.addEventListener("input", () => change(setBody(block, body.value)));
-      bodyRow.append(body);
+      const holder = el("div");
+      bodyRow.append(holder);
+      body = createCodeEditor(holder, {
+        value: block.body,
+        language: BODY_LANGUAGE[tool.block?.name] || "markdown",
+        label: "What's inside the block",
+        onChange: (text) => change(setBody(block, text)),
+      });
       root.append(bodyRow);
     }
     if (!block) {
@@ -107,6 +115,7 @@ export function mount(container, { tool, text, onChange }) {
       render();
     },
     destroy() {
+      body?.destroy();
       root.remove();
     },
   };

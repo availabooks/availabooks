@@ -139,7 +139,7 @@ export function createToolsView(app) {
       const result = await runBuild({ source, template, slug: "tool-demo", target: "pages", clips: {} }, () => {});
       if (run !== builds || open !== mine) return;
       if (result.buildError) throw new Error(result.buildError);
-      await showPreview({ iframe: $("tools-frame"), gh: null, source, site: result.site, scratch: true });
+      await showPreview({ iframe: $("tools-frame"), gh: null, source, site: result.site, open: "1.html", scratch: true });
       if (run === builds && open === mine) {
         status.textContent = "This is how readers will see it. Try it.";
         $("tools-expand").disabled = false;

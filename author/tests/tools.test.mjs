@@ -102,3 +102,15 @@ test("every editor a registry entry names exists in tool-editors/", () => {
     if (tool.editor) assert.ok(fs.existsSync(new URL(`../js/tool-editors/${tool.editor}`, import.meta.url)), `${tool.id}: ${tool.editor}`);
   }
 });
+
+test("the code editor follows the page's colors: its own choice first, then the device's", async () => {
+  const { pageIsDark } = await import("../js/code-editor.js");
+  const doc = (attrs = {}, classes = []) => ({ documentElement: { dataset: attrs, classList: { contains: (c) => classes.includes(c) } } });
+  const device = (dark) => ({ matchMedia: () => ({ matches: dark }) });
+  assert.equal(pageIsDark(doc(), device(true)), true);
+  assert.equal(pageIsDark(doc(), device(false)), false);
+  assert.equal(pageIsDark(doc({ theme: "light" }), device(true)), false);
+  assert.equal(pageIsDark(doc({ theme: "dark" }), device(false)), true);
+  assert.equal(pageIsDark(doc({}, ["dark"]), device(false)), true);
+  assert.equal(pageIsDark(doc(), {}), false); // no matchMedia: light
+});

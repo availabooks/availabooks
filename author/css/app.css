@@ -3351,6 +3351,7 @@ label.button.small-button {
 .tools-editor .tool-check { font-weight: 500; font-size: 0.93rem; }
 .tools-editor .tool-check input { width: 1.05rem; height: 1.05rem; accent-color: var(--accent); }
 .tools-editor textarea.text-field { width: 100%; }
+.code-editor-host { height: 14rem; border: 1px solid #c9cfdb; border-radius: 8px; overflow: hidden; }
 .tools-demo { display: flex; flex-direction: column; gap: 0.4rem; }
 .tools-demo-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; }
 .tools-demo-head p { margin: 0; }

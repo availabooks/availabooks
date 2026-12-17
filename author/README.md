@@ -25,7 +25,7 @@ Screens that wait for data show glowing placeholder shapes (`js/skeleton.js`), n
 A repository is a book when its `config.json` has a numeric top-level `"availabooksVersion"` (now `1`). Choose the
 book lists only those; New book adds it, and the build's check warns when it's missing.
 
-Everything runs in the browser and talks only to GitHub (and availabooks.org for page templates and the catalog).
+Everything runs in the browser and talks only to GitHub (and availabooks.org for page templates and the catalog), plus jsDelivr for the Monaco code editor in the Tools tab (`js/code-editor.js`: light or dark to match the page, a plain text box if it can't load).
 The GitHub token is kept, encrypted, in the author's own UseMyCloud hub (`js/vault.js`), never in the browser's storage. A
 token an earlier version kept in the browser moves to the hub the first time the hub connects.
 When the author allows it, the page also builds previews that their AI assistant asks for through the
