@@ -1,12 +1,14 @@
 # Plan: replacing pandoc with remark
 
-Status: **proposal, on the branch `try-remark` only.** Nothing here is on `main`. If the work doesn't pay off, the
-branch is deleted and nothing else changes. `main` keeps building with pandoc throughout.
+Status: **Phases 0 to 2 done (16 Dec 2026), on the branch `try-remark` only.** Nothing here is on `main`. If the
+work doesn't pay off, the branch is deleted and nothing else changes. `main` keeps building with pandoc throughout.
+"Results so far", below the phases, says what Phases 0 to 2 found.
 
 ## Decided (16 Dec 2026)
 
-1. **lowth's grid tables are converted to pipe tables, once,** in the lowth repository. The converter doesn't support
-   grid tables, and the check says so if one appears.
+1. **lowth's grid tables are converted, once,** in the lowth repository. The converter doesn't support grid tables,
+   and the check says so if one appears. (Done on a branch: pandoc rewrote them as pipe tables or, where cells span
+   rows or columns, HTML tables. See "Results so far".)
 2. **andylabs is left alone.** Its `\[ … \]` formulas get no special handling, and andylabs is left out of the
    "no changed ids" gate. If it renders differently afterwards, that's accepted.
 3. **Markdown that AI assistants commonly write is supported,** beyond what the books use today (see "AI-style
@@ -155,6 +157,81 @@ All of it on `try-remark`, with pandoc still the default.
 - The check flags syntax the converter doesn't support, so nothing renders differently in silence.
 
 About 7 to 10 days in all, 4 to 6 of them before Phase 3 shows whether it's worth going on.
+
+## Results so far (Phases 0 to 2, 16 Dec 2026)
+
+### Phase 0: pandoc's baseline
+
+- All 19 books: 281 chapters. Converting them with `pandoc.wasm` takes **90 s** of a **112 s** build in Node, so pandoc
+  is about 80% of build time. Loading `pandoc.wasm` (59 MB) takes about 1 s more.
+- The baseline is whatever `build/scripts/compare-converters.mjs` builds with pandoc; it is rebuilt each run, so it
+  never goes stale.
+
+### Phase 1: the converter
+
+`build/remark/` (about 1,300 lines). It differs from the plan above in three ways, each simpler:
+
+- **No micromark extensions.** Fenced divs are found line by line, and remark parses the text between their fences.
+  Pandoc's other syntax (attributes, spans, sub- and superscripts, figure references, lettered lists, `$` math,
+  captions) is read from remark's syntax tree. Every node keeps its line in the chapter, for Phase 4's editing.
+- **No rehype-raw.** Raw HTML is passed through as it is, the way pandoc does, and nothing re-parses the page.
+- **No build option.** `createRemarkPandoc()` returns an object shaped like the build's pandoc instance
+  (`convert(options, markdown)`), so it goes wherever the pandoc instance goes.
+
+Code is highlighted with lowlight (highlight.js), its token classes renamed to pandoc's (`kw`, `st`, `co`, …) so the
+book CSS colours them. Math becomes MathML with temml, as pandoc writes MathML.
+
+Copying pandoc meant copying some of its rules exactly, each found by the comparison:
+
+- A paragraph has `<p>` only when a blank line, a code fence, its div's end or its container's end comes next.
+  Lists are then "compactified" as pandoc does.
+- A list, quote, table, heading or rule can't interrupt a paragraph (its lines join the paragraph). A `---` under a
+  paragraph of several lines is paragraph text, not a heading underline.
+- `$…$` is math only with no space inside the dollars and no digit after the closing one, so "$5 and $10" is money.
+- `\[…\]` and `\(…\)` are math only when they hold TeX (a `\command`, `^`, `_` or `=`). fithian and martin write
+  `\[also\]` for an editor's bracket.
+- Inline code is trimmed. An unclosed code fence is paragraph text.
+- Heading ids keep a footnote's label (`Hunter,[^1]` gives `hunter1`). Headings in quotes and lists aren't numbered.
+- Table column widths come from the separator's dashes and colons. When they add up to more than 1 in floating
+  point, pandoc scales them down, which is why some tables get `style="width:99%"`.
+
+### Phase 2: the comparison
+
+`node build/scripts/compare-converters.mjs <books> <out>` builds every book both ways. It compares each page's
+narration and note ids, its HTML (attributes sorted, whitespace between tags ignored) and the check's report.
+
+- **The gate passes.** Of the 18 books besides andylabs:
+  - **13 pass as they are.**
+  - **lowth passes once its tables are converted.** That's branch `remark-tables` in availabooks/lowth (commit
+    80d7dd8). pandoc rewrote its 21 grid and simple tables, 5 as pipe tables and 16 as HTML tables. Built either way,
+    every id is the same as the original's. Merge it only if the switch goes ahead.
+  - **4 paragraphs change, accepted.** In each, pandoc misreads the author's bold or italics and remark reads them
+    as written:
+
+    | Book | Chapter | Source | pandoc shows |
+    | --- | --- | --- | --- |
+    | excelcert | 3 | `Typing **@** and a name` | the asterisks, and a citation |
+    | excelcert | 11 | `**Ctrl+[** … **Ctrl+]**` | one bold run from `[` to `]`, with asterisks |
+    | martin | 6 | `can *I* labour with—nothing at all?*` | a stray `*` pairing |
+    | sql | 11 | `wildcard '*' character … *will be included*` | italics from `'*'` on |
+
+    A recorded clip of one of these paragraphs is recorded again.
+- **The check's report is the same** for every book.
+- **The fixture book's golden tests pass with remark.** `BUILD_CONVERTER=remark npm test -w build` runs all 9,
+  including the one that builds the fixture book byte for byte as the old builder did.
+- **HTML that still differs** (no text or id changes):
+  - code highlighting colours in about 80 pages: highlight.js splits tokens differently from pandoc's highlighter;
+  - bare web addresses and emails are links (as decided);
+  - MathML details (`lspace` attributes) where a book has math;
+  - in muse, spaces at the edges of a raw HTML `<title>` or `<summary>`.
+- **Speed.** Converting is **7.8 times faster** (90 s to 11.5 s for 281 chapters); a whole build goes from 112 s to
+  32 s. In the browser, the converter is about 580 KB minified, against `pandoc.wasm`'s 59 MB.
+- **AI-style markdown** (alerts, the four math forms, task lists, strikeout, definition lists, Mermaid, `<details>`)
+  has its own tests in `build/tests/remark.test.mjs`.
+
+Against "When to stop": block ids are kept without patching text afterwards; the fenced-div code is about 100 lines
+and the attribute code about 80; and pandoc is most of the build's time. Nothing here says stop. Phase 3 is next,
+on the owner's go-ahead.
 
 ## When to stop
 
