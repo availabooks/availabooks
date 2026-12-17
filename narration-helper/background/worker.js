@@ -58,10 +58,44 @@ async function whileAlive(work) {
   }
 }
 
+/** The helper card's view of each provider: hello's fields plus { tab, signedIn, voices, error, code }. */
+async function status() {
+  const providers = await Promise.all(
+    [...PROVIDERS.values()].map(async (provider) => ({ id: provider.id, name: provider.name, ...(await provider.status()) })),
+  );
+  return { version: VERSION, extension: chrome.runtime.getManifest().version, providers };
+}
+
+/** What the helper card's buttons ask for. */
+async function control(message) {
+  switch (message.type) {
+    case "status":
+      return status();
+    case "showProvider": {
+      const provider = PROVIDERS.get(message.provider);
+      if (!provider) throw new Error(`No provider "${message.provider}".`);
+      await provider.show();
+      return { ok: true };
+    }
+    case "openOptions":
+      await chrome.runtime.openOptionsPage();
+      return { ok: true };
+    default:
+      return undefined;
+  }
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, reply) => {
   if (message?.type === "hello") {
     reply(hello());
     return false;
+  }
+  if (["status", "showProvider", "openOptions"].includes(message?.type)) {
+    control(message).then(
+      (result) => reply({ ok: true, result }),
+      (err) => reply({ ok: false, error: err?.message || String(err) }),
+    );
+    return true;
   }
   if (message?.type !== "call") return false;
   whileAlive(() => call(message.call, message.args)).then(

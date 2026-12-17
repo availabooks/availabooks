@@ -16,6 +16,19 @@ at a time to a voice provider, from your own logged-in tab on that provider's si
 2. Reload Author Tools. The Narration tab now shows **Voices**, and **Make** on the selection bar and on each clip.
 3. Log in to VoiceWave. When a clip or the voice list is asked for and no VoiceWave tab is open, one is opened in the
    background; log in there the first time.
+4. Pin it. Its toolbar button (a red microphone) opens the helper's card on the Narration tab.
+
+## The toolbar button
+
+On a book's Narration tab (`#/book/<owner>/<repo>/narration` on author.availabooks.org or `localhost`), clicking the
+button adds the **Narration Helper** card at the top of the tab's Audio section. The card says whether VoiceWave can
+be used (no VoiceWave tab open, not logged in, or logged in with how many voices; it checks again when you come back
+to the page), and has **Open VoiceWave**, **Check again**, **Reconnect to this page** (if Voices or Make went
+missing) and **Settings** (the Options page). **Hide** removes it; the button brings it back. Looking never opens a
+VoiceWave tab: only **Open VoiceWave** and making clips do.
+
+Anywhere else, the button says the helper works on the Narration tab and links there: to the open book's Narration
+tab when Author Tools is showing another part of a book, otherwise to Author Tools' book list in a new tab.
 
 ## How the tab talks to it
 
@@ -82,10 +95,11 @@ header, use a `{{localStorage.KEY}}` or `{{meta.NAME}}` placeholder instead of p
 | Path | What it does |
 | --- | --- |
 | `manifest.json` | Manifest V3; host access to Author Tools, localhost, VoiceWave and its file host. |
-| `background/worker.js` | Answers `hello`, `listVoices` and `synthesize`; keeps itself alive during long calls. |
+| `background/worker.js` | Answers `hello`, `listVoices` and `synthesize`, and the card's status and buttons; keeps itself alive during long calls. |
 | `background/voicewave.js` | The VoiceWave provider: sends its requests from the VoiceWave tab, polls, downloads. |
 | `background/voiceLibrary.js` | VoiceWave's voice list, read into names, avatars, samples and genders. |
 | `background/settings.js` | The captured request templates, editable on the Options page. |
-| `content/bridge.js` | On Author Tools' pages: relays the tab's messages to the worker. |
+| `content/bridge.js` | On Author Tools' pages: relays the tab's messages to the worker, and draws the helper's card. |
+| `popup/` | The toolbar button: shows the card on the Narration tab (`popup.js`), or says where to go (`where.js`). |
 | `options/` | The Options page (request templates, speed, timeout, access to another host). |
-| `tests/` | `npm test`: the voice list parsing, and the worker's answers. |
+| `tests/` | `npm test`: the voice list parsing, the worker's answers, and where the toolbar button sends you. |
