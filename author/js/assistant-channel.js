@@ -117,6 +117,12 @@ export function viewBody(jobId, view) {
     body.controlsCut = true;
   }
   while (JSON.stringify(body).length > MAX_VIEW && body.preview?.visible?.length) body.preview.visible.pop();
+  // The page's HTML is cut short rather than dropped: htmlNext says where the AI picks up.
+  while (JSON.stringify(body).length > MAX_VIEW && typeof body.html === "string" && body.html.length) {
+    const over = JSON.stringify(body).length - MAX_VIEW;
+    body.html = body.html.slice(0, Math.max(0, body.html.length - Math.max(over, 500)));
+    body.htmlNext = (body.htmlFrom || 0) + body.html.length;
+  }
   if (JSON.stringify(body).length > MAX_VIEW) {
     if (body.preview?.selection) body.preview.selection = { ...body.preview.selection, text: body.preview.selection.text.slice(0, 4000) };
     if (body.file?.selection) body.file = { ...body.file, selection: { ...body.file.selection, text: body.file.selection.text.slice(0, 4000) } };
@@ -137,8 +143,9 @@ export function viewBody(jobId, view) {
  *   js/ai-presence.js). One listener serves all of them: each one resumes from a position kept per channel, so two
  *   listeners would lose each other's place.
  * @param {(msg: object) => void} [options.onOther] - called with each of those, without waiting for a build
- * @param {(ai?: string, ask?: { controls: boolean }) => Promise<object> | object} [options.describe] - what this tab shows now,
- *   for the AI's current_view (with the controls on screen when it asks); without it, view requests go unanswered
+ * @param {(ai?: string, ask?: { controls: boolean, html: boolean, htmlFrom: number }) => Promise<object> | object} [options.describe] - what
+ *   this tab shows now, for the AI's current_view (with the controls on screen, or a part of the page's HTML, when it asks);
+ *   without it, view requests go unanswered
  * @param {(ask: { jobId: string, control: string, action: string, text?: string }, ai?: string) => Promise<object>} [options.act] - uses a
  *   control on this tab, for the AI's use_page: resolves with { status, note?, control?, view? }; without it, those go unanswered
  * @returns {Promise<(() => void) | null>} stop, or null when the package isn't installed in this cloud
@@ -171,7 +178,11 @@ export async function answerPreviewRequests({ channel, build, log = () => {}, ot
     const jobId = typeof msg.body?.jobId === "string" && JOB.test(msg.body.jobId) ? msg.body.jobId : null;
     if (!jobId) return;
     try {
-      const view = await describe(aiOf(msg), { controls: msg.body?.controls === true });
+      const from = msg.body?.htmlFrom;
+      const view = await describe(aiOf(msg), {
+        controls: msg.body?.controls === true,
+        ...(msg.body?.html === true ? { html: true, htmlFrom: Number.isInteger(from) && from >= 0 ? from : 0 } : {}),
+      });
       await channel.post(VIEW_RESULT, viewBody(jobId, view), { replyTo: msg.id, ttlSeconds: VIEW_TTL });
     } catch (err) {
       log(`Couldn't tell your AI what you're viewing: ${err.message}`, "err");

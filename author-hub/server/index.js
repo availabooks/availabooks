@@ -12,7 +12,7 @@ import { zip } from "./zip.js";
 import SKILL from "./skill/SKILL.md"; // skill/availabooks-author/SKILL.md, copied in by the build; the hub imports it as text
 
 const NAME = "availabooks-author";
-const VERSION = "0.8.1";
+const VERSION = "0.9.0";
 const INSTRUCTIONS =
   "Tools for the owner's Availabooks books on GitHub: list books and create new ones, list branches and files, read files and the book's writing guide, write only to the owner's own draft of each book (draft-<login>) and bring the manuscript's new writing into it, list and restore the draft's saved versions, build previews in Author Tools (or get a link to one), highlight the paragraph being worked on in the author's preview (focus), see what the author is viewing in Author Tools and the controls on screen (current_view), and use those controls as the author would (use_page).";
 

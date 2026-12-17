@@ -29,7 +29,7 @@ The hub lists them as `availabooks-author__<tool>` (the prefix is the app's name
 | `write_file`, `delete_file` | One file, one commit, in the author's draft (any other branch is refused). The sha the assistant read must still be current, so nobody's edit is lost. Each announces the save to the author's open Author Tools |
 | `preview` | Builds the branch in an open Author Tools tab over a useMyCloud channel and returns the check's results (`built`, `build_failed`, `failed`, or `pending` with a `jobId`). With no tab listening, or a hub before 0.27.0, returns `link`: `https://author.availabooks.org/?repo=…&branch=…&step=preview&build=1` (see `author/js/deep-link.js`) |
 | `focus` | Highlights a paragraph in the author's open Author Tools preview, with a short note, so they can see what the assistant is reading or about to change; `done: true` clears it. Announces over the channel and changes nothing in the book. With no tab open it says `no_tab` |
-| `current_view` | What the author is viewing in an open Author Tools tab: the book, branch and tab; on Preview the page, chapter, paragraphs on screen (with chapter file and block) and selected words; in the chapter editor (opened from the overview) the file open, whether it has unsaved changes, and its selection. With `controls: true`, also the controls on screen (id, kind, label, where, state). `no_tab` when none is listening, `no_answer` when the tab doesn't reply within 8 seconds |
+| `current_view` | What the author is viewing in an open Author Tools tab: the book, branch and tab; on Preview the page, chapter, paragraphs on screen (with chapter file and block) and selected words; in the chapter editor (opened from the overview) the file open, whether it has unsaved changes, and its selection. With `controls: true`, also the controls on screen (id, kind, label, where, state). With `html: true`, also Author Tools' page as HTML (what extensions added included, the book preview's frame not), 30,000 characters at a time (`html`, `htmlFrom`, `htmlTotal`, `htmlNext`; pass `htmlNext` back as `htmlFrom`). `no_tab` when none is listening, `no_answer` when the tab doesn't reply within 8 seconds |
 | `use_page` | Uses a control in the author's open Author Tools tab as the author would: `click`, `type`, `choose`, `check`, `uncheck` or `scroll`, by the control's id from `current_view` with `controls: true`. Returns `done` with the view afterwards (Author Tools' own "Are you sure?" questions are answered yes, except to throw away unsaved changes), `refused` with the reason, `not_found`, `no_tab` or `no_answer` |
 | `preview_result` | The result of a `pending` preview, by `jobId` (the hub keeps results for an hour) |
 
@@ -133,6 +133,11 @@ and again by the page; without it, Author Tools says "Your AI".
 `preview` is `{ page, branch, editing, chapter?, visible: [{ text, path, block }], selection? }` from the book page
 (`ab-view` in `author/preview-host/public/book-ai.js`). The view leaves the page only when the AI asks, and Author Tools
 logs each time it does. `readView` keeps only those fields, capped (20 passages of 600 characters, selections of 4,000).
+
+`current_view` with `html: true` adds `html: true, htmlFrom` to the request, and the page adds `html` (a part of
+`document.body` with fields' current values written in, and scripts, styles, SVG drawings, data: URLs and private
+fields' values left out; `author/js/page-html.js`), `htmlFrom`, `htmlTotal` and `htmlNext` when there's more. A part
+too big for a message is cut shorter, and `htmlNext` says so.
 
 `current_view` with `controls: true` adds `controls: true` to the request, and the page adds `controls`: up to 200
 `{ id, kind, label, where?, current?, open?, checked?, value?, options?, disabled?, private? }`, dropped from

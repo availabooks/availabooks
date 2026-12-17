@@ -755,6 +755,36 @@ test("current_view keeps only what a view may say, capped", async () => {
   assert.equal(result.preview.selection.extra, undefined);
 });
 
+test("current_view with html returns the page's HTML a part at a time, and asks for the part named", async () => {
+  const page = "<body>" + "<p>clip</p>".repeat(5000) + "</body>";
+  const asks = [];
+  const { call, open, hub } = setupWithAuthorTools(async () => {}, {
+    describe: async (_ai, ask) => {
+      asks.push(ask);
+      if (!ask.html) return { screen: "book", repo: "alice/book", branch: "manuscript", tab: "narration" };
+      const html = page.slice(ask.htmlFrom, ask.htmlFrom + 30_000);
+      const next = ask.htmlFrom + html.length;
+      return { screen: "book", repo: "alice/book", branch: "manuscript", tab: "narration", html, htmlFrom: ask.htmlFrom, htmlTotal: page.length, ...(next < page.length ? { htmlNext: next } : {}) };
+    },
+  });
+  await open();
+  const first = await call("current_view", { html: true });
+  assert.equal(first.tab, "narration");
+  assert.equal(first.htmlFrom, 0);
+  assert.equal(first.htmlTotal, page.length);
+  assert.equal(first.html, page.slice(0, first.html.length));
+  assert.ok(first.htmlNext > 0 && first.htmlNext === first.html.length);
+  assert.equal(hub.messages[0].body.html, true);
+  const second = await call("current_view", { html: true, htmlFrom: first.htmlNext });
+  assert.equal(second.html, page.slice(first.htmlNext, first.htmlNext + second.html.length));
+  assert.equal(asks[1].htmlFrom, first.htmlNext);
+  // Without html, none is asked for or passed on.
+  const plain = await call("current_view");
+  assert.equal(plain.html, undefined);
+  assert.equal(asks[2].html, undefined);
+  await assert.rejects(call("current_view", { html: true, htmlFrom: -1 }), /htmlFrom/);
+});
+
 test("current_view says no_tab with no tab listening, and no_answer from a tab that doesn't answer views", async () => {
   const closed = setupWithAuthorTools(async () => {}, { describe: async () => ({ screen: "books" }) });
   assert.equal((await closed.call("current_view")).status, "no_tab");
