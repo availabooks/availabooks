@@ -1,8 +1,8 @@
 # Plan: replacing pandoc with remark
 
-Status: **Phases 0 to 2 done (16 Dec 2026), on the branch `try-remark` only.** Nothing here is on `main`. If the
+Status: **Phases 0 to 3 done (16 Dec 2026), on the branch `try-remark` only.** Nothing here is on `main`. If the
 work doesn't pay off, the branch is deleted and nothing else changes. `main` keeps building with pandoc throughout.
-"Results so far", below the phases, says what Phases 0 to 2 found.
+"Results so far", below the phases, says what Phases 0 to 3 found.
 
 ## Decided (16 Dec 2026)
 
@@ -158,7 +158,7 @@ All of it on `try-remark`, with pandoc still the default.
 
 About 7 to 10 days in all, 4 to 6 of them before Phase 3 shows whether it's worth going on.
 
-## Results so far (Phases 0 to 2, 16 Dec 2026)
+## Results so far (Phases 0 to 3, 16 Dec 2026)
 
 ### Phase 0: pandoc's baseline
 
@@ -232,6 +232,25 @@ narration and note ids, its HTML (attributes sorted, whitespace between tags ign
 Against "When to stop": block ids are kept without patching text afterwards; the fenced-div code is about 100 lines
 and the attribute code about 80; and pandoc is most of the build's time. Nothing here says stop. Phase 3 is next,
 on the owner's go-ahead.
+
+### Phase 3: in Author Tools
+
+- **Turning it on.** Open Author Tools with `?converter=remark` in the address; it stays on in that tab until
+  `?converter=pandoc`. The worker then loads `gen/remark.js` (580 KB, bundled on its own by `scripts/bundle.mjs`)
+  instead of `pandoc.wasm`. Without it, nothing changes: the worker loads pandoc as before, and authors never see
+  the switch.
+- **Editing still works.** A preview's chapters carry `<!--ab-src-->` marks before each block, which say which
+  source lines a clicked block came from. Across the 19 books, about 30,000 marks land on the same element with
+  remark as with pandoc (all of them, once lowth's tables are converted). Edits are turned back into markdown by
+  pandoc still, loaded on the first edit, until Phase 4. Markdown turned into HTML for an edit uses remark.
+- **In the browser** (the fixture book, through Author Tools' own `runBuild`): built in 0.26 s with remark against
+  3.3 s with pandoc, which also has to load first. Every file and id is the same.
+  `tests/browser/worker-smoke.html?converter=remark` repeats the check and lists the ids.
+- The bundle uses packages' `worker` builds: micromark's `browser` build decodes entities with `document`, which a
+  worker hasn't got.
+
+Still to do: real books in the browser. The owner opens the branch's preview of Author Tools with
+`?converter=remark`, and previews and edits a few books.
 
 ## When to stop
 
