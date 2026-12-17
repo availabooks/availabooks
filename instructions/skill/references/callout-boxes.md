@@ -1,6 +1,6 @@
 ## Callout boxes
 
-A pandoc fenced div, `::: {.class} ... :::`, tagged with one of these classes:
+A fenced div, `::: {.class} ... :::`, tagged with one of these classes:
 `learning`, `objectives`, `term`, `note`, `tip`, `caution`, `review`. For example:
 
 ```markdown
@@ -28,3 +28,7 @@ A div can also carry arbitrary attributes beyond a class, e.g. an AI-conversatio
 block: `::: {.ai-conversation prompt="Write a SQL statement..."} ... :::` — the
 `prompt` text becomes a clickable "send to AI" affordance on the block's first
 blockquote at build time.
+
+A GitHub alert (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`)
+also becomes a box: NOTE and IMPORTANT a `.note`, TIP a `.tip`, WARNING and CAUTION
+a `.caution`. Write the `:::` form in new text.

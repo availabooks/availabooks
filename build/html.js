@@ -961,26 +961,20 @@ function rewriteBookLinks(html, chapterLabel, versionChapters) {
 }
 
 /**
- * Prefixes every formal figure's number with its chapter number, e.g.
- * pandoc-crossref's own "Figure 1: caption" becomes "Figure 6.1: caption" for
- * chapter 6 — matching the section-numbering convention h2 headings already
- * get from pandoc's own `-N --number-offset` (see markdown.js processDocument). Figure
- * numbering itself is unaffected: pandoc-crossref still restarts its own
- * counter at 1 every chapter (each chapter is converted on its own, see
- * markdown.js), this only changes the displayed text. Three places carry that
- * literal number as text (verified against a real pandoc + pandoc-crossref
- * run — neither figures nor their reference links carry any machine-readable
- * number attribute the way numbered headings do):
+ * Prefixes every formal figure's number with its chapter number, e.g. the
+ * converter's "Figure 1: caption" becomes "Figure 6.1: caption" for chapter 6,
+ * matching the section numbers h2 headings already get (see markdown.js
+ * processDocument). The converter numbers figures from 1 in each chapter, as
+ * pandoc-crossref did before build 2.0.0, so this only changes the displayed
+ * text. Three places carry that number as text (neither figures nor their
+ * reference links carry a machine-readable number the way numbered headings do):
  *   - `<figure id="fig:xxx"><figcaption aria-hidden="true">Figure 1: ...</figcaption>`
- *   - the sibling `<img alt="Figure 1: ...">` (pandoc-crossref duplicates the
- *     caption into alt)
+ *   - the sibling `<img alt="Figure 1: ...">` (the caption is copied into alt)
  *   - a same-chapter reference's own `<a href="#fig:xxx">fig. 1</a>` (from
- *     `[@fig:xxx]`, resolved natively by pandoc-crossref since it's within the
- *     same pandoc invocation)
+ *     `[@fig:xxx]`, resolved within the chapter)
  * Each is matched on its trailing digits rather than exact wording/casing
- * ("Figure "/"fig. "), so this isn't brittle against a pandoc-crossref
- * version that phrases either one differently.
- * @param {string} html - Chapter HTML fresh from pandoc (already crossref-numbered).
+ * ("Figure "/"fig. ").
+ * @param {string} html - Chapter HTML fresh from the converter (figures numbered).
  * @param {number} chapterNumber - This chapter's number, e.g. 6 for "6.html".
  */
 function prefixFigureNumbers(html, chapterNumber) {
@@ -1033,8 +1027,8 @@ function prefixFigureNumbers(html, chapterNumber) {
  * already-built chapter's HTML (i.e. after prefixFigureNumbers has run),
  * keyed by its `fig:xxx` id — e.g. `{"fig:dehn": "6.1"}`. Used to resolve
  * cross-chapter figure references (see rewriteFigureLinks): those need the
- * real number of a figure that lives in a *different* chapter's own separate
- * pandoc invocation, which is only known once that chapter has been built.
+ * real number of a figure in a *different* chapter, which is only known once
+ * that chapter has been built.
  * @param {string} html - One chapter's built HTML (post prefixFigureNumbers).
  */
 function collectFigureNumbers(html) {
@@ -1057,15 +1051,14 @@ function collectFigureNumbers(html) {
  * Rewrites each `class="figure-link"` anchor for one built version of a
  * book — the cross-chapter counterpart to rewriteBookLinks, for a reference
  * to a figure in a *different* chapter (see chapterMarkdownExtensions/
- * figureRef.js). Such a link comes out of pandoc as
+ * figureRef.js). Such a link comes out of the converter as
  * `<a class="figure-link" href="chapter-id#fig:some-id">placeholder</a>`
- * (from markdown `[...](chapter-id#fig:some-id){.figure-link}`) — pandoc-
- * crossref can't resolve this itself, since the figure's label lives in a
- * different chapter's own separate pandoc invocation (unlike a same-chapter
- * `[@fig:some-id]`, which it resolves natively). This replaces the href with
+ * (from markdown `[...](chapter-id#fig:some-id){.figure-link}`). The converter
+ * can't resolve it, since each chapter is converted on its own (unlike a
+ * same-chapter `[@fig:some-id]`, which it resolves). This replaces the href with
  * the target chapter's real filename plus the figure's own anchor, and
- * replaces the link text with "fig. <number>" — matching pandoc-crossref's
- * own same-chapter reference wording (see prefixFigureNumbers) so a reader
+ * replaces the link text with "fig. <number>" — matching a same-chapter
+ * reference's wording (see prefixFigureNumbers) so a reader
  * sees the same phrasing either way. An anchor whose chapter id doesn't match
  * any chapter in versionChapters, or whose figure id isn't in figureNumbers,
  * is left untouched, same "silently broken" convention rewriteBookLinks

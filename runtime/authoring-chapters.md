@@ -47,7 +47,7 @@ books/<slug>/
   top-level heading from `config.json`'s chapter `title`. Start straight into prose or
   a `##` section.
 - `##` (H2) headings become that chapter's sub-navigation entries and get
-  auto-numbered at build time (`pandoc -N --number-offset=<chapterNumber>`) — so a
+  auto-numbered at build time — so a
   chapter's H2s render as "4.1", "4.2", etc. Don't number them yourself. Use them
   generously for anything a reader would want to jump straight to.
 - Images referenced from chapter markdown live in the book's own `images/` folder and
@@ -94,7 +94,7 @@ exactly one `[^n]:` in the same file.
 
 ## Callout boxes
 
-A pandoc fenced div, `::: {.class} ... :::`, tagged with one of these classes:
+A fenced div, `::: {.class} ... :::`, tagged with one of these classes:
 `learning`, `objectives`, `term`, `note`, `tip`, `caution`, `review`. For example:
 
 ```markdown
@@ -644,7 +644,7 @@ A plain, uncaptioned image:
 ```
 
 Give it visible alt text and it becomes a captioned (but unnumbered) figure —
-Pandoc's `implicit_figures` extension wraps any image that's alone in its own
+The build wraps any image that's alone in its own
 paragraph, with non-empty alt text, in a `<figure>/<figcaption>`:
 
 ```markdown
@@ -653,18 +653,15 @@ paragraph, with non-empty alt text, in a `<figure>/<figcaption>`:
 
 ### Formal (numbered, cross-referenced) figures
 
-Add a `#fig:<id>` attribute right after the image to make it a **numbered** figure,
-built via the [pandoc-crossref](https://github.com/lierdakil/pandoc-crossref) filter:
+Add a `#fig:<id>` attribute right after the image to make it a **numbered** figure:
 
 ```markdown
 ![The old ledger, showing double-entry accounts.](images/ledger.png){#fig:a1b2}
 ```
 
-Pandoc-crossref itself numbers this "Figure 1" (restarting at 1 every chapter, same
-as section numbers — each chapter is its own separate pandoc invocation), but the
-static-site build then prefixes that number with the chapter it's in, so it actually
-renders as "Figure 6.1: The old ledger..." in chapter 6, "Figure 1.1" in chapter 1,
-and so on. Reference it from anywhere else in the *same* chapter with:
+The build numbers formal figures in order within each chapter and prefixes the
+chapter number, so this renders as "Figure 6.1: The old ledger..." in chapter 6,
+"Figure 1.1" in chapter 1, and so on (in an appendix, "Figure A.1"). Reference it from anywhere else in the *same* chapter with:
 
 ```markdown
 As shown in [@fig:a1b2], double-entry bookkeeping was standard.
@@ -672,29 +669,28 @@ As shown in [@fig:a1b2], double-entry bookkeeping was standard.
 
 which renders as a real hyperlink reading "fig. 6.1" pointing back at the figure.
 
-**Strongly prefer the chapter editor's Image tool for anything formal-figure
-related**, rather than hand-typing `{#fig:...}`. The id must be a single token with
-no whitespace or punctuation — `{#fig:Some FIle}` (a space) doesn't error, it
-silently breaks: Pandoc rejects the *entire* attribute list as malformed and leaves
-literal, broken text (`{#fig:Some FIle}` verbatim) in the built page, with the figure
-reverting to a plain unnumbered image and any `[@fig:Some FIle]` reference resolving
-to nothing. The editor auto-generates a safe 4-character id and lets you insert a
-reference by picking the figure's caption from a list, rather than typing the id
-anywhere. If you must hand-type one, keep it to lowercase letters, digits, and
-hyphens only.
+**Pick ids carefully.** Make each id a short random token of 4 lowercase letters
+and digits (`a1b2`, `k7mq`), unique within the book, and never reuse one. The id
+must be a single token with no whitespace or punctuation other than hyphens —
+`{#fig:Some FIle}` (a space) doesn't error, it silently breaks: the build rejects the
+*entire* attribute list as malformed and leaves literal, broken text
+(`{#fig:Some FIle}` verbatim) in the built page, with the figure reverting to a plain
+unnumbered image and any `[@fig:Some FIle]` reference resolving to nothing. Author
+Tools' check lists both problems.
 
 ### Referencing a figure in another chapter
 
-The "Figure ref" popover's chapter dropdown isn't limited to "This chapter" — pick
-any other chapter first, then pick one of its figures, the same way you'd pick a
-figure in the current chapter. This produces a real link that jumps to the target
-chapter's page and lands on the right figure, reading "fig. 3.2" the same way a
-same-chapter reference does. Don't hand-type this form: unlike a same-chapter
-`[@fig:a1b2]`, it isn't pandoc-crossref citation syntax (pandoc-crossref can only
-resolve a label within its own chapter's single pandoc invocation) — it's a plain
-link tagged `{.figure-link}` that the static-site build resolves in a second pass,
-once every chapter (including the target) has been built and its figures' real
-numbers are known.
+A `[@fig:...]` reference only resolves within its own chapter. To point at a figure
+in another chapter, write a plain link tagged `{.figure-link}` to the chapter's id and
+the figure's id:
+
+```markdown
+See [the ledger](building-the-ledger#fig:a1b2){.figure-link}.
+```
+
+The build resolves it in a second pass, once every chapter has been built and its
+figures' real numbers are known: it jumps to the right figure and reads "fig. 4.1",
+the same way a same-chapter reference does.
 
 ## Other languages
 
@@ -715,19 +711,11 @@ faux pas), proper names, or the titles of works.
 
 ## Building and previewing
 
-Use the "Availabooks" panel's **Build Preview** (or the Command Palette equivalent)
-after saving chapter edits — it doesn't auto-rebuild on save. From a terminal (or an
-AI agent without VS Code), the `availabooks` CLI in `tools/author/cli` does the same:
-`availabooks check` lints for the silent breakages described above (unknown
-`.book-link` ids, dangling `[@fig:...]` references, malformed `{#fig:...}` ids,
-unpaired footnotes, missing images), `availabooks render <chapter>` prints one
-chapter as built, and `availabooks build` builds the whole site (`availabooks serve`
-then serves it at a local URL). The CLI also covers the rest of the extension:
-`publish` puts the book online, `draft save|merge|discard` shares your
-work, and `chapter`, `image`, `assessment`, `info`, `audio` and `access` manage the
-book — run `availabooks --help`. **pandoc-crossref must
-be installed and on PATH, matching your pandoc version exactly** (release binaries
-are pinned to a specific pandoc + pandoc-types version — see
-[pandoc-crossref's releases](https://github.com/lierdakil/pandoc-crossref/releases)),
-or *every* chapter build fails outright, not just ones with figures — the filter runs
-unconditionally on every chapter.
+The book is built in the author's browser by **Author Tools**
+(https://author.availabooks.org), which previews any branch, checks it for the silent
+breakages described above (unknown `.book-link` ids, dangling `[@fig:...]` references,
+malformed `{#fig:...}` ids, unpaired footnotes, missing images) with the file and line
+of each, and stages and publishes it. There is nothing to install: push your branch
+and open it there. The build reads the markdown AI assistants commonly write as well
+(GitHub alerts become boxes, `\(…\)` is math, task lists and definition lists work);
+prefer the forms in this guide for new text.
