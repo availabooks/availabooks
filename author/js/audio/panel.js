@@ -1,20 +1,18 @@
 // The Narration tab: the manuscript's clips in reading order, chapter by chapter, each with Play and Upload; a
 // selection (the whole book or a chapter, missing or all, headings or body) for uploading many recordings at
 // once and for the script to record them from; the book's pronunciation list; the recordings nothing uses any
-// more; the commit queue for the audio branch; and the bridge the narration extensions call. Moved from the
-// retired audio-manager app, which this page replaces (the extensions still find it by the
-// availabooks-audio-manager meta tag).
+// more; and the commit queue for the audio branch. Moved from the retired audio-manager app, which this page
+// replaces.
 //
-// Recording is the author's to do however she likes. A narration helper extension, when installed, adds making
-// clips to the same selection (js/audio/providers.js); nothing here depends on one.
+// Recording is the author's to do however she likes. The Narration Helper extension, when installed, adds making
+// clips to the same selection (js/audio/helper.js and providers.js); nothing else here depends on it.
 
-import { AUDIO_BRANCH, CLIPS_FILE, CLIP_NAME, MANUSCRIPT_BRANCH, PUBLISHED_BRANCH, SITE_BRANCH, parseClips, bytesFromBase64 } from "../github.js";
+import { AUDIO_BRANCH, CLIPS_FILE, CLIP_NAME, MANUSCRIPT_BRANCH, PUBLISHED_BRANCH, SITE_BRANCH, parseClips } from "../github.js";
 import { withNarrationSpeed, withNarrationVoice } from "../book-config.js";
 import { addPending, allPending, removePending, markPendingError } from "./queue.js";
 import { looksLikeMp3, durationMs } from "./mp3.js";
 import { CLIP_ORDER_FILE, manuscriptOrder, parseOrder } from "./clip-source.js";
 import {
-  CLIP_ID,
   chaptersOf,
   clipIds,
   describeSelection,
@@ -39,10 +37,8 @@ const BATCH_MAX = 25;
 const COMMIT_CHECK_MS = 3000;
 const CLIP_PAGE = 300;
 
-// JSON files the extension may read and write on a book's audio branch.
+// The retired side panel extension's voices on the audio branch; read only when config.json names none.
 const NARRATION_FILE = "narration.json";
-const JSON_FILES = new Set([NARRATION_FILE, PRONUNCIATIONS_FILE]);
-const CHANNEL = "availabooks-audio";
 
 const $ = (id) => document.getElementById(id);
 
@@ -57,11 +53,8 @@ function parseJson(text) {
 /**
  * @param {object} app
  * @param {() => ReturnType<import("../github.js").createGitHub> | null} app.gh
- * @param {() => { login: string } | null} app.user
  * @param {() => string | null} app.repo - The open book.
  * @param {(repo: string) => Promise<void>} app.requireAccess
- * @param {(repo: string) => Promise<void>} app.openRepo
- * @param {(repo: string) => Promise<string | null>} app.bookUrl - Where the published book is; null when it isn't online.
  * @param {(text: string, kind?: string) => void} app.log
  */
 export function createAudioPanel(app) {
@@ -70,7 +63,7 @@ export function createAudioPanel(app) {
     repo: null, // the book shown in the tab
     files: {},
     clips: {},
-    narration: null, // narration.json: the voices the extension uses for this book
+    narration: null, // narration.json: the retired side panel's voices, a fallback for config.json's
     order: null, // the manuscript's clip-order.json: { commit, chapters: [{ page, title, clips: [{ id, text, say, voice }] }] }
     orderFrom: null, // "staged" or "built"
     orderError: null, // why the manuscript's clips couldn't be listed
@@ -86,7 +79,6 @@ export function createAudioPanel(app) {
     collapsed: new Set(), // chapter indexes folded shut in the list
     selection: { chapter: null, which: "missing", heading: true, body: true },
     pron: { entries: [], version: null, loaded: false, dirty: false },
-    extensionConnected: false,
     voices: { heading: null, body: null }, // config.json's narration voices on manuscript ("voicewave:123")
     speed: null,
     library: new Map(), // provider id -> { voices: object[] | null, loading: boolean, error: string | null }
@@ -114,7 +106,6 @@ export function createAudioPanel(app) {
     }
     state.repo = repo;
     $("repo-branch-link").href = `https://github.com/${repo}/tree/${AUDIO_BRANCH}`;
-    $("open-book-status").textContent = "";
     await refresh();
   }
 
@@ -222,25 +213,21 @@ export function createAudioPanel(app) {
     renderVoices(ids);
   }
 
-  /**
-   * The voices saved for the book (narration.json, which the extension reads
-   * before every clip), and how many clips another voice made.
-   */
+  /** How many clips another voice made than the one the book now names for their part. */
   function renderVoices(ids) {
-    const saved = state.narration?.voices || {};
-    const parts = [];
-    if (saved.heading || saved.body) {
-      parts.push(`Voices saved for this book: headings ${saved.heading || "(none)"}, body ${saved.body || "(none)"}` +
-        (typeof state.narration.speed === "number" ? `, speed ${state.narration.speed}` : "") + ".");
-      const other = ids.filter((id) => {
-        const { voice, role } = state.clips[id] || {};
-        return voice && role && saved[role] && voice !== saved[role];
-      });
-      if (other.length) {
-        parts.push(`${other.length} clip${other.length === 1 ? " was" : "s were"} made with a different voice; type a voice's name in the filter below to see which.`);
-      }
-    }
-    $("narration-voices").textContent = parts.join(" ");
+    const same = (a, b) => {
+      const x = splitVoice(a);
+      const y = splitVoice(b);
+      return x.provider === y.provider && x.id === y.id;
+    };
+    const other = ids.filter((id) => {
+      const { voice, role } = state.clips[id] || {};
+      return voice && role && state.voices[role] && !same(voice, state.voices[role]);
+    });
+    $("narration-voices").textContent = other.length
+      ? `${other.length} clip${other.length === 1 ? " was" : "s were"} made with a different voice than the book's ` +
+        "now; type a voice's name in the filter below to see which."
+      : "";
   }
 
   function renderClipSource() {
@@ -640,39 +627,6 @@ export function createAudioPanel(app) {
     await deleteClips(ids);
   });
 
-  // "Open the book": with the extension, it opens (or reuses) the book's tab and
-  // loads it in the side panel with this repository; without, it just opens it.
-  $("open-book").addEventListener("click", async () => {
-    const repo = state.repo;
-    if (!repo) return;
-    // Opened straight from the click when there's no extension, so it isn't blocked.
-    const tab = state.extensionConnected ? null : window.open("about:blank", "_blank");
-    const url = await app.bookUrl(repo);
-    if (!url) {
-      tab?.close();
-      $("open-book-status").textContent = "Your book isn't online yet. Publish it first, then open it here.";
-      return;
-    }
-    if (!state.extensionConnected) {
-      if (tab) tab.location = url;
-      $("open-book-status").textContent = "Opened the book in another tab.";
-      return;
-    }
-    $("open-book").disabled = true;
-    $("open-book-status").textContent = "Opening the book…";
-    try {
-      const result = await callExtension("loadBook", { repo, url });
-      const text = `Opened “${result.bookTitle}”: ${result.chapters} chapters, ${result.clips} clips, ${result.missing} without audio.`;
-      $("open-book-status").textContent = result.error ? `${text} ${result.error}` : text;
-      log(`Opened ${repo} for narration (${result.missing} of ${result.clips} clips need audio).`, "ok");
-    } catch (err) {
-      $("open-book-status").textContent = err.message;
-      log(`Couldn't open ${repo} for narration: ${err.message}`, "err");
-    } finally {
-      $("open-book").disabled = false;
-    }
-  });
-
   // ----- Uploading a file as one clip ------------------------------------------------
 
   let uploadFor = null; // the clip id the file chooser is open for
@@ -893,7 +847,7 @@ export function createAudioPanel(app) {
         $("pron-status").textContent = "Saved.";
         log(`Saved ${repo}'s pronunciation list (${entries.length} words).`, "ok");
       } else {
-        // Someone (or the narration extension) saved the list since it was loaded: show theirs, keep nothing lost.
+        // Someone else saved the list since it was loaded: show theirs, keep nothing lost.
         const theirs = pronunciationEntries(result.conflict.data);
         const mine = entries.filter((entry) => !theirs.some((other) => other.written === entry.written));
         state.pron = { entries: [...theirs, ...mine], version: result.conflict.version, loaded: true, dirty: mine.length > 0 };
@@ -1316,177 +1270,11 @@ export function createAudioPanel(app) {
     }
   });
 
-  // ----- The extension bridge. The VoiceWave Narration extension's content script
-  // (extension/content/managerBridge.js) relays calls with window.postMessage. -----
-
-  const handlers = {
-    async hello({ version }) {
-      setExtensionConnected(true);
-      return status();
-    },
-
-    async status() {
-      return status();
-    },
-
-    async openRepo({ repo }) {
-      await app.openRepo(repo, { tab: "audio" });
-      return { ok: true };
-    },
-
-    /** Every clip id the book has, committed or waiting to be. */
-    async listClips({ repo }) {
-      await requireAccess(repo);
-      const { files, commitSha } = await app.gh().branchFiles(repo, AUDIO_BRANCH);
-      const ids = new Set(
-        Object.keys(files)
-          .map((name) => CLIP_NAME.exec(name))
-          .filter(Boolean)
-          .map((match) => match[1]),
-      );
-      for (const clip of await allPending()) {
-        if (clip.repo === repo) ids.add(clip.id);
-      }
-      if (app.repo() !== repo) app.openRepo(repo, { tab: "audio" }).catch(() => {});
-      return { branchExists: Boolean(commitSha), ids: [...ids] };
-    },
-
-    // voice, role and speed come from extension 0.4 and later; older ones leave them out.
-    async queueClip({ repo, id, base64, ms, voice, role, speed }) {
-      await requireAccess(repo);
-      if (!CLIP_ID.test(id || "")) throw new Error(`"${id}" isn't a clip id.`);
-      const bytes = bytesFromBase64(base64);
-      if (!looksLikeMp3(bytes)) throw new Error("The clip isn't MP3, so it wasn't saved.");
-      await addPending({
-        repo,
-        id,
-        bytes,
-        ms: ms || null,
-        source: "VoiceWave",
-        voice: typeof voice === "string" && voice ? voice : null,
-        role: role === "heading" || role === "body" ? role : null,
-        speed: typeof speed === "number" ? speed : null,
-      });
-      await refreshPending();
-      return { queued: true, pending: state.pending.length };
-    },
-
-    async readJson({ repo, name }) {
-      if (!JSON_FILES.has(name)) throw new Error(`${name} isn't a file this page reads.`);
-      await requireAccess(repo);
-      return app.gh().readJson(repo, name);
-    },
-
-    /**
-     * config.json's "narration" on manuscript (what Stage builds), for the
-     * Page Narration extension: { narration, branch }.
-     */
-    async readConfigNarration({ repo }) {
-      await requireAccess(repo);
-      const file = await app.gh().fileAt(repo, "config.json", MANUSCRIPT_BRANCH);
-      if (!file) throw new Error(`${repo} has no config.json on ${MANUSCRIPT_BRANCH}.`);
-      let config;
-      try {
-        config = JSON.parse(file.text);
-      } catch (err) {
-        throw new Error(`config.json on ${MANUSCRIPT_BRANCH} isn't valid JSON: ${err.message}`);
-      }
-      return { narration: config?.narration ?? null, branch: MANUSCRIPT_BRANCH };
-    },
-
-    /** Sets a narration voice in config.json on manuscript (Page Narration's Set as … voice). */
-    async setNarrationVoice({ repo, role, voice }) {
-      await requireAccess(repo);
-      let narration = null;
-      const result = await app.gh().commitToBranch(repo, MANUSCRIPT_BRANCH, async ({ readText }) => {
-        const text = await readText("config.json");
-        if (text === null) throw new Error(`${repo} has no config.json on ${MANUSCRIPT_BRANCH}.`);
-        const updated = withNarrationVoice(text, role, voice);
-        narration = JSON.parse(updated).narration;
-        return updated === text ? null : { message: `Narration: ${role} voice ${voice} (Author Tools)`, putText: { "config.json": updated } };
-      });
-      if (result) log(`Set ${repo}'s ${role} voice to ${voice} in config.json on ${MANUSCRIPT_BRANCH}.`, "ok");
-      return { narration, branch: MANUSCRIPT_BRANCH, changed: Boolean(result) };
-    },
-
-    async writeJson({ repo, name, data, version }) {
-      if (!JSON_FILES.has(name)) throw new Error(`${name} isn't a file this page writes.`);
-      await requireAccess(repo);
-      const result = await withCommitLock(() => app.gh().writeJson(repo, name, data, version));
-      if (result.ok) log(`Saved ${name} for ${repo}.`, "ok");
-      return result;
-    },
-  };
-
-  function status() {
-    return {
-      // The name the extension looks for; kept from the audio manager.
-      app: "availabooks-audio-manager",
-      signedIn: Boolean(app.gh()),
-      login: app.user()?.login || null,
-      repo: app.repo(),
-      pending: state.pending.length,
-    };
-  }
-
-  function setExtensionConnected(connected) {
-    state.extensionConnected = connected;
-  }
-
-  window.addEventListener("message", async (event) => {
-    if (event.source !== window || event.origin !== location.origin) return;
-    const message = event.data;
-    if (!message || message.channel !== CHANNEL || message.direction !== "to-page") return;
-    const reply = (body) => window.postMessage({ channel: CHANNEL, direction: "to-extension", id: message.id, ...body }, location.origin);
-    const handler = handlers[message.call];
-    if (!handler) {
-      reply({ ok: false, error: `Unknown call: ${message.call}` });
-      return;
-    }
-    try {
-      reply({ ok: true, result: await handler(message.args || {}) });
-    } catch (err) {
-      reply({ ok: false, error: err.message, code: err.code || (err.status === 401 ? "signed_out" : undefined) });
-    }
-  });
-
-  // Calls from this page to the extension, answered with direction "reply-to-page".
-  const extensionCalls = new Map();
-  let nextExtensionCall = 1;
-
-  function callExtension(call, args, timeoutMs = 120000) {
-    return new Promise((resolve, reject) => {
-      const id = `page-${Date.now()}-${nextExtensionCall++}`;
-      const timer = setTimeout(() => {
-        extensionCalls.delete(id);
-        reject(new Error("No answer. Reload this page and try again."));
-      }, timeoutMs);
-      extensionCalls.set(id, (reply) => {
-        clearTimeout(timer);
-        if (reply.ok) resolve(reply.result);
-        else reject(new Error(reply.error || "That didn't work."));
-      });
-      window.postMessage({ channel: CHANNEL, direction: "to-extension", type: "extension-call", id, call, args }, location.origin);
-    });
-  }
-
-  window.addEventListener("message", (event) => {
-    if (event.source !== window || event.origin !== location.origin) return;
-    const message = event.data;
-    if (!message || message.channel !== CHANNEL || message.direction !== "reply-to-page") return;
-    const done = extensionCalls.get(message.id);
-    if (done) {
-      extensionCalls.delete(message.id);
-      done(message);
-    }
-  });
-
-  /** Starts the committer and tells an already-loaded content script the page is ready. */
+  /** Starts the committer and listens for the Narration Helper. */
   function start() {
     connectHelper({ log });
     refreshPending().catch((err) => log(`Couldn't read the commit queue: ${err.message}`, "err"));
     setInterval(() => commitTick().catch((err) => log(err.message, "err")), COMMIT_CHECK_MS);
-    window.postMessage({ channel: CHANNEL, direction: "to-extension", type: "page-ready" }, location.origin);
   }
 
   return { show, refresh, start, scheduleCommit, get clips() { return state.clips; } };

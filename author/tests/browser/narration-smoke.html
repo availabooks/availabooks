@@ -120,11 +120,8 @@
         const { createAudioPanel } = await import("../../js/audio/panel.js");
         const panel = createAudioPanel({
           gh: () => gh,
-          user: () => ({ login: "alice" }),
           repo: () => "alice/book",
           requireAccess: async () => {},
-          openRepo: async () => {},
-          bookUrl: async () => null,
           log: (text, kind) => logged.push(`${kind || ""} ${text}`),
         });
         panel.start();

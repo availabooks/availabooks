@@ -4,7 +4,7 @@
 //
 //   node narration-helper/icons/make-icons.mjs
 //
-// The same drawing as ../../extension/icons/make-icons.mjs, in red.
+// (The retired side panel extension drew the same microphone in another colour.)
 
 import { writeFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
