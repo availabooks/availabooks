@@ -197,7 +197,15 @@ jobs:
             exit 1
           fi
           sed -i -n '/^{/,$p' "$RUNNER_TEMP/host.json"
-          echo "Preview site: $(jq -r '.preview.urls[0] // "no address in the output"' "$RUNNER_TEMP/host.json" 2>/dev/null)"
+          host=$(jq -r '.preview.urls[0] // empty' "$RUNNER_TEMP/host.json" 2>/dev/null || true)
+          if [ -n "$host" ]; then
+            echo "Preview site: $host"
+          else
+            # No address usually means the Worker's workers.dev addresses are off (Cloudflare error 1042):
+            # author/preview-host/wrangler.jsonc keeps them on at every deploy of preview.availabooks.org.
+            echo "Preview site: no address in Wrangler's output:"
+            cat "$RUNNER_TEMP/host.json" "$RUNNER_TEMP/host.log"
+          fi
 
       - name: Check the preview works
         if: steps.deploy.outputs.url
