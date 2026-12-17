@@ -9,7 +9,7 @@
 // clips to the same selection (js/audio/providers.js); nothing here depends on one.
 
 import { AUDIO_BRANCH, CLIPS_FILE, CLIP_NAME, MANUSCRIPT_BRANCH, PUBLISHED_BRANCH, SITE_BRANCH, parseClips, bytesFromBase64 } from "../github.js";
-import { withNarrationVoice } from "../book-config.js";
+import { withNarrationSpeed, withNarrationVoice } from "../book-config.js";
 import { addPending, allPending, removePending, markPendingError } from "./queue.js";
 import { looksLikeMp3, durationMs } from "./mp3.js";
 import { CLIP_ORDER_FILE, manuscriptOrder, parseOrder } from "./clip-source.js";
@@ -28,6 +28,9 @@ import {
   wordsOf,
 } from "./selection.js";
 import { PRONUNCIATIONS_FILE, pronunciationEntries, pronunciationProblem } from "./speech.js";
+import { createGenerator } from "./generate.js";
+import { getProvider, joinVoice, listProviders, onProvidersChange, splitVoice, synthesize } from "./providers.js";
+import { connectHelper } from "./helper.js";
 
 // Clips gather for this long before a commit, so a run makes a commit every
 // few clips instead of one per clip. Uploads from this page commit at once.
@@ -84,6 +87,10 @@ export function createAudioPanel(app) {
     selection: { chapter: null, which: "missing", heading: true, body: true },
     pron: { entries: [], version: null, loaded: false, dirty: false },
     extensionConnected: false,
+    voices: { heading: null, body: null }, // config.json's narration voices on manuscript ("voicewave:123")
+    speed: null,
+    library: new Map(), // provider id -> { voices: object[] | null, loading: boolean, error: string | null }
+    chooserProvider: null,
   };
 
   // ----- The book's clips ---------------------------------------------------------
@@ -101,6 +108,9 @@ export function createAudioPanel(app) {
       state.staged = null;
       state.published = null;
       state.pron = { entries: [], version: null, loaded: false, dirty: false };
+      state.voices = { heading: null, body: null };
+      state.speed = null;
+      generator.reset();
     }
     state.repo = repo;
     $("repo-branch-link").href = `https://github.com/${repo}/tree/${AUDIO_BRANCH}`;
@@ -114,10 +124,11 @@ export function createAudioPanel(app) {
     if (!repo || !gh) return;
     $("repo-summary").textContent = "Loading…";
     try {
-      const [{ files, commitSha }, stagedFile, publishedFile] = await Promise.all([
+      const [{ files, commitSha }, stagedFile, publishedFile, configFile] = await Promise.all([
         gh.branchFiles(repo, AUDIO_BRANCH),
         gh.fileAt(repo, CLIP_ORDER_FILE, SITE_BRANCH).catch(() => null),
         gh.fileAt(repo, CLIP_ORDER_FILE, PUBLISHED_BRANCH).catch(() => null),
+        gh.fileAt(repo, "config.json", MANUSCRIPT_BRANCH).catch(() => null),
       ]);
       const clips = files[CLIPS_FILE] ? parseClips(await gh.blobText(repo, files[CLIPS_FILE].sha)) : {};
       const narration = files[NARRATION_FILE] ? parseJson(await gh.blobText(repo, files[NARRATION_FILE].sha)) : null;
@@ -129,6 +140,7 @@ export function createAudioPanel(app) {
       state.staged = stagedFile ? parseOrder(stagedFile.text) : null;
       state.published = publishedFile ? parseOrder(publishedFile.text) : null;
       state.branchExists = Boolean(commitSha);
+      setVoicesFrom(configFile ? parseJson(configFile.text) : null);
       if (!state.pron.dirty) {
         state.pron = { entries: pronunciationEntries(pron), version: files[PRONUNCIATIONS_FILE]?.sha || null, loaded: true, dirty: false };
       }
@@ -176,6 +188,8 @@ export function createAudioPanel(app) {
     renderClips();
     renderPronunciations();
     renderUnused();
+    renderGenerate();
+    renderVoicesCard();
   }
 
   function committedIds() {
@@ -278,6 +292,7 @@ export function createAudioPanel(app) {
   function selectionChanged() {
     state.clipLimit = CLIP_PAGE;
     renderSelection();
+    renderGenerate();
     renderClips();
   }
 
@@ -341,6 +356,7 @@ export function createAudioPanel(app) {
     $("clip-count").textContent = `(${total})`;
     const list = $("clip-list");
     list.innerHTML = "";
+    list.classList.toggle("can-make", canMake() && Boolean(state.order));
     let shown = 0;
     let hidden = 0;
     for (const group of groups) {
@@ -467,6 +483,20 @@ export function createAudioPanel(app) {
     upload.title = `Choose an MP3 file to save as ${id}.mp3`;
     upload.addEventListener("click", () => chooseFileFor(id));
     li.append(box, idEl, body, play, upload);
+    if (canMake() && state.order) {
+      const made = generator.statusOf(id);
+      const make = document.createElement("button");
+      make.className = "small-btn";
+      make.textContent = isCommitted || pendingClip ? "Make again" : "Make";
+      make.title = "Make this clip in the book's voice";
+      make.disabled = made?.status === "queued" || made?.status === "making";
+      make.addEventListener("click", () => generator.ask([clip]));
+      li.append(make);
+      if (made && made.status !== "done") {
+        li.classList.add(`gen-${made.status}`);
+        meta.textContent = made.status === "making" ? "being made…" : made.status === "queued" ? "queued to be made" : `couldn't be made: ${made.error}`;
+      }
+    }
     return li;
   }
 
@@ -878,6 +908,288 @@ export function createAudioPanel(app) {
     renderPronunciations();
   });
 
+  // ----- Making clips with a narration provider (only while a helper offers one) ----------------------
+
+  const generator = createGenerator({
+    synthesize,
+    // A made clip joins the commit queue like an upload; it is committed with the next batch.
+    save: async ({ id, bytes, ms, voice, role, speed }) => {
+      const provider = getProvider(splitVoice(voice).provider);
+      await addPending({ repo: state.repo, id, bytes, ms, source: provider?.name || "a voice service", voice, role, speed });
+      await refreshPending();
+    },
+    voices: () => ({ ...state.voices, speed: state.speed }),
+    pronunciations: () => state.pron.entries,
+    onChange: () => scheduleGenerateRender(),
+  });
+
+  let generateRender = 0;
+  function scheduleGenerateRender() {
+    if (generateRender) return;
+    generateRender = requestAnimationFrame(() => {
+      generateRender = 0;
+      renderGenerate();
+      renderClips();
+    });
+  }
+
+  function canMake() {
+    return listProviders().length > 0;
+  }
+
+  onProvidersChange(() => {
+    if (!state.repo) return;
+    renderGenerate();
+    renderVoicesCard();
+    renderClips();
+  });
+
+  function renderGenerate() {
+    const able = canMake();
+    $("generate-slot").hidden = !able;
+    $("generate-offer").hidden = able;
+    if (!able) return;
+    const { running, paused, stopped, counts } = generator.state();
+    const clips = selectedClips();
+    const chapters = chaptersOf(state.order);
+    const title = state.selection.chapter === null ? "" : chapters[state.selection.chapter]?.title;
+    const go = $("gen-go");
+    go.textContent = `Make ${describeSelection(state.selection, clips.length, title)}`;
+    go.disabled = !state.order || clips.length === 0;
+    $("gen-pause").hidden = !(running && !paused);
+    $("gen-resume").hidden = !(paused && counts.queued > 0);
+    $("gen-clear").hidden = counts.queued === 0;
+    $("gen-retry").hidden = counts.failed === 0;
+    const parts = [];
+    if (counts.making || counts.queued) parts.push(`${counts.making ? "Making a clip; " : ""}${counts.queued} queued.`);
+    if (paused && !stopped && counts.queued) parts.push("Paused.");
+    if (counts.done) parts.push(`${counts.done} made.`);
+    if (counts.failed) parts.push(`${counts.failed} couldn't be made.`);
+    if (stopped) parts.push(`Stopped: ${stopped}`);
+    $("gen-status").textContent = parts.join(" ");
+    $("gen-status").classList.toggle("err", Boolean(stopped));
+  }
+
+  $("gen-go").addEventListener("click", () => {
+    const clips = selectedClips();
+    if (!clips.length) return;
+    if (!state.voices.heading && clips.some((clip) => partOf(clip) === "heading")) return say("Choose a heading voice first, under Voices.");
+    if (!state.voices.body && clips.some((clip) => partOf(clip) === "body")) return say("Choose a body voice first, under Voices.");
+    const have = audioIds();
+    const replacing = clips.filter((clip) => have.has(clip.id)).length;
+    if (replacing && !confirm(`${replacing} of these ${clips.length} clips already have audio, which the new clips replace. Make them?`)) return;
+    generator.ask(clips);
+    log(`Making ${clips.length} clip(s) for ${state.repo}.`);
+  });
+  $("gen-pause").addEventListener("click", () => generator.pause());
+  $("gen-resume").addEventListener("click", () => generator.resume());
+  $("gen-clear").addEventListener("click", () => generator.clear());
+  $("gen-retry").addEventListener("click", () => generator.retryFailed());
+
+  function say(text) {
+    $("gen-status").textContent = text;
+    $("voice-chooser").open = true;
+  }
+
+  // ----- The book's voices (config.json's "narration" on manuscript) -----------------------------------
+
+  /** Reads the voices and speed from config.json, else the side panel's narration.json (bare VoiceWave ids). */
+  function setVoicesFrom(config) {
+    const narration = config && typeof config.narration === "object" ? config.narration : {};
+    const saved = narration.voices || {};
+    const old = state.narration?.voices || {};
+    state.voices = { heading: saved.heading || old.heading || null, body: saved.body || old.body || null };
+    state.speed = typeof narration.speed === "number" ? narration.speed : null;
+  }
+
+  function renderVoicesCard() {
+    const card = $("voices-card");
+    card.hidden = !canMake();
+    if (card.hidden) return;
+    // The chosen voices' names and pictures come from their providers' lists.
+    for (const voice of [state.voices.heading, state.voices.body]) {
+      const { provider } = voice ? splitVoice(voice) : {};
+      if (provider && getProvider(provider) && !state.library.has(provider)) loadLibrary(provider);
+    }
+    for (const tile of card.querySelectorAll(".voice-tile")) {
+      const voice = state.voices[tile.dataset.part];
+      const entry = voice ? voiceEntry(voice) : null;
+      const { provider } = voice ? splitVoice(voice) : {};
+      tile.querySelector(".voice-name").textContent = voice
+        ? `${entry?.name || splitVoice(voice).id} (${getProvider(provider)?.name || provider})`
+        : "None chosen yet";
+      const avatar = tile.querySelector(".voice-avatar");
+      avatar.hidden = !entry?.avatar;
+      if (entry?.avatar) avatar.src = entry.avatar;
+      const play = tile.querySelector(".voice-play");
+      play.hidden = !entry?.sample;
+      play.onclick = () => playSample(entry.sample, play);
+    }
+    const speed = $("voice-speed");
+    if (document.activeElement !== speed) speed.value = state.speed ?? "";
+    renderChooser();
+  }
+
+  /** A saved voice's entry in its provider's list, when the list is loaded. */
+  function voiceEntry(voice) {
+    const { provider, id } = splitVoice(voice);
+    return state.library.get(provider)?.voices?.find((entry) => String(entry.id) === id) || null;
+  }
+
+  function renderChooser() {
+    const providers = listProviders();
+    const select = $("voice-provider");
+    if (!providers.some((provider) => provider.id === state.chooserProvider)) state.chooserProvider = providers[0]?.id || null;
+    select.innerHTML = "";
+    for (const provider of providers) select.append(new Option(`${provider.name}${provider.signedIn ? "" : " (not signed in)"}`, provider.id));
+    select.value = state.chooserProvider || "";
+    select.hidden = providers.length < 2;
+    if (!$("voice-chooser").open || !state.chooserProvider) return;
+    const library = state.library.get(state.chooserProvider);
+    if (!library) {
+      loadLibrary(state.chooserProvider);
+      return;
+    }
+    const status = $("voice-status");
+    const list = $("voice-list");
+    list.innerHTML = "";
+    if (library.loading) return void (status.textContent = "Loading the voices…");
+    if (library.error) return void (status.textContent = `Couldn't list the voices: ${library.error}`);
+    const find = $("voice-find").value.trim().toLowerCase();
+    const male = $("voice-male").checked;
+    const female = $("voice-female").checked;
+    const shown = library.voices.filter((entry) => {
+      if (find && !String(entry.name || entry.id).toLowerCase().includes(find)) return false;
+      if (entry.gender === "male" && !male) return false;
+      if (entry.gender === "female" && !female) return false;
+      return true;
+    });
+    const genders = library.voices.some((entry) => entry.gender === "male" || entry.gender === "female");
+    $("voice-male").disabled = $("voice-female").disabled = !genders;
+    status.textContent = `${shown.length} of ${library.voices.length} voices.`;
+    for (const entry of shown.slice(0, 300)) list.appendChild(voiceRow(entry));
+  }
+
+  function voiceRow(entry) {
+    const voice = joinVoice(state.chooserProvider, String(entry.id));
+    const li = document.createElement("li");
+    const avatar = document.createElement("img");
+    avatar.className = "voice-avatar";
+    avatar.alt = "";
+    if (entry.avatar) avatar.src = entry.avatar;
+    else avatar.style.visibility = "hidden";
+    const name = document.createElement("span");
+    name.className = "voice-name";
+    name.textContent = entry.name || entry.id;
+    if (entry.gender) name.append(` · ${entry.gender}`);
+    const play = document.createElement("button");
+    play.className = "icon-btn";
+    play.textContent = "▶";
+    play.title = "Play a sample";
+    play.disabled = !entry.sample;
+    play.addEventListener("click", () => playSample(entry.sample, play));
+    li.append(avatar, name, play);
+    for (const part of ["heading", "body"]) {
+      const use = document.createElement("button");
+      use.className = "small-btn";
+      const current = state.voices[part] === voice;
+      use.textContent = current ? (part === "heading" ? "Headings ✓" : "Body ✓") : part === "heading" ? "Use for headings" : "Use for body";
+      use.disabled = current;
+      use.addEventListener("click", () => saveVoice(part, voice));
+      li.append(use);
+    }
+    return li;
+  }
+
+  async function loadLibrary(providerId) {
+    const provider = getProvider(providerId);
+    if (!provider) return;
+    state.library.set(providerId, { voices: null, loading: true, error: null });
+    renderChooser();
+    try {
+      const voices = await provider.listVoices();
+      state.library.set(providerId, { voices: Array.isArray(voices) ? voices : [], loading: false, error: null });
+    } catch (err) {
+      state.library.set(providerId, { voices: null, loading: false, error: err.message });
+    }
+    renderVoicesCard();
+  }
+
+  let sample = null;
+  function playSample(url, button) {
+    if (sample) {
+      sample.audio.pause();
+      sample.button.textContent = "▶";
+      const same = sample.button === button;
+      sample = null;
+      if (same) return;
+    }
+    const audio = new Audio(url);
+    sample = { audio, button };
+    button.textContent = "■";
+    audio.addEventListener("ended", () => {
+      button.textContent = "▶";
+      if (sample?.audio === audio) sample = null;
+    });
+    audio.play().catch((err) => {
+      button.textContent = "▶";
+      log(`Couldn't play the sample: ${err.message}`, "err");
+    });
+  }
+
+  /** Saves one voice, or the speed, in config.json on manuscript (one commit). */
+  async function saveNarration(change, message) {
+    const repo = state.repo;
+    await requireAccess(repo);
+    let config = null;
+    const result = await app.gh().commitToBranch(repo, MANUSCRIPT_BRANCH, async ({ readText }) => {
+      const text = await readText("config.json");
+      if (text === null) throw new Error(`${repo} has no config.json on ${MANUSCRIPT_BRANCH}.`);
+      const updated = change(text);
+      config = JSON.parse(updated);
+      return updated === text ? null : { message, putText: { "config.json": updated } };
+    });
+    if (state.repo === repo && config) setVoicesFrom(config);
+    return result;
+  }
+
+  async function saveVoice(part, voice) {
+    const before = state.voices[part];
+    state.voices = { ...state.voices, [part]: voice };
+    renderVoicesCard();
+    try {
+      await saveNarration((text) => withNarrationVoice(text, part, voice), `Narration: ${part} voice ${voice} (Author Tools)`);
+      log(`Set ${state.repo}'s ${part} voice to ${voiceEntry(voice)?.name || voice}.`, "ok");
+    } catch (err) {
+      state.voices = { ...state.voices, [part]: before };
+      log(`Couldn't save the voice: ${err.message}`, "err");
+    }
+    renderVoicesCard();
+  }
+
+  $("voice-speed").addEventListener("change", async () => {
+    const raw = $("voice-speed").value.trim();
+    const speed = raw === "" ? null : Number(raw);
+    if (speed !== null && !(speed >= 0.5 && speed <= 2)) {
+      log("The speed must be from 0.5 to 2.", "err");
+      $("voice-speed").value = state.speed ?? "";
+      return;
+    }
+    try {
+      await saveNarration((text) => withNarrationSpeed(text, speed), `Narration: speed ${speed ?? "the narrator's own"} (Author Tools)`);
+      log(`Set ${state.repo}'s narration speed to ${speed ?? "the narrator's own"}.`, "ok");
+    } catch (err) {
+      log(`Couldn't save the speed: ${err.message}`, "err");
+    }
+    renderVoicesCard();
+  });
+  $("voice-chooser").addEventListener("toggle", () => renderChooser());
+  $("voice-provider").addEventListener("change", () => {
+    state.chooserProvider = $("voice-provider").value;
+    renderChooser();
+  });
+  for (const id of ["voice-find", "voice-male", "voice-female"]) $(id).addEventListener("input", () => renderChooser());
+
   // ----- The commit queue -------------------------------------------------------------
 
   async function refreshPending() {
@@ -886,6 +1198,7 @@ export function createAudioPanel(app) {
     if (state.repo) {
       // A clip waiting to commit has audio: the counts and what "missing" takes change with the queue.
       renderSelection();
+      renderGenerate();
       renderClips();
     }
   }
@@ -1170,6 +1483,7 @@ export function createAudioPanel(app) {
 
   /** Starts the committer and tells an already-loaded content script the page is ready. */
   function start() {
+    connectHelper({ log });
     refreshPending().catch((err) => log(`Couldn't read the commit queue: ${err.message}`, "err"));
     setInterval(() => commitTick().catch((err) => log(err.message, "err")), COMMIT_CHECK_MS);
     window.postMessage({ channel: CHANNEL, direction: "to-extension", type: "page-ready" }, location.origin);

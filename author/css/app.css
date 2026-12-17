@@ -403,6 +403,97 @@ main {
   text-decoration: none;
 }
 
+/* With a narration helper, each clip has Make too. */
+#clip-list.can-make li:not(.clip-chapter) {
+  grid-template-columns: 1.2rem 5.5rem 1fr auto auto auto;
+}
+
+#clip-list li.gen-making .meta,
+#clip-list li.gen-queued .meta {
+  color: var(--accent);
+}
+
+#clip-list li.gen-making {
+  background: var(--accent-soft);
+}
+
+#clip-list li.gen-failed .meta {
+  color: var(--danger);
+}
+
+.generate-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line);
+}
+
+#gen-status.err {
+  color: var(--danger);
+}
+
+/* Voices: the book's two, and the chooser. */
+.voice-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 0.75rem;
+  margin: 0.5rem 0;
+}
+
+.voice-tile {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 0.2rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+}
+
+.voice-tile .voice-part {
+  grid-column: 1 / -1;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.voice-avatar {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.voice-filters {
+  margin: 0.5rem 0;
+}
+
+#voice-speed {
+  width: 5rem;
+  font: inherit;
+  margin-left: 0.3rem;
+}
+
+.voice-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 45vh;
+  overflow: auto;
+}
+
+.voice-list li {
+  display: grid;
+  grid-template-columns: 2.5rem 1fr auto auto auto;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.25rem 0;
+  border-bottom: 1px solid #f0f1f4;
+}
+
 /* A clip's voice part, under its id. */
 .clip-list .part {
   display: block;

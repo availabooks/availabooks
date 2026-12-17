@@ -1,10 +1,13 @@
-// config.json's "narration": the VoiceWave voices (and optionally the speed)
-// the book is narrated with, so they travel with the book:
+// config.json's "narration": the voices (and optionally the speed) the book
+// is narrated with, so they travel with the book:
 //
 //   "narration": {
-//     "voices": { "heading": "<VoiceWave voice id>", "body": "<VoiceWave voice id>" },
+//     "voices": { "heading": "voicewave:<id>", "body": "revoicer:<id>" },
 //     "speed": 1
 //   }
+//
+// Each voice is named with its provider; a bare id (saved before providers
+// had names) is VoiceWave's.
 //
 // "heading" reads headings, callouts and learning objectives; "body" reads
 // everything else. Both are optional; "speed" (0.5 to 2) is too. The build
@@ -27,11 +30,11 @@ export function narrationProblems(config) {
   const { voices, speed } = narration;
   if (voices !== undefined) {
     if (!voices || typeof voices !== "object" || Array.isArray(voices)) {
-      problems.push('"narration.voices" must be an object with "heading" and "body" VoiceWave voice ids.');
+      problems.push('"narration.voices" must be an object with "heading" and "body" voice ids.');
     } else {
       for (const role of ["heading", "body"]) {
         if (voices[role] !== undefined && (typeof voices[role] !== "string" || !voices[role].trim())) {
-          problems.push(`"narration.voices.${role}" must be a VoiceWave voice id (text).`);
+          problems.push(`"narration.voices.${role}" must be a voice id (text, such as "voicewave:123").`);
         }
       }
       const unknown = Object.keys(voices).filter((key) => key !== "heading" && key !== "body");

@@ -81,6 +81,7 @@
           p1: JSON.stringify({ entries: [{ written: "&c", spoken: "et cetera" }] }),
         };
         const commits = [];
+        let configText = JSON.stringify({ title: "Book", narration: { voices: { heading: "voicewave:h1" } } }, null, 2);
         const gh = {
           async branchFiles(_repo, branch) {
             return branch === "audio" ? { commitSha: "a1", files: { ...audio } } : { commitSha: null, files: {} };
@@ -88,6 +89,7 @@
           async blobText(_repo, sha) { return blobs[sha]; },
           async blobBytes() { return mp3(); },
           async fileAt(_repo, path, ref) {
+            if (path === "config.json" && ref === "manuscript") return { text: configText, sha: "cfg" };
             if (path !== "clip-order.json") return null;
             if (ref === "site") return { text: JSON.stringify(order), sha: "so" };
             if (ref === "published") return { text: JSON.stringify(published), sha: "po" };
@@ -99,6 +101,13 @@
             for (const clip of adds) audio[`${clip.id}.mp3`] = { sha: `n-${clip.id}`, size: clip.bytes.byteLength };
             for (const id of removeIds) delete audio[`${id}.mp3`];
             return { commitSha: `c${commits.length}` };
+          },
+          async commitToBranch(_repo, branch, plan) {
+            const change = await plan({ readText: async (path) => (path === "config.json" ? configText : null) });
+            if (!change) return null;
+            commits.push({ branch, message: change.message });
+            configText = change.putText["config.json"];
+            return { commitSha: "cfg2", files: {} };
           },
           async writeJson(_repo, name, data, version) {
             commits.push({ json: name, data, version });
@@ -187,6 +196,69 @@
         check(/They stay in the branch's history/.test(asked.at(-1)), "deleting asked first");
         await until(() => $("unused-list").children.length === 0, "the list of unused recordings to empty");
         check($("pron-list").querySelectorAll("li").length === 2, "the saved pronunciation list survives the refresh");
+
+        // ----- With a narration helper: voices and making clips. -----
+        check($("generate-slot").hidden && !$("generate-offer").hidden && $("voices-card").hidden, "without a helper: no Make, no Voices, an offer");
+        // A stand-in helper: one provider, two voices, and 3-second MP3s.
+        const frame = new Uint8Array(417);
+        frame.set([0xff, 0xfb, 0x90, 0xc4]);
+        const clip = new Uint8Array(417 * 115);
+        for (let i = 0; i < 115; i++) clip.set(frame, i * 417);
+        let binary = "";
+        for (const byte of clip) binary += String.fromCharCode(byte);
+        const clipBase64 = btoa(binary);
+        const made = [];
+        window.addEventListener("message", (event) => {
+          const message = event.data;
+          if (message?.channel !== "availabooks-narration-helper" || message.from !== "page") return;
+          const answer = (body) => window.postMessage({ channel: "availabooks-narration-helper", from: "helper", ...body }, location.origin);
+          if (message.type === "ping") answer({ type: "hello", version: 1, providers: [{ id: "voicewave", name: "VoiceWave", signedIn: true }] });
+          if (message.type === "call" && message.call === "listVoices") {
+            answer({ type: "reply", id: message.id, ok: true, result: [
+              { id: "h1", name: "Hank", gender: "male" },
+              { id: "b7", name: "Bea", gender: "female" },
+            ] });
+          }
+          if (message.type === "call" && message.call === "synthesize") {
+            made.push(message.args);
+            setTimeout(() => answer({ type: "reply", id: message.id, ok: true, result: { mp3Base64: clipBase64 } }), 20);
+          }
+        });
+        window.postMessage({ channel: "availabooks-narration-helper", from: "helper", type: "hello", version: 1, providers: [{ id: "voicewave", name: "VoiceWave", signedIn: true }] }, location.origin);
+        await until(() => !$("generate-slot").hidden && !$("voices-card").hidden, "Make and Voices to appear");
+        check($("generate-offer").hidden, "the offer goes once a helper is here");
+        await until(() => /Hank \(VoiceWave\)/.test($("voices-card").textContent), "the heading voice's name");
+        check(/None chosen yet/.test($("voices-card").textContent), "no body voice yet");
+        // Choose Bea for body text: one commit to config.json on manuscript.
+        $("voice-chooser").open = true;
+        $("voice-chooser").dispatchEvent(new Event("toggle"));
+        await until(() => $("voice-list").children.length === 2, "the voice list");
+        $("voice-female").click();
+        check($("voice-list").children.length === 1, "unchecking Female hides Bea");
+        $("voice-female").click();
+        const bea = [...$("voice-list").children].find((li) => /Bea/.test(li.textContent));
+        [...bea.querySelectorAll("button")].find((button) => /Use for body/.test(button.textContent)).click();
+        await until(() => commits.some((commit) => commit.branch === "manuscript"), "the voice to be saved");
+        check(JSON.parse(configText).narration.voices.body === "voicewave:b7", "config.json names the body voice with its provider");
+        // Make the missing heading clips in chapter 1 (aaaa11 has audio, so all of chapter 1, headings: aaaa11 only).
+        $("clip-filter").value = "";
+        $("clip-filter").dispatchEvent(new Event("input"));
+        $("sel-chapter").value = "0";
+        $("sel-chapter").dispatchEvent(new Event("change"));
+        document.querySelector('input[name="sel-which"][value="missing"]').click();
+        if (!$("sel-heading").checked) $("sel-heading").click();
+        if (!$("sel-body").checked) $("sel-body").click();
+        check($("gen-go").textContent === "Make 1 missing clip in Chapter 1: Welcome", `the Make button: "${$("gen-go").textContent}"`);
+        $("gen-go").click();
+        await until(() => made.length === 1 && /1 made/.test($("gen-status").textContent), "the clip to be made");
+        check(made[0].voice === "b7" && made[0].text === "First words." && made[0].provider === "voicewave", `asked for: ${JSON.stringify(made[0])}`);
+        await until(() => /bbbb22/.test($("pending-list").textContent), "the made clip to wait for its commit");
+        // A single clip made again from its line.
+        document.querySelector('input[name="sel-which"][value="all"]').click();
+        const row = [...$("clip-list").querySelectorAll("li")].find((li) => /aaaa11/.test(li.textContent));
+        [...row.querySelectorAll("button")].find((button) => button.textContent === "Make again").click();
+        await until(() => made.length === 2 && /2 made/.test($("gen-status").textContent), "the heading clip to be made again");
+        check(made[1].voice === "h1" && made[1].text === "Welcome.", `asked for: ${JSON.stringify(made[1])}`);
 
         say("ALL PASSED");
         out.dataset.done = "passed";

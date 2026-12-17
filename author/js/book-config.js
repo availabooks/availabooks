@@ -47,22 +47,44 @@ export function checkConfigText(text) {
  * extension's Set as heading voice / Set as body voice.
  * @param {string} text - config.json as it is.
  * @param {"heading" | "body"} role
- * @param {string} voice - A VoiceWave voice id.
+ * @param {string} voice - A voice id, named with its provider ("voicewave:123"; a bare id is VoiceWave's).
  * @returns {string}
  */
 export function withNarrationVoice(text, role, voice) {
   if (role !== "heading" && role !== "body") throw new Error(`"${role}" isn't a narration voice; use heading or body.`);
-  if (!/^[A-Za-z0-9_.-]{1,100}$/.test(voice || "")) throw new Error(`"${voice}" isn't a voice id.`);
+  // A voice is named with its provider ("revoicer:ab12"); a bare id is VoiceWave's.
+  if (!/^(?:[a-z][a-z0-9-]{0,30}:)?[A-Za-z0-9_.-]{1,100}$/.test(voice || "")) throw new Error(`"${voice}" isn't a voice id.`);
+  return withNarration(text, (narration) => {
+    const voices = narration.voices && typeof narration.voices === "object" && !Array.isArray(narration.voices) ? narration.voices : {};
+    return { ...narration, voices: { ...voices, [role]: voice } };
+  });
+}
+
+/**
+ * config.json's text with the narration speed set (0.5 to 2), or taken out (null: the narrator's own speed),
+ * keeping the file's formatting.
+ * @param {string} text
+ * @param {number | null} speed
+ */
+export function withNarrationSpeed(text, speed) {
+  if (speed !== null && !(typeof speed === "number" && speed >= 0.5 && speed <= 2)) throw new Error("The speed must be from 0.5 to 2.");
+  return withNarration(text, (narration) => {
+    const { speed: _old, ...rest } = narration;
+    return speed === null ? rest : { ...rest, speed };
+  });
+}
+
+/** config.json's text with its "narration" changed by `change`, in the file's own indent and line endings. */
+function withNarration(text, change) {
   let config;
   try {
     config = JSON.parse(text);
   } catch (err) {
-    throw new Error(`config.json isn't valid JSON (${err.message}), so the voice wasn't saved.`);
+    throw new Error(`config.json isn't valid JSON (${err.message}), so narration wasn't saved.`);
   }
   if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error("config.json isn't a JSON object.");
   const narration = config.narration && typeof config.narration === "object" && !Array.isArray(config.narration) ? config.narration : {};
-  const voices = narration.voices && typeof narration.voices === "object" && !Array.isArray(narration.voices) ? narration.voices : {};
-  config.narration = { ...narration, voices: { ...voices, [role]: voice } };
+  config.narration = change(narration);
   const indent = /^\{\r?\n([ \t]+)"/.exec(text)?.[1] || "  ";
   const newline = /\r\n/.test(text) ? "\r\n" : "\n";
   const out = JSON.stringify(config, null, indent).replace(/\n/g, newline);
