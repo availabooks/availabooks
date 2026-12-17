@@ -73,6 +73,24 @@ you might have touched:
   ---
   ```
 
+## Markdown you may write out of habit
+
+The build also reads markdown that AI assistants commonly write, so these don't
+break a chapter. Prefer the house form in the second column when you write new text:
+
+| You wrote | It becomes | House form |
+| --- | --- | --- |
+| `> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, `> [!CAUTION]` | A note, tip or caution box (IMPORTANT is a note; WARNING and CAUTION are cautions) | `::: {.note}`, `::: {.tip}`, `::: {.caution}` (see `references/callout-boxes.md`) |
+| `\(…\)` and `\[…\]` holding TeX | Math, like `$…$` and `$$…$$` | `$…$` and `$$…$$` |
+| `- [ ]` and `- [x]` | A checklist | the same |
+| `~~words~~` | Struck-out words | the same |
+| `Term` then `: definition` | A definition list | the same |
+| A `mermaid` code fence | Shown as code, not drawn | an image in `images/` |
+
+Citations (`[@smith2020]`, other than `[@fig:…]`), raw LaTeX blocks and grid tables
+aren't supported: write the reference out, and use pipe tables (or an HTML table when
+cells span rows or columns).
+
 ## References
 
 Read the file for whatever you're about to write; each one has the full format.

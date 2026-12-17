@@ -7,7 +7,7 @@ A plain, uncaptioned image:
 ```
 
 Give it visible alt text and it becomes a captioned (but unnumbered) figure —
-Pandoc's `implicit_figures` extension wraps any image that's alone in its own
+The build wraps any image that's alone in its own
 paragraph, with non-empty alt text, in a `<figure>/<figcaption>`:
 
 ```markdown
@@ -38,7 +38,7 @@ just the number, and `[@fig:a1b2; @fig:c3d4]` reads "figs. 6.1, 6.2".
 **Pick ids carefully.** Make each id a short random token of 4 lowercase letters
 and digits (`a1b2`, `k7mq`), unique within the book, and never reuse one. The id
 must be a single token with no whitespace or punctuation other than hyphens —
-`{#fig:Some FIle}` (a space) doesn't error, it silently breaks: Pandoc rejects the
+`{#fig:Some FIle}` (a space) doesn't error, it silently breaks: the build rejects the
 *entire* attribute list as malformed and leaves literal, broken text
 (`{#fig:Some FIle}` verbatim) in the built page, with the figure reverting to a plain
 unnumbered image and any `[@fig:Some FIle]` reference resolving to nothing. A

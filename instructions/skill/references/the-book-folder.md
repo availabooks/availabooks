@@ -40,7 +40,7 @@
   top-level heading from `config.json`'s chapter `title`. Start straight into prose or
   a `##` section.
 - `##` (H2) headings become that chapter's sub-navigation entries and get
-  auto-numbered at build time (`pandoc -N --number-offset=<chapterNumber>`) — so a
+  auto-numbered at build time — so a
   chapter's H2s render as "4.1", "4.2", etc. Don't number them yourself. Use them
   generously for anything a reader would want to jump straight to.
 - Images referenced from chapter markdown live in the book's own `images/` folder and
