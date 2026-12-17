@@ -42,7 +42,20 @@ test("the home page lists books by title and escapes their text", () => {
   assert.ok(html.indexOf("/alpha/") < html.indexOf("/zeta/"));
   assert.match(html, /Zeta &lt;b&gt;bold&lt;\/b&gt;/);
   assert.match(html, /Says &quot;hi&quot; &amp; more/);
-  assert.match(html, /Ann · 3 chapters/);
+  assert.match(html, /<p class="book-authors">Ann<\/p>/);
+  assert.match(html, /3 chapters/);
+});
+
+test("the home page groups books into shelves by subject, unlabelled ones last", () => {
+  const html = renderHome([
+    { slug: "a", title: "A" },
+    { slug: "b", title: "B", subject: "Primary sources" },
+    { slug: "c", title: "C", subject: "Cooking" },
+  ]);
+  const order = ["Cooking", "Primary sources", "More books"].map((name) => html.indexOf(`>${name}</h3>`));
+  assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2]);
+  assert.match(html, /shelf-sources\.jpg/);
+  assert.match(html, /3 free books/);
 });
 
 test("the home page says so when there are no books", () => {

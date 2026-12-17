@@ -25,65 +25,209 @@ export function publicCatalog(books) {
   };
 }
 
-const STYLE = `
-  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 46rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; color: #1b1b1b; }
-  h1 { margin-bottom: .25rem; }
-  .lede { color: #555; margin-top: 0; }
-  .book { display: block; padding: 1rem 1.25rem; border: 1px solid #ddd; border-radius: .5rem; text-decoration: none; color: inherit; margin: 1rem 0; }
-  .book:hover, .book:focus-visible { border-color: #2f7d4f; }
-  .book h2 { margin: 0 0 .25rem; font-size: 1.15rem; color: #2f7d4f; }
-  .book p { margin: 0; color: #555; }
-  .book .description { margin-top: .5rem; color: #333; }
-  @media (prefers-color-scheme: dark) {
-    body { background: #121212; color: #e8e8e8; }
-    .lede, .book p { color: #aaa; }
-    .book { border-color: #333; }
-    .book .description { color: #ccc; }
-    .book h2 { color: #6cc08f; }
-  }`;
+const BRAND = (name) => `<a class="avb-logo" href="/" aria-label="${name} home">Av<span class="avb-ai">ai</span>laBooks<span class="avb-tld">.org</span></a>`;
 
-function page(title, body) {
+const HEAD = `<meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="/assets/landing/landing.css">`;
+
+const HEADER = `<header class="site-header">
+  <div class="wrap">
+    ${BRAND("AvailaBooks.org")}
+    <nav class="site-nav" aria-label="Main">
+      <a href="/#catalog">Catalog</a>
+      <a class="nav-optional" href="/#write">Write a book</a>
+      <a class="nav-sign-in" href="https://author.availabooks.org">Author Tools</a>
+    </nav>
+  </div>
+</header>`;
+
+const FOOTER = `<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-brand">
+      <a class="avb-logo" href="/" aria-label="AvailaBooks home">Av<span class="avb-ai">ai</span>laBooks</a>
+      <span>Free textbooks · © ${new Date().getUTCFullYear()}</span>
+    </div>
+    <nav aria-label="Footer">
+      <a href="/#catalog">Catalog</a>
+      <a href="/#write">Write a book</a>
+      <a href="https://author.availabooks.org">Author Tools</a>
+      <a href="mailto:support@availabooks.com">Contact us</a>
+    </nav>
+  </div>
+</footer>`;
+
+function page(title, main, { description, home = false } = {}) {
+  const meta = home
+    ? `<meta name="description" content="${escapeHtml(description)}">
+<meta property="og:title" content="AvailaBooks.org">
+<meta property="og:description" content="${escapeHtml(description)}">
+<meta property="og:type" content="website">
+<meta property="og:url" content="${ORIGIN}/">
+<meta property="og:image" content="${ORIGIN}/assets/landing/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+`
+    : "";
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
-<style>${STYLE}
-</style>
+${meta}${HEAD}
 </head>
 <body>
-${body}
+${HEADER}
+<main>
+${main}
+</main>
+${FOOTER}
 </body>
 </html>
 `;
 }
 
 function bookCard(book) {
-  const meta = [book.authors?.join(", "), book.subject, book.chapters ? `${book.chapters} chapters` : null]
-    .filter(Boolean)
-    .map(escapeHtml)
-    .join(" · ");
-  const description = book.description ? `\n  <p class="description">${escapeHtml(book.description)}</p>` : "";
-  return `<a class="book" href="/${escapeHtml(book.slug)}/">
-  <h2>${escapeHtml(book.title || book.slug)}</h2>${meta ? `\n  <p>${meta}</p>` : ""}${description}
-</a>`;
+  const chapters = book.chapters ? `${book.chapters} chapters` : "";
+  const authors = book.authors?.length ? `\n      <p class="book-authors">${escapeHtml(book.authors.join(", "))}</p>` : "";
+  const description = book.description ? `\n      <p class="book-description">${escapeHtml(book.description)}</p>` : "";
+  return `    <a class="book" href="/${escapeHtml(book.slug)}/">
+      <span class="book-spine" aria-hidden="true"></span>
+      <span class="book-body">
+      <h4 class="book-title">${escapeHtml(book.title || book.slug)}</h4>${authors}${description}
+      <span class="book-meta"><span>${chapters}</span><span class="book-read">Read free <span aria-hidden="true">→</span></span></span>
+      </span>
+    </a>`;
 }
 
+// Shelf banners, by the shelf's subject (lowercase). Other subjects get a shelf with no banner.
+const SHELF_BANNERS = {
+  business: "shelf-business",
+  "data and programming": "shelf-data",
+  "history interpretation": "shelf-history",
+  "primary sources": "shelf-sources",
+};
+const OTHER_SHELF = "More books";
+
+/** Books grouped by their subject, in the order subjects first appear alphabetically, with unlabelled books last. */
+function shelves(books) {
+  const groups = new Map();
+  for (const book of [...books].sort(byTitle)) {
+    const subject = (book.subject || "").trim() || OTHER_SHELF;
+    if (!groups.has(subject)) groups.set(subject, []);
+    groups.get(subject).push(book);
+  }
+  return [...groups].sort(([a], [b]) => (a === OTHER_SHELF) - (b === OTHER_SHELF) || a.localeCompare(b, "en", { sensitivity: "base" }));
+}
+
+function shelf([subject, books]) {
+  const banner = SHELF_BANNERS[subject.toLowerCase()];
+  const bannerHtml = banner ? `\n    <div class="shelf-banner" style="--banner: url('/assets/landing/${banner}.jpg')" aria-hidden="true"></div>` : "";
+  return `  <div class="shelf">${bannerHtml}
+    <h3 class="shelf-title">${escapeHtml(subject)}</h3>
+    <div class="shelf-books">
+${books.map(bookCard).join("\n")}
+    </div>
+  </div>`;
+}
+
+const HOME_DESCRIPTION = "Free textbooks you read in the browser, with exercises built into the page. Authors write them with their own AI.";
+
 export function renderHome(books) {
-  const cards = [...books].sort(byTitle).map(bookCard).join("\n");
+  const count = books.length;
+  const shelvesHtml = count ? [...shelves(books)].map(shelf).join("\n") : '<p class="catalog-empty">No books are published yet.</p>';
   return page(
-    "AvailaBooks — free online textbooks",
-    `<h1>AvailaBooks</h1>
-<p class="lede">Free online textbooks.</p>
-${cards || "<p>No books are published yet.</p>"}`,
+    "AvailaBooks.org — free textbooks to read and practice in",
+    `<section class="hero">
+  <div class="wrap">
+    <div>
+      <p class="hero-mark"><span class="avb-logo" role="img" aria-label="AvailaBooks.org">Av<span class="avb-ai">ai</span>laBooks<span class="avb-tld">.org</span></span></p>
+      <h1>Free textbooks you read and practice in.</h1>
+      <p class="hero-sub">Every AvailaBooks title is free to read in your browser, with no account and no access code. Exercises sit right in the chapters, so you practice as you read.</p>
+      <div class="actions">
+        <a class="btn" href="#catalog">Browse the free books</a>
+        <a class="btn btn-secondary" href="#write">Write your own</a>
+      </div>
+    </div>
+    <div class="page" aria-hidden="true">
+      <div class="page-chapter">Chapter 4 · Retrieving Data</div>
+      <div class="page-title">Your first SELECT</div>
+      <p class="page-text">A query names the columns you want and the table they live in. Add a WHERE clause to keep only the rows that match.</p>
+      <div class="exercise">
+        <div class="exercise-head"><span>Try it</span><span class="exercise-run">Run</span></div>
+<pre><b>SELECT</b> title, author
+<b>FROM</b>   books
+<b>WHERE</b>  price = 0;</pre>
+        <div class="exercise-result">Correct. 3 rows returned</div>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="features" aria-label="What AvailaBooks offers">
+  <div class="wrap">
+    <div class="feature">
+      <div class="feature-mark" aria-hidden="true">1</div>
+      <h3>Free to read</h3>
+      <p>The full text of every book is on the open web. There's no paywall, no access code and no sign-in.</p>
+    </div>
+    <div class="feature">
+      <div class="feature-mark" aria-hidden="true">2</div>
+      <h3>Practice in the page</h3>
+      <p>Write code and check your answers right inside the chapter. Your work stays in your own browser. Some books include audio, too.</p>
+    </div>
+    <div class="feature">
+      <div class="feature-mark" aria-hidden="true">3</div>
+      <h3>Written with your own AI</h3>
+      <p>Authors draft their books with the AI assistant they already use, then publish them here for free.</p>
+    </div>
+  </div>
+</section>
+<section class="catalog" id="catalog">
+  <div class="wrap">
+    <div class="section-head">
+      <div>
+        <h2>The catalog</h2>
+        <p class="section-lead">Every book here is free to read.</p>
+      </div>
+      ${count ? `<span class="catalog-count">${count} free ${count === 1 ? "book" : "books"}</span>` : ""}
+    </div>
+${shelvesHtml}
+  </div>
+</section>
+<section class="write" id="write">
+  <div class="wrap">
+    <div>
+      <p class="label">Free for authors</p>
+      <h2>Write your own book</h2>
+      <p class="section-lead">If you know your subject, AI can do much of the work of drafting a textbook. Author Tools turns your chapters into a real book and publishes it here.</p>
+      <ul class="write-points">
+        <li><strong>Draft with your own AI.</strong> Turn your lecture notes into a table of contents and a first draft in a day or two.</li>
+        <li><strong>Preview before you publish.</strong> Stage a review copy, read it as your students will, then publish.</li>
+        <li><strong>Sign in with useMyCloud.</strong> Your books and your account stay yours.</li>
+      </ul>
+      <div class="actions">
+        <a class="btn" href="https://author.availabooks.org">Open Author Tools</a>
+      </div>
+    </div>
+  </div>
+</section>`,
+    { description: HOME_DESCRIPTION, home: true },
   );
 }
 
 export function renderNotFound() {
   return page(
     "Page not found — AvailaBooks",
-    `<h1>Page not found</h1>
-<p>That page isn't on AvailaBooks. <a href="/">See all books</a>.</p>`,
+    `<section class="hero"><div class="wrap">
+<div>
+<h1>Page not found</h1>
+<p class="hero-sub">That page isn't on AvailaBooks.</p>
+<div class="actions"><a class="btn" href="/">See all books</a></div>
+</div>
+</div></section>`,
   );
 }

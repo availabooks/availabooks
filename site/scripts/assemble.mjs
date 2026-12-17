@@ -386,6 +386,8 @@ async function main() {
   for (const [version, dir] of Object.entries(SYSTEM_DIRS)) copyTree(dir, path.join(args.out, version));
   // The chapter-writing rules, linked from books' AGENTS.md.
   fs.copyFileSync(path.join(RUNTIME, "authoring-chapters.md"), path.join(args.out, "authoring-chapters.md"));
+  // The home page's styles and images.
+  copyTree(path.join(SITE_ROOT, "assets"), path.join(args.out, "assets"));
   fs.writeFileSync(path.join(args.out, "index.html"), renderHome(listed));
   fs.writeFileSync(path.join(args.out, "404.html"), renderNotFound());
   fs.writeFileSync(path.join(args.out, "catalog.json"), JSON.stringify(publicCatalog(listed), null, 2));
