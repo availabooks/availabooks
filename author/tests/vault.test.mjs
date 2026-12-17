@@ -223,3 +223,16 @@ test("a book's website record is kept by repository, and a malformed one reads a
   assert.equal(await vault.loadBookSite("alice/other"), null);
   assert.equal(bookKey("a.b/c_d-e"), "a.b~c_d-e");
 });
+
+test("hubHasChannels asks a hub's /version before connecting: features.channel, or null when it can't", async () => {
+  const { cloud } = fakeCloud({ connected: false });
+  const answer = (body, init) => async (url) => {
+    assert.equal(url, "https://cloud-hub.alice.workers.dev/version");
+    return new Response(JSON.stringify(body), init);
+  };
+  const ask = (fetchImpl) => createVault(cloud, { fetchImpl }).hubHasChannels("https://cloud-hub.alice.workers.dev/");
+  assert.equal(await ask(answer({ version: "0.50.0", features: { channel: true } })), true);
+  assert.equal(await ask(answer({ version: "0.26.0", features: { data: true } })), false);
+  assert.equal(await ask(answer({}, { status: 500 })), null);
+  assert.equal(await ask(async () => { throw new Error("offline"); }), null);
+});

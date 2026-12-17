@@ -31,6 +31,7 @@ import { mergeIntoManuscript, withNarrationOn } from "./publish.js";
 import { stepList } from "./steps.js";
 import { readDeepLink, withoutDeepLink } from "./deep-link.js";
 import { answerPreviewRequests, channelNamesFor } from "./assistant-channel.js";
+import { createChannelHubs } from "./channel-hubs.js";
 import { createAiConnect } from "./views/ai-connect.js";
 import { createDraftFlow } from "./views/drafts.js";
 import { AI_EDITED, AI_FOCUS, announce as announceAi, aiHeardAt, bus as aiBus, cleanAiName, connectedAiName, describeAiMessage } from "./ai-presence.js";
@@ -41,9 +42,6 @@ const TOKEN_KEY = "author-tools.token";
 const BOOK_CACHE_KEY = "author-tools.books.v2";
 const LAST_REPO_KEY = "author-tools.lastRepo";
 const LAST_BRANCH_KEY = "author-tools.lastBranch"; // JSON: repo -> branch
-// The hub this browser connected with the "channel" scope. Connecting to it again asks for that scope
-// again, because a connection without it closes the page's channels.
-const CHANNEL_HUB_KEY = "author-tools.channelHub";
 const OPEN_STEPS_KEY = "author-tools.openSteps";
 // The steps that need a chosen book.
 const BOOK_STEPS = ["configure", "publish", "audio"];
@@ -442,6 +440,9 @@ function renderLogSummary() {
 // ---------------------------------------------------------------------------
 
 const vault = createVault();
+// The clouds signing in asks for the "channel" scope on: a connection without it closes the page's channels, and
+// the author's AI loses sight of this page (js/channel-hubs.js).
+const channelHubs = createChannelHubs({ storage: localStorage, hasChannels: (origin) => vault.hubHasChannels(origin) });
 
 /** A token an earlier version kept in this browser, or null. */
 function storedToken() {
@@ -555,6 +556,7 @@ function showSignIn() {
   connectStatus("");
   state.loadingRepos = false;
   $("cloud-hub").value = vault.lastHub;
+  channelHubs.check(vault.lastHub); // ahead of the click, which can't wait for it
   $("user-box").hidden = true;
   $("user-box").open = false;
   $("sign-in").hidden = false;
@@ -709,7 +711,7 @@ $("cloud-form").addEventListener("submit", (event) => {
   // connect() opens a pop-up, so it runs first, straight from the click.
   const hub = $("cloud-hub").value.trim();
   vault
-    .connect(hub, { channels: wantChannels(hub) })
+    .connect(hub, { channels: channelHubs.wants(hub || vault.lastHub) })
     .then(signInAfterConnect)
     .catch((err) => {
       if (state.gh) return; // signed in; something after that failed and has said so
@@ -717,6 +719,14 @@ $("cloud-form").addEventListener("submit", (event) => {
       showCloudError(vaultMessage(err));
     });
 });
+
+// Asks the cloud being typed whether it has channels, so the sign-in click knows whether to ask for them.
+let hubCheckTimer = 0;
+$("cloud-hub").addEventListener("input", () => {
+  clearTimeout(hubCheckTimer);
+  hubCheckTimer = setTimeout(() => channelHubs.check($("cloud-hub").value.trim()), 300);
+});
+$("cloud-hub").addEventListener("change", () => channelHubs.check($("cloud-hub").value.trim()));
 
 // The token step's way back: connect a different cloud instead.
 $("token-box-other-cloud").addEventListener("click", async () => {
@@ -1349,6 +1359,7 @@ async function describeView() {
 async function startAssistant() {
   if (stopAssistant || assistantStarting || !vault.connected) return renderAssistant();
   if (!vault.canUseChannels) return renderAssistant();
+  channelHubs.remember(vault.lastHub); // allowed here, so signing in again (in this browser) keeps it
   assistantStarting = true;
   try {
     // The package as CODE installs it, then the owner's own build of it (channelNamesFor): the first this cloud has.
@@ -1439,22 +1450,13 @@ async function renderAssistant() {
   aiConnect.render();
 }
 
-/** Whether connecting to this hub should ask for the "channel" scope (see CHANNEL_HUB_KEY). */
-function wantChannels(hubInput) {
-  const hub = localStorage.getItem(CHANNEL_HUB_KEY);
-  if (!hub) return false;
-  const name = String(hubInput || "").trim().replace(/\/+$/, "");
-  if (!name) return hub === vault.lastHub;
-  return hub === name || hub === `https://${name}` || hub.includes(`.${name}.`);
-}
-
 /** Connects again with the channel scope, so the author's AI can reach this page; errors show in `errorEl`. */
 function allowAssistant(errorEl) {
   errorEl.textContent = "";
   vault
     .connect(vault.lastHub, { channels: true })
     .then(() => {
-      localStorage.setItem(CHANNEL_HUB_KEY, vault.lastHub);
+      channelHubs.remember(vault.lastHub);
       return startAssistant();
     })
     .catch((err) => {
@@ -1469,7 +1471,7 @@ $("watch-connect-form").addEventListener("submit", (event) => {
   vault
     .connect($("watch-hub").value.trim(), { channels: true })
     .then(async () => {
-      localStorage.setItem(CHANNEL_HUB_KEY, vault.lastHub);
+      channelHubs.remember(vault.lastHub);
       return startAssistant();
     })
     .catch((err) => {
