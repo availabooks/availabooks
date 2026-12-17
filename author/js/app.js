@@ -34,6 +34,7 @@ import { PACKAGE_ID, answerPreviewRequests, channelNamesFor, packageIdFor, sendK
 import { createAppOffer } from "./app-offer.js";
 import { createChannelHubs } from "./channel-hubs.js";
 import { createPageControl } from "./page-control.js";
+import { pageHtml } from "./page-html.js";
 import { createAiConnect } from "./views/ai-connect.js";
 import { createDraftFlow } from "./views/drafts.js";
 import { AI_EDITED, AI_FOCUS, announce as announceAi, aiHeardAt, bus as aiBus, cleanAiName, connectedAiName, describeAiMessage } from "./ai-presence.js";
@@ -1445,10 +1446,14 @@ async function startAssistant() {
         },
         log,
         // What the author is viewing, when the AI asks (its current_view tool).
-        describe: async (ai, { controls = false } = {}) => {
-          noteAiContact(controls ? "Looked at what you're viewing and the controls on screen" : "Looked at what you're viewing", ai);
+        describe: async (ai, { controls = false, html = false, htmlFrom = 0 } = {}) => {
+          noteAiContact(
+            html ? "Read this page's HTML" : controls ? "Looked at what you're viewing and the controls on screen" : "Looked at what you're viewing",
+            ai,
+          );
           const view = await describeView();
           if (controls) view.controls = pageControl.listControls();
+          if (html) Object.assign(view, pageHtml(document, { from: htmlFrom }));
           return view;
         },
         // Using a control on this page as the author would (its use_page tool).

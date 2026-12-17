@@ -93,12 +93,30 @@ test("a tab Chrome unloaded or paused is named as such, not waited on", async ()
   assert.match(voicewave.error, /Open VoiceWave/);
 });
 
-test("a tab that never answers gives up after 15 s with a reason", { timeout: 25000 }, async () => {
+test("a tab that runs nothing gives up after 5 s and says to reload it", { timeout: 15000 }, async () => {
   globalThis.chrome.tabs.query = async () => [{ id: 8, url: "https://space.voicewave.ai/tts" }];
   globalThis.chrome.scripting = { executeScript: () => new Promise(() => {}) };
   const started = Date.now();
   const voicewave = (await ask({ type: "status" })).result.providers[0];
   assert.equal(voicewave.code, "no_answer");
-  assert.match(voicewave.error, /didn't answer within 15 s/);
+  assert.match(voicewave.error, /didn't run the helper .* within 5 s.*Reload/);
+  assert.ok(Date.now() - started < 10000);
+});
+
+test("a voice list that never comes back gives up after 15 s and names the request", { timeout: 25000 }, async () => {
+  globalThis.chrome.tabs.query = async () => [{ id: 8, url: "https://space.voicewave.ai/tts" }];
+  const injected = [];
+  globalThis.chrome.scripting = {
+    executeScript: (details) => {
+      injected.push(details);
+      // The quick look answers; the voice list request hangs.
+      return injected.length === 1 ? Promise.resolve([{ result: { readyState: "complete" } }]) : new Promise(() => {});
+    },
+  };
+  const started = Date.now();
+  const voicewave = (await ask({ type: "status" })).result.providers[0];
+  assert.equal(voicewave.code, "no_answer");
+  assert.match(voicewave.error, /voice list \(https:\/\/space\.voicewave\.ai\/voices\) didn't come back within 15 s/);
+  assert.ok(injected.every((details) => details.injectImmediately === true));
   assert.ok(Date.now() - started < 20000);
 });
