@@ -677,9 +677,14 @@
               </div>
               <details id="voice-chooser">
                 <summary>Choose voices</summary>
+                <!-- One button per voice service the Narration Helper reaches; the list below is that service's. -->
+                <div class="voice-service-row">
+                  <span class="voice-service-label">Voice service</span>
+                  <div id="voice-provider" class="mode-switch" role="group" aria-label="Voice service"></div>
+                </div>
                 <div class="clip-tools voice-filters">
-                  <select id="voice-provider" aria-label="Voice service"></select>
                   <input id="voice-find" type="search" placeholder="Find a voice" />
+                  <select id="voice-language" aria-label="Language" hidden></select>
                   <label class="check small"><input id="voice-male" type="checkbox" checked /> Male</label>
                   <label class="check small"><input id="voice-female" type="checkbox" checked /> Female</label>
                 </div>

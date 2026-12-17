@@ -480,6 +480,24 @@ main {
   margin: 0.5rem 0;
 }
 
+/* Choose voices: which service's voices the list shows (one button each). */
+.voice-service-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.7rem;
+  margin: 0.6rem 0 0.3rem;
+}
+
+.voice-service-label {
+  font-weight: 600;
+}
+
+#voice-language {
+  font: inherit;
+  max-width: 14rem;
+}
+
 #voice-speed {
   width: 5rem;
   font: inherit;

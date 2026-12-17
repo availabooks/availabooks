@@ -83,6 +83,7 @@ export function createAudioPanel(app) {
     speed: null,
     library: new Map(), // provider id -> { voices: object[] | null, loading: boolean, error: string | null }
     chooserProvider: null,
+    chooserLanguage: new Map(), // provider id -> the language its list shows ("" = all)
   };
 
   // ----- The book's clips ---------------------------------------------------------
@@ -990,14 +991,32 @@ export function createAudioPanel(app) {
     return state.library.get(provider)?.voices?.find((entry) => String(entry.id) === id) || null;
   }
 
+  /** "English - US", "English (UK)" → "English": the language filter groups a language's accents together. */
+  const baseLanguage = (language) => String(language || "").split(/\s*[-–(]/)[0].trim();
+
   function renderChooser() {
     const providers = listProviders();
-    const select = $("voice-provider");
-    if (!providers.some((provider) => provider.id === state.chooserProvider)) state.chooserProvider = providers[0]?.id || null;
-    select.innerHTML = "";
-    for (const provider of providers) select.append(new Option(`${provider.name}${provider.signedIn ? "" : " (not signed in)"}`, provider.id));
-    select.value = state.chooserProvider || "";
-    select.hidden = providers.length < 2;
+    if (!providers.some((provider) => provider.id === state.chooserProvider)) {
+      // Open on the service of the voice in use, so its list shows what's chosen.
+      const using = [state.voices.body, state.voices.heading].map((voice) => voice && splitVoice(voice).provider);
+      state.chooserProvider = using.find((id) => providers.some((provider) => provider.id === id)) || providers[0]?.id || null;
+    }
+    const switcher = $("voice-provider");
+    switcher.replaceChildren(
+      ...providers.map((provider) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        const count = state.library.get(provider.id)?.voices?.length;
+        button.textContent = `${provider.name}${typeof count === "number" ? ` (${count})` : ""}`;
+        button.setAttribute("aria-pressed", String(provider.id === state.chooserProvider));
+        if (!provider.signedIn) button.title = `Not signed in to ${provider.name}`;
+        button.addEventListener("click", () => {
+          state.chooserProvider = provider.id;
+          renderChooser();
+        });
+        return button;
+      }),
+    );
     if (!$("voice-chooser").open || !state.chooserProvider) return;
     const library = state.library.get(state.chooserProvider);
     if (!library) {
@@ -1006,13 +1025,30 @@ export function createAudioPanel(app) {
     }
     const status = $("voice-status");
     const list = $("voice-list");
+    const languagePick = $("voice-language");
     list.innerHTML = "";
-    if (library.loading) return void (status.textContent = "Loading the voices…");
-    if (library.error) return void (status.textContent = `Couldn't list the voices: ${library.error}`);
+    if (library.loading) {
+      languagePick.hidden = true;
+      return void (status.textContent = `Loading ${getProvider(state.chooserProvider)?.name || "the service"}'s voices…`);
+    }
+    if (library.error) {
+      languagePick.hidden = true;
+      return void (status.textContent = `Couldn't list the voices: ${library.error}`);
+    }
+    // A language filter when the service says each voice's language (Revoicer, HyperVoice): English first, by default.
+    const languages = [...new Set(library.voices.map((entry) => baseLanguage(entry.language)).filter(Boolean))].sort(
+      (a, b) => (a === "English" ? -1 : b === "English" ? 1 : a.localeCompare(b)),
+    );
+    if (!state.chooserLanguage.has(state.chooserProvider)) state.chooserLanguage.set(state.chooserProvider, languages.includes("English") ? "English" : "");
+    const language = state.chooserLanguage.get(state.chooserProvider);
+    languagePick.replaceChildren(new Option("All languages", ""), ...languages.map((name) => new Option(name, name)));
+    languagePick.value = language;
+    languagePick.hidden = languages.length < 2;
     const find = $("voice-find").value.trim().toLowerCase();
     const male = $("voice-male").checked;
     const female = $("voice-female").checked;
     const shown = library.voices.filter((entry) => {
+      if (language && baseLanguage(entry.language) !== language) return false;
       if (find && !String(entry.name || entry.id).toLowerCase().includes(find)) return false;
       if (entry.gender === "male" && !male) return false;
       if (entry.gender === "female" && !female) return false;
@@ -1138,8 +1174,8 @@ export function createAudioPanel(app) {
     renderVoicesCard();
   });
   $("voice-chooser").addEventListener("toggle", () => renderChooser());
-  $("voice-provider").addEventListener("change", () => {
-    state.chooserProvider = $("voice-provider").value;
+  $("voice-language").addEventListener("change", () => {
+    state.chooserLanguage.set(state.chooserProvider, $("voice-language").value);
     renderChooser();
   });
   for (const id of ["voice-find", "voice-male", "voice-female"]) $(id).addEventListener("input", () => renderChooser());
