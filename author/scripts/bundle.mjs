@@ -2,8 +2,6 @@
 // committed; the deploy workflow runs this):
 //   gen/worker.js         the build worker with the build library and its npm
 //                         dependencies bundled in (workers can't use import maps);
-//   gen/remark.js         the remark converter (build/remark/), which the worker
-//                         loads only when ?converter=remark asks for it;
 //   gen/instructions.json ../instructions/ (skill, new book, workflows) as one
 //                         file, the "bundle" js/instructions.js works from;
 //   gen/templates/{dev,stable}.html  the page templates, used when the live ones
@@ -66,27 +64,14 @@ async function main() {
     platform: "browser",
     target: "es2022",
     outfile: join(gen, "worker.js"),
-    sourcemap: true,
-    minify: true,
-    logLevel: "warning",
-  });
-  console.log("Wrote gen/worker.js");
-
-  await build({
-    entryPoints: [join(repo, "build", "remark", "index.js")],
-    bundle: true,
-    format: "esm",
-    platform: "browser",
-    target: "es2022",
-    outfile: join(gen, "remark.js"),
-    // It runs in the worker, which has no DOM: packages' "worker" builds, not their "browser" ones
-    // (micromark's entity decoding uses document in its browser build).
+    // A worker has no DOM: packages' "worker" builds, not their "browser" ones (micromark's entity
+    // decoding uses document in its browser build).
     conditions: ["worker"],
     sourcemap: true,
     minify: true,
     logLevel: "warning",
   });
-  console.log("Wrote gen/remark.js");
+  console.log("Wrote gen/worker.js");
 
   writeFileSync(join(gen, "instructions.json"), `${JSON.stringify(instructionsBundle())}\n`);
   console.log("Wrote gen/instructions.json");

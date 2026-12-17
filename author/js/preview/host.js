@@ -17,24 +17,6 @@ const appBase = new URL("../../", import.meta.url);
 
 // ----- The build worker -----------------------------------------------------------
 
-const CONVERTER_KEY = "author-tools.converter";
-
-/**
- * Which converter turns chapters into HTML: "pandoc", or "remark" for the trial of
- * docs/remark-plan.md's Phase 3. `?converter=remark` in the address turns it on in this
- * browser, and `?converter=pandoc` turns it off. It's remembered (app.js reads the address
- * when the app loads), because signing in comes back to an address without it.
- */
-export function converterName() {
-  try {
-    const asked = new URLSearchParams(location.search).get("converter");
-    if (asked === "remark") localStorage.setItem(CONVERTER_KEY, asked);
-    else if (asked === "pandoc") localStorage.removeItem(CONVERTER_KEY);
-    return localStorage.getItem(CONVERTER_KEY) === "remark" ? "remark" : "pandoc";
-  } catch {
-    return "pandoc";
-  }
-}
 
 let worker = null;
 let nextId = 1;
@@ -84,14 +66,13 @@ export function runBuild({ source, template, slug, target, clips, buildTexts }, 
       target,
       clips: clips || {},
       source: { repository: source.repo, commit: source.commitSha },
-      converter: converterName(),
       ...(buildTexts ? { buildTexts } : {}),
     });
   });
 }
 
 /**
- * One pandoc conversion in the worker, for editing in the preview: edited HTML to markdown (to: "markdown"),
+ * One conversion in the worker, for editing in the preview: edited HTML to markdown (to: "markdown"),
  * or markdown to HTML (to: "html").
  * @returns {Promise<string>}
  */
@@ -99,7 +80,7 @@ export function convertText(to, text) {
   const id = nextId++;
   return new Promise((resolve, reject) => {
     calls.set(id, { resolve: (data) => resolve(data.text), reject, progress: () => {} });
-    buildWorker().postMessage({ type: "convert", id, from: to === "markdown" ? "html" : "markdown", to, text, converter: converterName() });
+    buildWorker().postMessage({ type: "convert", id, to, text });
   });
 }
 

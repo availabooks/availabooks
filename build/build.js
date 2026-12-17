@@ -5,8 +5,8 @@
 //
 // Ported from book-tools' author/core/staticSite.js. What changed:
 //   - files in, files out: no file system, no child processes;
-//   - pandoc is pandoc.wasm, and figures are numbered by pandoc/figures-lua.js
-//     instead of pandoc-crossref;
+//   - markdown is converted by remark (remark/index.js), which writes the HTML
+//     pandoc and pandoc-crossref did, figures numbered included;
 //   - spoken tutor lines are not recorded during the build (that needed
 //     edge-tts): a line whose clip is on the audio branch plays it, and one
 //     without plays silently on its estimated time, and is reported;
@@ -43,7 +43,7 @@ import {
 } from "./html.js";
 import { buildTocHtml, buildBookJson } from "./toc.js";
 import { encryptAssessmentDoc } from "./assessmentCrypto.js";
-import { BUILD_VERSION, PANDOC_VERSION } from "./version.js";
+import { BUILD_VERSION, CONVERTER } from "./version.js";
 
 /** Where availabooks.org serves the system files (/dev/, /stable/) every page loads. */
 export const SYSTEM_FILES_ORIGIN = "https://availabooks.org";
@@ -159,7 +159,6 @@ export function catalogEntryFor(config) {
  * @typedef {object} BuildOptions
  * @property {import("./book.js").BookFiles} book - The book's source files.
  * @property {object} config - Its parsed config.json.
- * @property {import("./pandoc.js").Pandoc} pandoc
  * @property {string} template - The text of templateUrlFor(config).
  * @property {string} slug - The book's slug: its address on availabooks.org and
  *   the namespace of its clip ids. config.appSlug, or the repository's name.
@@ -190,7 +189,7 @@ export function catalogEntryFor(config) {
  * @returns {Promise<BuiltSite>}
  */
 export async function buildBook(options) {
-  const { book, config, pandoc, template, slug, target = "pages", clips = {}, source = {}, log = () => {} } = options;
+  const { book, config, template, slug, target = "pages", clips = {}, source = {}, log = () => {} } = options;
   if (!template) throw new Error("buildBook needs the page template's text.");
   if (!slug) throw new Error("buildBook needs the book's slug.");
 
@@ -229,7 +228,7 @@ export async function buildBook(options) {
     const prefix = flat ? "" : `${versionName}/`;
     const result = await buildOneVersion({
       book, config, templateHtml, prefix, versionName, allVersionNames, systemVersion, systemFilesBase, slug, clips, audio,
-      site, log, warn, pandoc,
+      site, log, warn,
     });
     site.chapterCount += result.chapterCount;
   }
@@ -263,7 +262,7 @@ export async function buildBook(options) {
     `${JSON.stringify(
       {
         build: BUILD_VERSION,
-        pandoc: PANDOC_VERSION,
+        converter: CONVERTER,
         builtAt: new Date().toISOString(),
         slug,
         target,
@@ -282,7 +281,7 @@ export async function buildBook(options) {
 async function buildOneVersion(ctx) {
   const {
     book, config, templateHtml, prefix, versionName, allVersionNames, systemVersion, systemFilesBase, slug, clips, audio,
-    site, log, warn, pandoc,
+    site, log, warn,
   } = ctx;
   const chapterLabel = config.chapterLabel || "Chapter";
   const versionChapters = config.versions[versionName].chapters || [];
@@ -314,7 +313,7 @@ async function buildOneVersion(ctx) {
       ? chapterDisplayNumber(chapter, versionChapters)
       : Number(chapterNumberFromFilename(chapter.filename));
     log(`Building ${prefix}${chapter.filename} from chapters/${base}.md`);
-    const rawHtml = localChapterHtml(book, base, chapterNumber, pandoc);
+    const rawHtml = localChapterHtml(book, base, chapterNumber);
     const stripped = removeDivsWithAnyClass(rawHtml, otherVersionNames);
     const linked = rewriteBookLinks(stripped, chapterLabel, versionChapters);
     built.push({ chapter, base, html: linked });

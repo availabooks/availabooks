@@ -3,31 +3,24 @@
 // tests/fixtures/expected/ is what book-tools' staticSite.js (native pandoc +
 // pandoc-crossref) built from tests/fixtures/book/ with
 // tests/fixtures/template.html, so these tests hold the new build to the
-// pages books were published with. Needs vendor/pandoc/pandoc.wasm
-// (npm run fetch-pandoc -w build).
+// pages books were published with. Since 2.0.0 the build converts with remark
+// (remark/index.js), which still builds them exactly.
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BookFiles, buildBook, checkBook, clipIdsInHtml, readConfig } from "../index.js";
-import { convertMarkdownToHtml } from "../pandoc.js";
+import { markdownToHtml } from "../remark/index.js";
 import { sha1Hex } from "../sha1.js";
-import { readBookFolder, loadLocalPandoc } from "../scripts/build-local.mjs";
+import { readBookFolder } from "../scripts/build-local.mjs";
 import { compareSites } from "../scripts/compare-sites.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = join(here, "fixtures");
-const wasm = join(here, "..", "vendor", "pandoc", "pandoc.wasm");
-const skip = existsSync(wasm) || process.env.BUILD_CONVERTER === "remark" ? false : "vendor/pandoc/pandoc.wasm is missing: run npm run fetch-pandoc";
 
-// BUILD_CONVERTER=remark runs every test with the remark converter (build/remark/)
-// in pandoc's place, as docs/remark-plan.md's Phase 2 asks.
-const CONVERTER = process.env.BUILD_CONVERTER || "pandoc";
-let pandocPromise = null;
-const pandoc = () => (pandocPromise ??= CONVERTER === "remark" ? import("../remark/index.js").then((m) => m.createRemarkPandoc()) : loadLocalPandoc());
 
 function writeSite(site, book) {
   const dir = mkdtempSync(join(tmpdir(), "availabooks-build-"));
@@ -47,17 +40,17 @@ test("sha1 matches Node's", async () => {
   }
 });
 
-test("the figure filter matches pandoc-crossref", { skip }, async () => {
+test("the figure filter matches pandoc-crossref", async () => {
   const markdown = readFileSync(join(fixtures, "figures.md"), "utf8");
   const expected = readFileSync(join(fixtures, "figures.crossref.html"), "utf8");
-  assert.equal(convertMarkdownToHtml(await pandoc(), markdown, 3), expected);
+  assert.equal(markdownToHtml(markdown, { chapterNumber: 3 }), expected);
 });
 
-test("clip-order.json lists every clip once, chapter by chapter, in reading order with its words", { skip }, async () => {
+test("clip-order.json lists every clip once, chapter by chapter, in reading order with its words", async () => {
   const book = readBookFolder(join(fixtures, "book"));
   const config = readConfig(book);
   const site = await buildBook({
-    book, config, pandoc: await pandoc(), slug: "fixture", target: "availabooks", source: { commit: "abc1234" },
+    book, config, slug: "fixture", target: "availabooks", source: { commit: "abc1234" },
     template: readFileSync(join(fixtures, "template.html"), "utf8"),
   });
   const order = JSON.parse(site.files.get("clip-order.json"));
@@ -89,11 +82,11 @@ test("clip-order.json lists every clip once, chapter by chapter, in reading orde
   assert.match(order.chapters[0].clips[0].text, new RegExp(order.chapters[0].title.split(":").pop().trim()));
 });
 
-test("builds the fixture book exactly as the old builder did", { skip }, async () => {
+test("builds the fixture book exactly as the old builder did", async () => {
   const book = readBookFolder(join(fixtures, "book"));
   const config = readConfig(book);
   const site = await buildBook({
-    book, config, pandoc: await pandoc(), slug: "fixture", target: "availabooks",
+    book, config, slug: "fixture", target: "availabooks",
     template: readFileSync(join(fixtures, "template.html"), "utf8"),
   });
   const dir = writeSite(site, book);
@@ -111,14 +104,14 @@ test("builds the fixture book exactly as the old builder did", { skip }, async (
   assert.equal(site.clips.size, 0, "an availabooks.org build serves no clips itself");
 });
 
-test("a Pages build serves the recorded clips itself", { skip }, async () => {
+test("a Pages build serves the recorded clips itself", async () => {
   const book = readBookFolder(join(fixtures, "book"));
   const config = readConfig(book);
   const template = readFileSync(join(fixtures, "template.html"), "utf8");
-  const first = await buildBook({ book, config, pandoc: await pandoc(), slug: "fixture", target: "availabooks", template });
+  const first = await buildBook({ book, config, slug: "fixture", target: "availabooks", template });
   const recorded = first.missingClips.slice(0, 3);
   const clips = Object.fromEntries(recorded.map((id) => [id, { bytes: 4800, ms: 900 }]));
-  const site = await buildBook({ book, config, pandoc: await pandoc(), slug: "fixture", target: "pages", template, clips });
+  const site = await buildBook({ book, config, slug: "fixture", target: "pages", template, clips });
   assert.deepEqual([...site.clips.values()].sort(), [...recorded].sort());
   for (const path of site.clips.keys()) assert.match(path, /^audio\/[0-9a-z-]+\.mp3$/);
   assert.equal(site.missingClips.length, first.missingClips.length - recorded.length);
@@ -126,14 +119,14 @@ test("a Pages build serves the recorded clips itself", { skip }, async () => {
   assert.match(site.files.get("full/1.html"), /<meta name="availabooks-clip-base" content="\.\.\/audio\/">/);
 });
 
-test("check reports broken references with their lines", { skip }, async () => {
+test("check reports broken references with their lines", async () => {
   const files = readBookFolder(join(fixtures, "book")).files;
   const broken = new Map(files);
   broken.set(
     "chapters/02-figures.md",
     "## A\n\nSee [@fig:nope].\n\n![Gone](images/missing.png)\n\nTo [nowhere](no-such-chapter){.book-link}.\n\n# Not allowed\n",
   );
-  const report = checkBook(new BookFiles(broken), { pandoc: await pandoc() });
+  const report = checkBook(new BookFiles(broken));
   const rules = report.problems.filter((p) => p.file === "chapters/02-figures.md").map((p) => `${p.rule}@${p.line}`);
   assert.ok(rules.includes("figure-ref@3"), rules.join(", "));
   assert.ok(rules.includes("image-missing@5"), rules.join(", "));
@@ -142,11 +135,11 @@ test("check reports broken references with their lines", { skip }, async () => {
   assert.ok(report.errors >= 4);
 });
 
-test("check warns when config.json has no availabooksVersion, which Author Tools lists books by", { skip }, async () => {
+test("check warns when config.json has no availabooksVersion, which Author Tools lists books by", async () => {
   const files = readBookFolder(join(fixtures, "book")).files;
   const config = JSON.parse(new TextDecoder().decode(files.get("config.json")));
   const warned = (book) =>
-    checkBook(new BookFiles(book), { pandoc: null }).problems.some((p) => p.rule === "config" && /availabooksVersion/.test(p.message));
+    checkBook(new BookFiles(book), { render: false }).problems.some((p) => p.rule === "config" && /availabooksVersion/.test(p.message));
   const without = new Map(files);
   delete config.availabooksVersion;
   without.set("config.json", JSON.stringify(config));
@@ -156,13 +149,13 @@ test("check warns when config.json has no availabooksVersion, which Author Tools
   assert.equal(warned(marked), false);
 });
 
-test("check warns about a malformed narration in config.json", { skip }, async () => {
+test("check warns about a malformed narration in config.json", async () => {
   const files = readBookFolder(join(fixtures, "book")).files;
   const config = JSON.parse(new TextDecoder().decode(files.get("config.json")));
   const warnings = (narration) => {
     const book = new Map(files);
     book.set("config.json", JSON.stringify({ ...config, narration }));
-    return checkBook(new BookFiles(book), { pandoc: null }).problems.filter((p) => p.rule === "config" && /narration/.test(p.message));
+    return checkBook(new BookFiles(book), { render: false }).problems.filter((p) => p.rule === "config" && /narration/.test(p.message));
   };
   assert.deepEqual(warnings({ voices: { heading: "bold_host", body: "calm_reader" }, speed: 1 }), []);
   const bad = warnings({ voices: { body: "" }, speed: 4 });
@@ -170,7 +163,7 @@ test("check warns about a malformed narration in config.json", { skip }, async (
   assert.ok(bad.every((p) => p.severity === "warning"));
 });
 
-test("the fixture book checks clean apart from warnings", { skip }, async () => {
-  const report = checkBook(readBookFolder(join(fixtures, "book")), { pandoc: await pandoc() });
+test("the fixture book checks clean apart from warnings", async () => {
+  const report = checkBook(readBookFolder(join(fixtures, "book")));
   assert.deepEqual(report.problems.filter((p) => p.severity === "error"), []);
 });

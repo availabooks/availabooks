@@ -4,14 +4,13 @@
 //
 //   node build/scripts/build-local.mjs <book folder> <out folder> [--target pages|availabooks] [--template <file>] [--check]
 //
-// Needs build/vendor/pandoc/pandoc.wasm (npm run fetch-pandoc -w build). The page
-// template is --template's file if given; else runtime/system/template.html for a
+// The page template is --template's file if given; else runtime/system/template.html for a
 // book on dev system files, or the live one from availabooks.org for stable.
 
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, copyFileSync } from "node:fs";
 import { dirname, join, resolve, basename } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BookFiles, buildBook, checkBook, loadPandoc, readConfig, systemVersionFor, templateUrlFor } from "../index.js";
+import { BookFiles, buildBook, checkBook, readConfig, systemVersionFor, templateUrlFor } from "../index.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 // runtime/system: the dev system files, so a dev book builds with this checkout's template.
@@ -32,10 +31,6 @@ export function readBookFolder(dir) {
   return new BookFiles(files);
 }
 
-export async function loadLocalPandoc() {
-  return loadPandoc(readFileSync(join(root, "vendor", "pandoc", "pandoc.wasm")));
-}
-
 async function main() {
   const args = process.argv.slice(2);
   const flag = (name) => {
@@ -53,10 +48,9 @@ async function main() {
 
   const book = readBookFolder(resolve(bookDir));
   const config = readConfig(book);
-  const pandoc = await loadLocalPandoc();
 
   if (check) {
-    const report = checkBook(book, { pandoc });
+    const report = checkBook(book);
     for (const p of report.problems) console.log(`${p.file}${p.line ? `:${p.line}` : ""}: ${p.severity} [${p.rule}] ${p.message}`);
     console.log(`${report.errors} error(s), ${report.warnings} warning(s).`);
   }
@@ -82,7 +76,7 @@ async function main() {
 
   const started = Date.now();
   const site = await buildBook({
-    book, config, pandoc, template, target, clips,
+    book, config, template, target, clips,
     slug: config.appSlug || basename(resolve(bookDir)),
     log: (text) => console.log(text),
   });

@@ -23,7 +23,6 @@ Node 20 or later. From this folder:
 
 ```bash
 npm install
-npm run fetch-pandoc   # build/vendor/pandoc/pandoc.wasm, ~60 MB, not committed; the build tests need it
 npm test               # every workspace
 npm run serve          # the author app at http://localhost:8080/
 ```
@@ -56,8 +55,7 @@ Reviewers can try a pull request without running anything: the two preview workf
 update them on every push. They use Cloudflare's [Worker Previews](https://developers.cloudflare.com/workers/previews/)
 on the same account as availabooks.org: the site's previews hang off its Worker (`site/wrangler.jsonc`), and Author
 Tools' off a Worker of their own, `availabooks-author` (`author/wrangler.jsonc`), since author.availabooks.org itself
-is on GitHub Pages. Cloudflare serves no file over 25 MiB, so `author/scripts/layout.mjs --split-wasm` stores
-pandoc.wasm in parts and `author/cloudflare/worker.js` joins them. An Author Tools preview is the real app at another
+is on GitHub Pages. An Author Tools preview is the real app at another
 address: it works on real book repositories with the reviewer's own token. PRs from forks get no secrets, so no
 previews.
 

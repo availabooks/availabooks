@@ -260,7 +260,7 @@ function makeAiConversation(html) {
 /**
  * Runs post-conversion HTML preprocessing. Currently just the AI-conversation
  * prompt injection; mirrors tools/utils.py's runPreProcess.
- * @param {string} html - Chapter HTML fresh from pandoc.
+ * @param {string} html - Chapter HTML fresh from the converter (remark/index.js).
  */
 function runPreProcess(html) {
   return makeAiConversation(html);
@@ -964,10 +964,10 @@ function rewriteBookLinks(html, chapterLabel, versionChapters) {
  * Prefixes every formal figure's number with its chapter number, e.g.
  * pandoc-crossref's own "Figure 1: caption" becomes "Figure 6.1: caption" for
  * chapter 6 — matching the section-numbering convention h2 headings already
- * get from pandoc's own `-N --number-offset` (see pandoc.js). Figure
+ * get from pandoc's own `-N --number-offset` (see markdown.js processDocument). Figure
  * numbering itself is unaffected: pandoc-crossref still restarts its own
- * counter at 1 every chapter (each chapter is its own pandoc invocation, see
- * pandoc.js), this only changes the displayed text. Three places carry that
+ * counter at 1 every chapter (each chapter is converted on its own, see
+ * markdown.js), this only changes the displayed text. Three places carry that
  * literal number as text (verified against a real pandoc + pandoc-crossref
  * run — neither figures nor their reference links carry any machine-readable
  * number attribute the way numbered headings do):

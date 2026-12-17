@@ -28,8 +28,8 @@ Availabooks authoring package in the same hub (`js/assistant-channel.js`, `../au
 
 1. The AI assistant pushes its work to a branch of the book repository.
 2. **Preview** picks the draft saved most recently (or the book as it is on `manuscript`, or whichever branch the
-   author chooses), downloads its source and builds the whole book in a Web Worker with pandoc.wasm and the build
-   library in the repository's `build/`. The built pages are shown from the preview site,
+   author chooses), downloads its source and builds the whole book in a Web Worker with the build
+   library in the repository's `build/`, which converts markdown with remark. The built pages are shown from the preview site,
    preview.availabooks.org (`preview-host/`), an origin of its own so a book's scripts can't reach Author Tools or the
    GitHub token. While the tab is open it checks the branch every 30 seconds and builds again when the AI saves.
    The check's problems (broken links, figure references, missing images and so on) are listed in plain words, each
@@ -69,7 +69,7 @@ Availabooks authoring package in the same hub (`js/assistant-channel.js`, `../au
      website's name comes from the book's slug (`-2` and so on if it's taken), and the name, address and `site`
      commit are kept in the hub as `book-site.<owner>~<repo>`.
 
-The build is the only build: the preview is exactly what gets staged and published, and no CI runs pandoc. The
+The build is the only build: the preview is exactly what gets staged and published, and no CI builds books. The
 review copy on GitHub Pages and the published copy are the same files.
 
 ## What's here
@@ -134,7 +134,6 @@ From the repository root:
 
 ```bash
 npm install
-npm run fetch-pandoc   # build/vendor/pandoc/pandoc.wasm (pandoc 3.14, ~60 MB; not committed)
 npm test               # every workspace; build's include golden tests against the old builder's output
 npm run serve          # bundles into author/gen/, then serves http://localhost:8080/
 ```
@@ -145,6 +144,6 @@ book on disk with the same library, and `node build/scripts/compare-sites.mjs <a
 ## Deploying
 
 The repository's `.github/workflows/deploy-author.yml` runs on pushes to `main` that change the app, the build or the
-instructions: tests, fetches pandoc.wasm, bundles, and deploys to GitHub Pages. Once, in the repository's Settings >
+instructions: tests, bundles, and deploys to GitHub Pages. Once, in the repository's Settings >
 Pages: set Source to **GitHub Actions**, set the custom domain to `author.availabooks.org` (a DNS `CNAME` record points
 it at `availabooks.github.io`; with Actions, the `CNAME` file isn't what sets it), and turn on **Enforce HTTPS**.

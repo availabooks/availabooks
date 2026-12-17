@@ -1,9 +1,9 @@
 // The build library's version, stamped into every published book's build.json
 // so a site can tell which build made it. Bump it when a change alters the
 // HTML a book builds to.
-export const BUILD_VERSION = "1.0.0";
+export const BUILD_VERSION = "2.0.0";
 
-// The pandoc release whose WebAssembly build the library runs
-// (scripts/fetch-pandoc.mjs). The figure filter (pandoc/figures.lua) was
-// checked against pandoc-crossref v0.3.26 built with this pandoc.
-export const PANDOC_VERSION = "3.14";
+// What converts markdown, recorded in build.json. Until 2.0.0 it was pandoc
+// 3.14 (pandoc.wasm, with a figure filter standing in for pandoc-crossref);
+// remark writes the same HTML, paragraph for paragraph (docs/remark-plan.md).
+export const CONVERTER = "remark";
