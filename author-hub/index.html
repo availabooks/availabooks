@@ -14,18 +14,19 @@
       <a href="https://author.availabooks.org">Author Tools</a>. Merging, staging and publishing stay with you.</p>
 
     <section id="status" hidden>
-      <p id="token-missing" class="warn" hidden>No GitHub token yet. Add one in step 1 before your assistant can see your books.</p>
+      <p id="token-missing" class="warn" hidden>No GitHub token yet. Open Author Tools and sign in with your cloud (step 1) before your assistant can see your books.</p>
     </section>
 
     <h2>Set up</h2>
     <ol class="setup">
       <li>
         <h3>Give the app a GitHub token</h3>
-        <p>Make a <a href="https://github.com/settings/personal-access-tokens/new">fine-grained token</a> on GitHub.
-          Under <em>Repository access</em>, choose your book repositories. Under <em>Permissions</em>, set
-          <em>Contents</em> to <em>Read and write</em>. Your cloud asks for it, as <strong>GitHub token</strong>,
-          when you install this app. To add or change it later, open this app's settings in your cloud's dashboard,
-          under Apps. The token is sent only to GitHub.</p>
+        <p>Sign in to <a href="https://author.availabooks.org">Author Tools</a> with your cloud. The GitHub token you
+          give Author Tools is the one this app uses: Author Tools hands it over when the app first needs it, and again
+          when you paste a new one there. The app keeps it in its own part of your cloud and sends it only to GitHub.
+          To let your assistant start new books, the token needs <em>All repositories</em> and
+          <em>Administration: Read and write</em> too. To use a different token for this app, set one in its settings
+          in your cloud's dashboard, under Apps: that one comes first.</p>
       </li>
       <li>
         <h3>Connect your AI assistant to your cloud</h3>

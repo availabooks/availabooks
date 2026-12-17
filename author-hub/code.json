@@ -1,7 +1,7 @@
 {
   "id": "thegove/availabooks-author",
   "name": "Availabooks author",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "Lets your AI assistant read and write your Availabooks books on GitHub, on its own branches, start new books, see what you're viewing in Author Tools and use its controls as you would, and builds previews of its work in your open Author Tools tab (or hands you a link) so it can fix what the check finds.",
   "platform": "usemycloud",
   "permissions": { "network": ["https://api.github.com", "https://author.availabooks.org", "https://github.com"] },
@@ -18,15 +18,15 @@
       {
         "key": "GITHUB_TOKEN",
         "label": "GitHub token",
-        "help": "A fine-grained token with Contents: Read and write on your book repositories (github.com/settings/personal-access-tokens). To let your assistant start new books, give it All repositories and Administration: Read and write too. It is sent only to api.github.com.",
+        "help": "Optional: Author Tools gives this app the GitHub token you use there. Set one here only to use a different token: a fine-grained token with Contents: Read and write on your book repositories (github.com/settings/personal-access-tokens), and All repositories with Administration: Read and write to let your assistant start new books. It is sent only to api.github.com.",
         "secret": true,
-        "optional": false
+        "optional": true
       }
     ],
     "companions": [
       {
         "origin": "https://author.availabooks.org",
-        "purpose": "Asks your open Author Tools tab to build a preview of a branch and send back what the book check found, tells it which paragraph your assistant is working on and which files it saved, so you can watch, and asks it what you're viewing (the book, tab, paragraphs on screen and words selected) when your assistant calls current_view, and uses a control on the page (click, type, choose, tick, scroll) when it calls use_page. It can press anything you can, including Publish, but it can't see or type in the GitHub token field or throw away unsaved changes."
+        "purpose": "Asks your open Author Tools tab to build a preview of a branch and send back what the book check found, tells it which paragraph your assistant is working on and which files it saved, so you can watch, and asks it what you're viewing (the book, tab, paragraphs on screen and words selected) when your assistant calls current_view, and uses a control on the page (click, type, choose, tick, scroll) when it calls use_page. It can press anything you can, including Publish, but it can't see or type in the GitHub token field or throw away unsaved changes. When this app has no GitHub token (or GitHub turns down the one it has), it asks Author Tools for the token you saved there, and keeps it in its own data in your cloud, so you give it once."
       }
     ]
   }

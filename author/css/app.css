@@ -275,6 +275,15 @@ main {
   margin-bottom: 1rem;
 }
 
+.app-offer {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.app-offer p {
+  margin: 0 0 0.6rem;
+}
+
 #sign-in-form {
   display: flex;
   flex-wrap: wrap;

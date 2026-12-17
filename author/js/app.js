@@ -30,7 +30,8 @@ import { fetchCatalog, forgetOldPreviews, loadAudio, pagesUrl, publishTarget } f
 import { mergeIntoManuscript, withNarrationOn } from "./publish.js";
 import { stepList } from "./steps.js";
 import { readDeepLink, withoutDeepLink } from "./deep-link.js";
-import { answerPreviewRequests, channelNamesFor } from "./assistant-channel.js";
+import { PACKAGE_ID, answerPreviewRequests, channelNamesFor, packageIdFor, sendKey } from "./assistant-channel.js";
+import { createAppOffer } from "./app-offer.js";
 import { createChannelHubs } from "./channel-hubs.js";
 import { createPageControl } from "./page-control.js";
 import { createAiConnect } from "./views/ai-connect.js";
@@ -638,8 +639,28 @@ async function saveTokenToCloud() {
   clearStoredToken();
   state.tokenSource = "cloud";
   renderTokenSource();
+  handKeyToApp();
   renderSignOutMenu();
   log("Saved your GitHub token to your cloud. Any browser that connects your cloud now signs straight in.", "ok");
+}
+
+/**
+ * A new key was saved: the Availabooks author app in the cloud gets it too, so the author doesn't paste it there.
+ * Best effort: without it, the app asks this page for the key the next time it needs one.
+ */
+async function handKeyToApp() {
+  if (!vault.connected || !vault.canUseChannels || !state.token) return;
+  try {
+    for (const name of channelNamesFor(location)) {
+      const channel = vault.channel(name);
+      if (!(await channel.installed())) continue;
+      await sendKey(channel, { token: state.token, login: state.user?.login || null });
+      log("Gave your new GitHub key to the Availabooks author app in your cloud too.", "ok");
+      return;
+    }
+  } catch (err) {
+    console.info(`Didn't hand the new key to the Availabooks author app: ${err.message}`);
+  }
 }
 
 /** Signs in with the hub's token; false when there's nothing saved there yet. */
@@ -1269,6 +1290,27 @@ function busy(on) {
 
 let stopAssistant = null;
 let assistantStarting = false;
+/** Whether this connection has asked the cloud about the Availabooks author app yet (js/app-offer.js). */
+let appOfferAsked = false;
+
+// Offers to add the Availabooks author app, or to update it, once per sign-in. A pull request's preview talks to its
+// own copy of the package, installed from the link its comment gives, so it offers neither.
+const appOffer = createAppOffer({
+  $,
+  vault,
+  names: () => channelNamesFor(location),
+  canInstall: () => packageIdFor(location) === PACKAGE_ID,
+  log,
+  onInstalled: () => startAssistant(),
+});
+$("watch-install").addEventListener("click", () => appOffer.openInstall());
+
+/** Asks the cloud about the app once a signed-in author's connection can (it needs the channel scope). */
+function offerAppOnce() {
+  if (appOfferAsked || !state.user || !vault.connected || !vault.canUseChannels) return;
+  appOfferAsked = true;
+  appOffer.check();
+}
 
 /** A build the assistant asked for: shown in Preview when it's the open book and branch. */
 async function buildForAssistant(repo, branch) {
@@ -1387,6 +1429,7 @@ async function actForAssistant(ask, ai) {
 
 /** Starts answering the assistant when this connection allows it; otherwise offers to allow it. */
 async function startAssistant() {
+  offerAppOnce();
   if (stopAssistant || assistantStarting || !vault.connected) return renderAssistant();
   if (!vault.canUseChannels) return renderAssistant();
   channelHubs.remember(vault.lastHub); // allowed here, so signing in again (in this browser) keeps it
@@ -1410,6 +1453,8 @@ async function startAssistant() {
         },
         // Using a control on this page as the author would (its use_page tool).
         act: actForAssistant,
+        // The GitHub key saved in the cloud, when the app asks for it for its own GitHub calls.
+        giveKey: () => (state.tokenSource === "cloud" && state.token ? { token: state.token, login: state.user?.login || null } : null),
         // What the assistant is looking at and has saved (its focus tool, write_file): shown in the preview.
         otherTypes: [AI_FOCUS, AI_EDITED],
         onOther: (msg) => {
@@ -1431,6 +1476,8 @@ async function startAssistant() {
 function stopAssistantNow() {
   if (stopAssistant) stopAssistant();
   stopAssistant = null;
+  appOfferAsked = false;
+  appOffer.check(); // not connected: hides the offer
   renderAssistant();
 }
 

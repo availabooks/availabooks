@@ -24,6 +24,8 @@ const COLLECTION = "author-tools";
 const KEY = "github-token";
 /** When the author's AI last reached this page through the authoring package: { at, ai }. */
 const CONTACT_KEY = "ai-contact";
+/** The author's answers to the offers of the Availabooks author app (js/app-offer.js): { notNow, later }. */
+const APP_OFFER_KEY = "app-offer";
 /** A book's website in the author's cloud, by repository: "book-site.<owner>~<name>" = { name, url, commit, builtAt, slug, listed, siteCommit }. */
 const BOOK_SITE_PREFIX = "book-site.";
 
@@ -126,6 +128,22 @@ export function createVault(cloud = new UseMyCloud({ scopes: ["data"], encrypt: 
     /** A channel to an app in the author's cloud, by its package id. */
     channel(app) {
       return cloud.channel(app);
+    },
+
+    /** The connected cloud's install screen for a CODE package (its update screen when it's installed). */
+    installUrl(code) {
+      return cloud.installUrl(code);
+    },
+
+    /** @returns {Promise<{ notNow?: boolean, later?: string } | null>} */
+    async loadAppOffer() {
+      const value = await store().get(APP_OFFER_KEY);
+      if (!value || typeof value !== "object") return null;
+      return { notNow: value.notNow === true, ...(typeof value.later === "string" ? { later: value.later } : {}) };
+    },
+
+    async saveAppOffer({ notNow = false, later } = {}) {
+      await store().put(APP_OFFER_KEY, { notNow: Boolean(notNow), ...(typeof later === "string" ? { later } : {}) });
     },
 
     /**
