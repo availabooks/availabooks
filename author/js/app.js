@@ -32,6 +32,7 @@ import { stepList } from "./steps.js";
 import { readDeepLink, withoutDeepLink } from "./deep-link.js";
 import { answerPreviewRequests, channelNamesFor } from "./assistant-channel.js";
 import { createChannelHubs } from "./channel-hubs.js";
+import { createPageControl } from "./page-control.js";
 import { createAiConnect } from "./views/ai-connect.js";
 import { createDraftFlow } from "./views/drafts.js";
 import { AI_EDITED, AI_FOCUS, announce as announceAi, aiHeardAt, bus as aiBus, cleanAiName, connectedAiName, describeAiMessage } from "./ai-presence.js";
@@ -393,6 +394,11 @@ function confirmDiscard() {
   settingsView.hide();
   const dirty = [configEditor, agentsEditor].filter((editor) => editor.isDirty()).map((editor) => editor.path);
   if (chapters.isDirty()) dirty.push("a chapter");
+  // The AI doesn't get to throw the author's work away: its action is refused, and it hears why (js/page-control.js).
+  if (dirty.length && pageControl.acting) {
+    pageControl.blocked = dirty.join(", ");
+    return false;
+  }
   return !dirty.length || confirm(`You have unsaved changes (${dirty.join(", ")}). Throw them away?`);
 }
 
@@ -1355,6 +1361,23 @@ async function describeView() {
   return out;
 }
 
+// The AI using this page as the author would (its use_page tool, and current_view's controls): js/page-control.js.
+let actingAi = "";
+const pageControl = createPageControl({
+  aiName: () => actingAi || connectedAiName() || aiContact?.ai || "Your AI",
+  route: () => ({ ...views.current }),
+  goBack: (route) => views.go(route),
+  log: (what) => noteAiContact(what, actingAi),
+});
+
+/** Does what the AI asked on this page, then says what the page shows after it. */
+async function actForAssistant(ask, ai) {
+  actingAi = cleanAiName(ai) || "";
+  const result = await pageControl.act(ask);
+  if (result.status === "done") await new Promise((resolve) => setTimeout(resolve, 500)); // let a click's work show
+  return { ...result, view: await describeView() };
+}
+
 /** Starts answering the assistant when this connection allows it; otherwise offers to allow it. */
 async function startAssistant() {
   if (stopAssistant || assistantStarting || !vault.connected) return renderAssistant();
@@ -1372,10 +1395,14 @@ async function startAssistant() {
         },
         log,
         // What the author is viewing, when the AI asks (its current_view tool).
-        describe: (ai) => {
-          noteAiContact("Looked at what you're viewing", ai);
-          return describeView();
+        describe: async (ai, { controls = false } = {}) => {
+          noteAiContact(controls ? "Looked at what you're viewing and the controls on screen" : "Looked at what you're viewing", ai);
+          const view = await describeView();
+          if (controls) view.controls = pageControl.listControls();
+          return view;
         },
+        // Using a control on this page as the author would (its use_page tool).
+        act: actForAssistant,
         // What the assistant is looking at and has saved (its focus tool, write_file): shown in the preview.
         otherTypes: [AI_FOCUS, AI_EDITED],
         onOther: (msg) => {
