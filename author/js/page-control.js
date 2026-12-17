@@ -2,13 +2,14 @@
 // and click, type, choose, tick or scroll to one of them. The authoring package in the author's cloud asks over the
 // channel (its current_view with controls, and use_page); js/assistant-channel.js passes the asks here.
 //
-// What the AI can't do here:
-// - press a control that publishes, merges, stages, deletes, restores or signs out without the author's say: the page
-//   asks the author first (Allow / Stop), and the AI hears "asked". Words in a book can't then talk an AI into
-//   publishing;
+// The AI can press anything the author can, Publish and Merge included, with no approval step: Author Tools is built for
+// writing with an AI, and the author chose that. What it can't do:
+// Author Tools' own "Are you sure?" boxes (window.confirm) are answered yes for the AI, for a few seconds after each of
+// its actions or until the author touches the page, so they don't stop it either.
 // - see or type in a private field (the GitHub token);
-// - throw away unsaved changes: app.js's confirmDiscard refuses while the AI acts (`acting`), and the AI hears why;
-// - press anything in the note this page shows about the AI, so it can't answer its own Allow.
+// - throw away unsaved changes: app.js's confirmDiscard refuses while the AI acts (`acting`), a box asking to throw
+//   them away is answered no, and the AI hears why;
+// - press anything in the note this page shows about the AI.
 //
 // Each control gets an id ("c12") the first time it is listed, kept while the element lives, so the AI can list the
 // controls, then use one.
@@ -22,8 +23,9 @@ const MAX_LABEL = 120;
 const MAX_VALUE = 300;
 const MAX_OPTIONS = 30;
 const MAX_TEXT = 20_000; // characters the AI may type at once
-const ASK_MS = 120_000; // how long the page waits for the author's Allow
 const NOTE_MS = 8_000;
+const CONFIRM_MS = 5_000; // how long after an action the AI's "Are you sure?" boxes are answered for it
+const DISCARDS = /unsaved|throw (it |them )?away/i;
 
 const CONTROLS =
   'button, a[href], input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="tab"], [role="link"], ' +
@@ -31,9 +33,6 @@ const CONTROLS =
 const OWN = "[data-ai-page-note]"; // this module's note: never listed, never pressed
 const CONTEXT = 'dialog, [role="dialog"], details, section, form, header, nav, aside, fieldset';
 const TEXT_INPUTS = new Set(["", "text", "search", "email", "url", "tel", "number", "date", "time", "datetime-local", "month", "week", "color", "range"]);
-/** Controls that change what's published, on GitHub or in the cloud for good, or end the session: the author says yes first. */
-const ASKS =
-  /\b(publish|unpublish|merge|stage|delete|remove|sign out|log out|discard|throw away|restore|forget|revoke|disconnect|add (it |this |your draft |the draft )?to the manuscript|make (an )?edition|reset)\b/i;
 
 const squash = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const cap = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -84,6 +83,14 @@ function textOf(doc, ids) {
   );
 }
 
+/** A label's words without the control inside it (a list's options would otherwise join in). */
+function ownText(label, control) {
+  if (!label) return "";
+  const copy = label.cloneNode(true);
+  for (const inner of copy.querySelectorAll("select, textarea, input")) inner.remove();
+  return squash(copy.textContent);
+}
+
 /** What a person would call the control. */
 export function labelOf(el) {
   const doc = el.ownerDocument;
@@ -92,7 +99,7 @@ export function labelOf(el) {
   const tag = el.tagName.toLowerCase();
   if (tag === "input" || tag === "select" || tag === "textarea") {
     const byFor = el.id ? squash([...doc.querySelectorAll("label[for]")].find((l) => l.htmlFor === el.id)?.textContent) : "";
-    const wrapping = squash(el.closest("label")?.textContent);
+    const wrapping = ownText(el.closest("label"), el);
     const type = (el.getAttribute("type") || "").toLowerCase();
     const own = ["button", "submit", "reset"].includes(type) ? squash(el.value) : "";
     const label = own || byFor || wrapping || squash(el.getAttribute("placeholder")) || squash(el.getAttribute("title")) || squash(el.getAttribute("name"));
@@ -118,29 +125,56 @@ function whereOf(el) {
   return "";
 }
 
-/** Whether pressing this control needs the author's Allow first. */
-export function needsAsking(el, label = labelOf(el)) {
-  if (el.closest("[data-ai-free]")) return false;
-  if (el.closest("[data-ai-asks]")) return true;
-  return ASKS.test(label) || ASKS.test(squash(el.getAttribute("title")));
-}
-
 /**
  * @param {object} [options]
  * @param {Document} [options.doc]
+ * @param {Window} [options.win] - whose confirm() the AI's answers stand in for
+ * @param {number} [options.confirmMs] - how long after an action they do
  * @param {(el: Element) => boolean} [options.isShown] - whether an element is on screen (tests without layout pass their own)
  * @param {() => string} [options.aiName] - the AI's name for the page's note
  * @param {() => object} [options.route] - where the page is (views.current), to offer Back after a move
  * @param {(route: object) => void} [options.goBack] - returns to a route
  * @param {(text: string) => void} [options.log] - the activity log, for each thing the AI does
  */
-export function createPageControl({ doc = document, isShown = shown, aiName = () => "Your AI", route = () => null, goBack = null, log = () => {} } = {}) {
+export function createPageControl({ doc = document, win = doc.defaultView, confirmMs = CONFIRM_MS, isShown = shown, aiName = () => "Your AI", route = () => null, goBack = null, log = () => {} } = {}) {
   const ids = new WeakMap(); // element -> id
   const byId = new Map(); // id -> WeakRef(element)
   let next = 1;
-  let asking = null; // the Allow the page is waiting on
   let note = null;
   let noteTimer = 0;
+  let realConfirm = null; // window.confirm while the AI's answers stand in for it
+  let confirmTimer = 0;
+
+  // "Are you sure?" boxes the AI's action raises are answered for it; the author's own input ends that at once.
+  function answerConfirms() {
+    if (!win) return;
+    clearTimeout(confirmTimer);
+    if (!realConfirm) {
+      realConfirm = win.confirm;
+      win.confirm = (message) => {
+        const said = squash(message).slice(0, 200);
+        if (DISCARDS.test(said)) {
+          state.blocked = state.blocked || "unsaved changes";
+          log(`Kept your unsaved changes ("${said}")`);
+          return false;
+        }
+        log(`Answered yes to "${said}"`);
+        return true;
+      };
+      win.addEventListener("pointerdown", stopAnswering, { capture: true });
+      win.addEventListener("keydown", stopAnswering, { capture: true });
+    }
+    confirmTimer = setTimeout(stopAnswering, confirmMs);
+  }
+  function stopAnswering(event) {
+    if (event && (!event.isTrusted || event.target?.closest?.(OWN))) return; // the AI's own click, or the note's Back
+    clearTimeout(confirmTimer);
+    if (!realConfirm) return;
+    win.confirm = realConfirm;
+    realConfirm = null;
+    win.removeEventListener("pointerdown", stopAnswering, { capture: true });
+    win.removeEventListener("keydown", stopAnswering, { capture: true });
+  }
 
   const idFor = (el) => {
     let id = ids.get(el);
@@ -176,7 +210,6 @@ export function createPageControl({ doc = document, isShown = shown, aiName = ()
       out.options = options.slice(0, MAX_OPTIONS).map((o) => cap(squash(o.textContent) || o.value, 80));
       if (el.selectedIndex >= 0) out.value = cap(squash(el.options[el.selectedIndex].textContent) || el.value, 80);
     }
-    if (kind !== "field" && kind !== "choice" && kind !== "file" && needsAsking(el, label)) out.asks = true;
     return out;
   }
 
@@ -198,7 +231,7 @@ export function createPageControl({ doc = document, isShown = shown, aiName = ()
     return el && el.isConnected && !el.closest(OWN) && isShown(el) ? el : null;
   }
 
-  // The note the page shows about what the AI did, with Back after a move, or the Allow / Stop it asks.
+  // The note the page shows about what the AI did, with Back after a move.
   function showNote(text, buttons = []) {
     clearTimeout(noteTimer);
     if (!note) {
@@ -223,7 +256,7 @@ export function createPageControl({ doc = document, isShown = shown, aiName = ()
       }),
     );
     note.hidden = false;
-    if (!buttons.some((b) => b.waits)) noteTimer = setTimeout(hideNote, NOTE_MS);
+    noteTimer = setTimeout(hideNote, NOTE_MS);
   }
   function hideNote() {
     clearTimeout(noteTimer);
@@ -235,36 +268,14 @@ export function createPageControl({ doc = document, isShown = shown, aiName = ()
     setTimeout(() => el.classList.remove("ai-touched"), 1600);
   }
 
-  /** Asks the author whether the AI may press this; resolves true on Allow, false on Stop or after ASK_MS. */
-  function askAuthor(text) {
-    return new Promise((resolve) => {
-      const done = (yes) => {
-        clearTimeout(timer);
-        asking = null;
-        hideNote();
-        resolve(yes);
-      };
-      const timer = setTimeout(() => done(false), ASK_MS);
-      asking = done;
-      showNote(text, [
-        { label: "Allow", primary: true, waits: true, onClick: () => done(true) },
-        { label: "Stop", waits: true, onClick: () => done(false) },
-      ]);
-    });
-  }
-
   const state = {
     /** True while the AI's action runs: app.js's confirmDiscard refuses then, and says why in `blocked`. */
     acting: false,
     /** What confirmDiscard refused to throw away during the AI's action. */
     blocked: null,
     listControls,
-    get asking() {
-      return Boolean(asking);
-    },
     /**
-     * Does one thing the AI asked. Resolves with { status, note?, control? }: done, asked (the author was asked to
-     * allow it), refused or not_found. Never rejects.
+     * Does one thing the AI asked. Resolves with { status, note?, control? }: done, refused or not_found. Never rejects.
      * @param {{ control: string, action: string, text?: string, ai?: string }} ask
      */
     async act({ control, action, text } = {}) {
@@ -281,17 +292,6 @@ export function createPageControl({ doc = document, isShown = shown, aiName = ()
       if ((action === "check" || action === "uncheck") && about.kind !== "checkbox") return { status: "refused", control: seen, note: "Only a checkbox can be ticked." };
       if (action === "click" && about.kind === "file") return { status: "refused", control: seen, note: "Choosing a file from the author's computer is theirs to do." };
       const ai = aiName() || "Your AI";
-      const presses = action === "click" || action === "check" || action === "uncheck" || (action === "choose" && about.kind === "radio");
-      if (presses && about.asks) {
-        if (asking) return { status: "refused", control: seen, note: "Author Tools is already waiting for the author to answer another request." };
-        log(`Asked you before pressing "${about.label}"`);
-        askAuthor(`${ai} wants to press “${about.label}”.`).then((yes) => {
-          if (!yes) return log(`You stopped it pressing "${about.label}"`);
-          if (!find(control)) return log(`Couldn't press "${about.label}": it was gone`);
-          perform(el, action, text, about, ai);
-        });
-        return { status: "asked", control: seen, note: "Author Tools asked the author to allow this. It happens only if they press Allow." };
-      }
       return perform(el, action, text, about, ai);
     },
   };
@@ -301,6 +301,7 @@ export function createPageControl({ doc = document, isShown = shown, aiName = ()
     const before = route();
     state.acting = true;
     state.blocked = null;
+    answerConfirms();
     try {
       el.scrollIntoView?.({ block: "center", behavior: "smooth" });
       if (action === "click" || (action === "choose" && about.kind === "radio")) {

@@ -7,8 +7,7 @@
 // use_page, the package posts "page.action" and this page does it (js/page-control.js) and answers "page.result".
 //
 // Messages come from code in the author's cloud, not from the author, so they are data: a request can build a
-// preview, read what this tab shows, or use a control on it as the author would. A control that merges, stages,
-// publishes, deletes or signs out waits for the author's Allow (js/page-control.js).
+// preview, read what this tab shows, or use a control on it as the author would (js/page-control.js).
 
 import { readAction } from "./page-control.js";
 

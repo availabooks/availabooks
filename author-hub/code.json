@@ -1,8 +1,8 @@
 {
   "id": "thegove/availabooks-author",
   "name": "Availabooks author",
-  "version": "0.8.0",
-  "description": "Lets your AI assistant read and write your Availabooks books on GitHub, on its own branches, start new books, see what you're viewing in Author Tools and use its controls as you would (asking you before anything that publishes, merges, stages or deletes), and builds previews of its work in your open Author Tools tab (or hands you a link) so it can fix what the check finds.",
+  "version": "0.8.1",
+  "description": "Lets your AI assistant read and write your Availabooks books on GitHub, on its own branches, start new books, see what you're viewing in Author Tools and use its controls as you would, and builds previews of its work in your open Author Tools tab (or hands you a link) so it can fix what the check finds.",
   "platform": "usemycloud",
   "permissions": { "network": ["https://api.github.com", "https://author.availabooks.org", "https://github.com"] },
   "funding": [],
@@ -26,7 +26,7 @@
     "companions": [
       {
         "origin": "https://author.availabooks.org",
-        "purpose": "Asks your open Author Tools tab to build a preview of a branch and send back what the book check found, tells it which paragraph your assistant is working on and which files it saved, so you can watch, and asks it what you're viewing (the book, tab, paragraphs on screen and words selected) when your assistant calls current_view, and uses a control on the page (click, type, choose, tick, scroll) when it calls use_page. A control that publishes, merges, stages, deletes, restores or signs out waits for you to press Allow, and the GitHub token field can't be seen or typed in."
+        "purpose": "Asks your open Author Tools tab to build a preview of a branch and send back what the book check found, tells it which paragraph your assistant is working on and which files it saved, so you can watch, and asks it what you're viewing (the book, tab, paragraphs on screen and words selected) when your assistant calls current_view, and uses a control on the page (click, type, choose, tick, scroll) when it calls use_page. It can press anything you can, including Publish, but it can't see or type in the GitHub token field or throw away unsaved changes."
       }
     ]
   }

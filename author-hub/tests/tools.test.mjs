@@ -792,7 +792,7 @@ test("current_view with controls asks Author Tools for the controls on screen, a
         tab: "history",
         controls: [
           { id: "c1", kind: "tab", label: "Narration", current: false, where: "Book tabs" },
-          { id: "c2", kind: "button", label: "Publish", asks: true },
+          { id: "c2", kind: "button", label: "Publish", asks: true, disabled: true },
           { id: "c3", kind: "field", label: "GitHub token", private: true, value: "ghp_leak" },
           { id: "c4", kind: "choice", label: "Voice", value: "Ava", options: ["Ava", "Ben", 7], script: "<x>" },
           { id: "nope", kind: "button", label: "Bad id" },
@@ -808,7 +808,7 @@ test("current_view with controls asks Author Tools for the controls on screen, a
   assert.equal(result.tab, "history");
   assert.deepEqual(result.controls, [
     { id: "c1", kind: "tab", label: "Narration", where: "Book tabs" },
-    { id: "c2", kind: "button", label: "Publish", asks: true },
+    { id: "c2", kind: "button", label: "Publish", disabled: true },
     { id: "c3", kind: "field", label: "GitHub token", private: true },
     { id: "c4", kind: "choice", label: "Voice", value: "Ava", options: ["Ava", "Ben"] },
   ].map((c) => JSON.parse(JSON.stringify(c))));
@@ -836,12 +836,12 @@ test("use_page asks the open Author Tools tab to use a control, and returns what
   assert.equal(done.at(-1)[0].text, "Joins");
 });
 
-test("use_page passes on asked and refused, and checks its arguments", async () => {
+test("use_page passes on refused, and checks its arguments", async () => {
   const { call, open } = setupWithAuthorTools(async () => {}, {
-    act: async (ask) => (ask.control === "c1" ? { status: "asked", note: "Author Tools asked the author." } : { status: "weird", note: "x".repeat(900) }),
+    act: async (ask) => (ask.control === "c1" ? { status: "refused", note: "That control is turned off right now." } : { status: "weird", note: "x".repeat(900) }),
   });
   await open();
-  assert.deepEqual(await call("use_page", { control: "c1", action: "click" }), { status: "asked", note: "Author Tools asked the author." });
+  assert.deepEqual(await call("use_page", { control: "c1", action: "click" }), { status: "refused", note: "That control is turned off right now." });
   const odd = await call("use_page", { control: "c2", action: "click" });
   assert.equal(odd.status, "refused");
   assert.equal(odd.note.length, 400);

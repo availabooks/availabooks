@@ -20,6 +20,7 @@ const PAGE = `
     <label for="hub">Your cloud</label><input id="hub" value="alice" />
     <input id="token-input" data-ai-private type="password" placeholder="github_pat_…" value="ghp_secret" />
     <select id="voice" aria-label="Voice"><option value="a">Ava</option><option value="b">Ben</option></select>
+    <label>Your AI <select id="ai-pick"><option>Claude</option><option>ChatGPT</option></select></label>
     <label><input type="checkbox" id="remember" /> Remember me</label>
   </form>
   <details><summary>Technical details</summary><button>Merge</button></details>
@@ -27,7 +28,7 @@ const PAGE = `
   <button aria-label=""></button>
 `;
 
-function setup({ route = { view: "book", tab: "overview" } } = {}) {
+function setup({ route = { view: "book", tab: "overview" }, confirmMs = 5000 } = {}) {
   const dom = new JSDOM(`<!DOCTYPE html><body>${PAGE}</body>`);
   const doc = dom.window.document;
   globalThis.Event = dom.window.Event;
@@ -36,6 +37,8 @@ function setup({ route = { view: "book", tab: "overview" } } = {}) {
   const backs = [];
   const control = createPageControl({
     doc,
+    win: dom.window,
+    confirmMs,
     isShown: (el) => el.isConnected && !el.closest("[hidden]"),
     aiName: () => "Claude",
     route: () => ({ ...where }),
@@ -43,7 +46,7 @@ function setup({ route = { view: "book", tab: "overview" } } = {}) {
     log: (text) => logged.push(text),
   });
   const idOf = (label) => control.listControls().find((c) => c.label === label)?.id;
-  return { doc, control, logged, backs, idOf, move: (r) => (where = r) };
+  return { dom, doc, control, logged, backs, idOf, move: (r) => (where = r) };
 }
 
 test("lists the controls on screen with their kind, label, place and state, never a private value or this page's own note", () => {
@@ -52,10 +55,8 @@ test("lists the controls on screen with their kind, label, place and state, neve
   const by = Object.fromEntries(controls.map((c) => [c.label, c]));
   assert.deepEqual(by.Overview, { id: by.Overview.id, kind: "tab", label: "Overview", where: "Book tabs", current: true });
   assert.equal(by.Narration.current, undefined);
-  assert.equal(by.Publish.asks, true, "publishing waits for the author");
   assert.equal(by.Publish.where, "Publishing");
-  assert.equal(by["Publish settings"].asks, undefined, "data-ai-free");
-  assert.equal(by.Merge.asks, true);
+  assert.equal(by["Your AI"].kind, "choice", "a list's label leaves out its options");
   assert.equal(by["Technical details"].kind, "section");
   assert.equal(by["Technical details"].open, false);
   assert.equal(by["Your cloud"].value, "alice");
@@ -123,33 +124,43 @@ test("choose picks an option by its label; check ticks once; a removed control i
   assert.equal((await control.act({ control: "c999", action: "click" })).status, "not_found");
 });
 
-test("a control that publishes waits for the author's Allow, which the AI can't press itself", async () => {
-  const { doc, control, idOf, logged } = setup();
+test("Publish and Merge are pressed at once, with no approval", async () => {
+  const { doc, control, idOf } = setup();
   let published = 0;
+  let merged = 0;
   doc.getElementById("publish").addEventListener("click", () => published++);
-  const result = await control.act({ control: idOf("Publish"), action: "click" });
-  assert.equal(result.status, "asked");
-  assert.equal(published, 0);
-  const note = doc.querySelector("[data-ai-page-note]");
-  assert.match(note.textContent, /Claude wants to press “Publish”/);
-  assert.equal(control.listControls().some((c) => c.label === "Allow"), false, "the note's buttons aren't listed");
-  assert.equal((await control.act({ control: idOf("Merge"), action: "click" })).status, "refused", "one question at a time");
-  [...note.querySelectorAll("button")].find((b) => b.textContent === "Allow").click();
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(published, 1);
-  assert.ok(logged.includes('Asked you before pressing "Publish"'));
+  doc.querySelector("details").open = true;
+  doc.querySelector("details button").addEventListener("click", () => merged++);
+  assert.equal((await control.act({ control: idOf("Publish"), action: "click" })).status, "done");
+  assert.equal((await control.act({ control: idOf("Merge"), action: "click" })).status, "done");
+  assert.deepEqual([published, merged], [1, 1]);
 });
 
-test("Stop leaves the control alone", async () => {
-  const { doc, control, idOf, logged } = setup();
-  let merged = 0;
-  doc.querySelector("details button").addEventListener("click", () => merged++);
-  doc.querySelector("details").open = true;
-  assert.equal((await control.act({ control: idOf("Merge"), action: "click" })).status, "asked");
-  [...doc.querySelectorAll("[data-ai-page-note] button")].find((b) => b.textContent === "Stop").click();
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(merged, 0);
-  assert.ok(logged.includes('You stopped it pressing "Merge"'));
+test("Author Tools' own Are you sure? boxes are answered yes for the AI, but never to throw away unsaved changes", async () => {
+  const { dom, doc, control, idOf, logged } = setup({ confirmMs: 100 });
+  const asked = [];
+  dom.window.confirm = (message) => (asked.push(message), false); // the author's real box
+  const answers = [];
+  doc.getElementById("publish").addEventListener("click", () => answers.push(dom.window.confirm("Delete 3 clips from the audio branch?")));
+  await control.act({ control: idOf("Publish"), action: "click" });
+  assert.deepEqual(answers, [true]);
+  assert.ok(logged.includes('Answered yes to "Delete 3 clips from the audio branch?"'));
+  // A box raised a moment later, after the click's work awaited something, is answered too.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(dom.window.confirm("Replace them?"), true);
+  const discard = await (async () => {
+    doc.getElementById("narration-tab").addEventListener("click", () => answers.push(dom.window.confirm("You have unsaved changes (config.json). Throw them away?")));
+    return control.act({ control: idOf("Narration"), action: "click" });
+  })();
+  assert.equal(answers.at(-1), false);
+  assert.equal(discard.status, "refused");
+  assert.match(discard.note, /unsaved changes/);
+  // A pointerdown the page made itself doesn't end it; time does (or the author's own input).
+  dom.window.dispatchEvent(new dom.window.Event("pointerdown"));
+  assert.equal(dom.window.confirm("Replace them?"), true);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(dom.window.confirm("Sign out?"), false);
+  assert.deepEqual(asked, ["Sign out?"]);
 });
 
 test("an action that would throw away unsaved changes is refused, and says why", async () => {
