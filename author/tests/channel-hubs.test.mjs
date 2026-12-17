@@ -1,16 +1,11 @@
-// Tests js/channel-hubs.js: which clouds signing in asks for the "channel" scope on.
+// Tests js/channel-hubs.js: signing in asks for the "channel" scope unless the cloud is too old to have it.
 //   node --test tests/
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { KEY, LEGACY_KEY, createChannelHubs, hubOrigin } from "../js/channel-hubs.js";
+import { createChannelHubs, hubOrigin } from "../js/channel-hubs.js";
 
 const ALICE = "https://cloud-hub.alice.workers.dev";
-
-function memoryStorage(items = {}) {
-  const map = new Map(Object.entries(items));
-  return { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => map.set(k, String(v)), map };
-}
 
 test("hubOrigin reads a cloud name or address, and gives '' for anything else", () => {
   assert.equal(hubOrigin("alice"), ALICE);
@@ -19,56 +14,50 @@ test("hubOrigin reads a cloud name or address, and gives '' for anything else", 
   assert.equal(hubOrigin("http://example.com"), "");
 });
 
-test("a fresh browser doesn't ask for channels until the cloud says it has them", async () => {
-  const storage = memoryStorage();
-  const asked = [];
-  const hubs = createChannelHubs({ storage, hasChannels: async (origin) => (asked.push(origin), true) });
-  assert.equal(hubs.wants("alice"), false);
-  assert.equal(await hubs.check("alice"), true);
-  assert.deepEqual(asked, [ALICE]);
-  assert.equal(hubs.wants("alice"), true, "the name as typed");
-  assert.equal(hubs.wants(ALICE), true, "the address");
-  assert.deepEqual(JSON.parse(storage.map.get(KEY)), [ALICE]);
-  assert.equal(createChannelHubs({ storage, hasChannels: async () => false }).wants("alice"), true, "kept for next time");
-  await hubs.check("alice");
-  assert.equal(asked.length, 1, "a cloud known to have channels isn't asked again");
+test("signing in asks for channels by default, before the cloud has answered and when it can't be reached", async () => {
+  const hubs = createChannelHubs({ hasChannels: async () => null });
+  assert.equal(hubs.wants("alice"), true, "not asked yet");
+  assert.equal(await hubs.check("alice"), null);
+  assert.equal(hubs.wants("alice"), true, "couldn't be asked");
+  assert.equal(hubs.wants(""), false, "no cloud named");
 });
 
-test("a cloud without channels, or one that can't be asked, isn't asked for them, and is asked again later", async () => {
+test("a cloud whose /version says it has no channels isn't asked for them, until it says it has", async () => {
   let answer = false;
   let calls = 0;
-  const hubs = createChannelHubs({
-    storage: memoryStorage(),
-    hasChannels: async () => {
-      calls += 1;
-      if (answer instanceof Error) throw answer;
-      return answer;
-    },
-  });
-  assert.equal(await hubs.check("alice"), false);
-  answer = null;
-  assert.equal(await hubs.check("alice"), false);
-  answer = new Error("offline");
+  const hubs = createChannelHubs({ hasChannels: async () => (calls++, answer) });
   assert.equal(await hubs.check("alice"), false);
   assert.equal(hubs.wants("alice"), false);
-  assert.equal(calls, 3);
-  assert.equal(await hubs.check("not a cloud!"), false);
-  assert.equal(calls, 3, "an address that isn't one isn't fetched");
+  assert.equal(hubs.wants(ALICE), false, "the same cloud by its address");
+  assert.equal(await hubs.check("alice"), false);
+  assert.equal(calls, 1, "an answer is kept");
+  answer = true; // the owner updated it
+  assert.equal(await hubs.check("alice", { again: true }), true);
+  assert.equal(hubs.wants("alice"), true);
 });
 
-test("asking twice at once fetches once", async () => {
+test("remember notes a cloud that granted channels", async () => {
+  const hubs = createChannelHubs({ hasChannels: async () => false });
+  await hubs.check("alice");
+  hubs.remember(ALICE);
+  assert.equal(hubs.wants("alice"), true);
+});
+
+test("asking twice at once fetches once; a failed ask is tried again", async () => {
   let calls = 0;
-  const hubs = createChannelHubs({ storage: memoryStorage(), hasChannels: async () => (calls += 1, true) });
+  let fail = true;
+  const hubs = createChannelHubs({
+    hasChannels: async () => {
+      calls++;
+      if (fail) throw new Error("offline");
+      return true;
+    },
+  });
   await Promise.all([hubs.check("alice"), hubs.check(ALICE)]);
   assert.equal(calls, 1);
-});
-
-test("remember keeps a cloud this browser was allowed channels on; an older Author Tools' choice still counts", () => {
-  const storage = memoryStorage({ [LEGACY_KEY]: ALICE });
-  const hubs = createChannelHubs({ storage, hasChannels: async () => false });
-  assert.equal(hubs.wants("alice"), true, "from the old key");
-  hubs.remember("bob");
-  assert.equal(hubs.wants("https://cloud-hub.bob.workers.dev"), true);
-  hubs.remember("");
-  assert.equal(createChannelHubs({ storage: memoryStorage({ [KEY]: "not json" }), hasChannels: async () => false }).wants("alice"), false);
+  fail = false;
+  assert.equal(await hubs.check("alice"), true);
+  assert.equal(calls, 2);
+  assert.equal(await hubs.check("not a cloud!"), null);
+  assert.equal(calls, 2, "an address that isn't one isn't fetched");
 });
