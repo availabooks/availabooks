@@ -446,9 +446,9 @@ function renderLogSummary() {
 // ---------------------------------------------------------------------------
 
 const vault = createVault();
-// The clouds signing in asks for the "channel" scope on: a connection without it closes the page's channels, and
-// the author's AI loses sight of this page (js/channel-hubs.js).
-const channelHubs = createChannelHubs({ storage: localStorage, hasChannels: (origin) => vault.hubHasChannels(origin) });
+// Signing in asks for the "channel" scope, so the author's AI can see and use this page, unless the cloud is too old
+// to have it (js/channel-hubs.js).
+const channelHubs = createChannelHubs({ hasChannels: (origin) => vault.hubHasChannels(origin) });
 
 /** A token an earlier version kept in this browser, or null. */
 function storedToken() {
@@ -716,12 +716,19 @@ $("cloud-form").addEventListener("submit", (event) => {
   $("cloud-error").textContent = "";
   // connect() opens a pop-up, so it runs first, straight from the click.
   const hub = $("cloud-hub").value.trim();
+  const channels = channelHubs.wants(hub || vault.lastHub);
   vault
-    .connect(hub, { channels: channelHubs.wants(hub || vault.lastHub) })
+    .connect(hub, { channels })
     .then(signInAfterConnect)
-    .catch((err) => {
+    .catch(async (err) => {
       if (state.gh) return; // signed in; something after that failed and has said so
       showSignIn();
+      // A cloud from before channels refuses the scope in its window, and the author closes it: ask it now, so the
+      // next click leaves the scope out.
+      if (channels && err?.code === "cancelled" && (await channelHubs.check(hub || vault.lastHub, { again: true })) === false) {
+        showCloudError("Your cloud is too old to let your AI see Author Tools. Press Sign in again to sign in without that, and update your cloud from its dashboard when you can.");
+        return;
+      }
       showCloudError(vaultMessage(err));
     });
 });
