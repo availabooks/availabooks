@@ -13,8 +13,7 @@ app at **https://author.availabooks.org** and the deployer for **https://availab
 | `author-hub/` | The authoring package for authors' personal clouds (useMyCloud, published to CODE): tools for an author's AI assistant over MCP, and a skill. Deployed from the hub, not by a workflow. See `author-hub/README.md` |
 | `publisher/` | publish.availabooks.org and admin.availabooks.org, a small Cloudflare Worker. Admins sign in at admin.availabooks.org with their own useMyCloud cloud and authorize books; Author Tools calls publish.availabooks.org to publish an authorized book, which records the approved build and starts the availabooks.org deploy. See `site/README.md` |
 | `instructions/` | What AI assistants follow when writing a book: the skill, the managed block of each book's `AGENTS.md`, a new book's starter files, and the workflows installed in book repos |
-| `extension/` | The VoiceWave Narration Chrome extension (side panel: narrate a whole book) |
-| `page-narration/` | The Page Narration Chrome extension (narration marks and one-click clips on a staged book's pages) |
+| `narration-helper/` | The Narration Helper Chrome extension: lets Author Tools' Narration tab make clips with VoiceWave. See `narration-helper/README.md` |
 | `docs/` | Design docs: `author.md`, `site.md`, `reader-state.md` |
 
 ## Working on it
