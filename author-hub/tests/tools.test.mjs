@@ -336,6 +336,29 @@ test("writing_guide returns the guide and AGENTS.md, or says how to install it",
   await assert.rejects(call("writing_guide", { repo: "alice/book", reference: "../../secret" }), /isn't a reference name/);
 });
 
+test("list_components and get_component read the runtime's registry from main", async () => {
+  const { call, gh } = setup();
+  await assert.rejects(call("list_components"), /Couldn't read the list of tools/);
+  const registry = {
+    components: [
+      { id: "a-quiz", status: "public", title: "Inline quiz", summary: "A quiz.", whenToUse: "To check.", import: "a-quiz", guide: "Quiz", usage: "u", example: "e", fields: [], block: {}, file: "a-quiz.js" },
+      { id: "audio-player", status: "automatic", title: "Narration bar", summary: "s" },
+    ],
+  };
+  gh.branches.main = {
+    "runtime/components.json": { sha: "r", text: JSON.stringify(registry) },
+    "runtime/authoring-chapters.md": { sha: "g", text: "## Intro\nhi\n## Quiz\nQuiz details\n## Other\nx\n" },
+  };
+  const list = await call("list_components");
+  assert.deepEqual(list.components.map((c) => c.id), ["a-quiz"]); // only the public ones
+  assert.equal(list.components[0].whenToUse, "To check.");
+  const one = await call("get_component", { id: "a-quiz" });
+  assert.equal(one.guideText, "## Quiz\nQuiz details");
+  assert.match(one.turnOn, /a-quiz/);
+  assert.equal(one.fields, undefined); // editor details stay out of the AI's way
+  await assert.rejects(call("get_component", { id: "audio-player" }), /There is no tool "audio-player"/);
+});
+
 test("the preview link opens the branch in Author Tools and builds it", async () => {
   const { call } = setup();
   const { status, link } = await call("preview", { repo: "alice/book", branch: "draft-alice" });

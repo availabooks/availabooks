@@ -250,6 +250,38 @@ async function waitForReply(channel, id, deadline, types = PREVIEW_REPLIES) {
   return null;
 }
 
+const COMPONENTS_REPO = "availabooks/availabooks";
+
+function publicComponents(components) {
+  return (components || []).filter((c) => c.status === "public");
+}
+
+/** The runtime's tool registry (runtime/components.json) and its authoring guide, from availabooks/availabooks's main. */
+async function readComponents(gh) {
+  const [registry, guide] = await Promise.all([
+    gh.fileAt(COMPONENTS_REPO, "runtime/components.json", "main"),
+    gh.fileAt(COMPONENTS_REPO, "runtime/authoring-chapters.md", "main").catch(() => null),
+  ]);
+  if (!registry) throw new ToolError("Couldn't read the list of tools from availabooks/availabooks. Try again in a moment.");
+  let parsed;
+  try {
+    parsed = JSON.parse(registry.text);
+  } catch {
+    throw new ToolError("The list of tools in availabooks/availabooks isn't readable right now.");
+  }
+  return { components: parsed.components, guide: guide?.text || null };
+}
+
+/** The "## heading" section of a markdown guide, up to the next "## ", or null. */
+function guideSection(markdown, heading) {
+  const lines = markdown.split("\n");
+  const start = lines.findIndex((line) => line.trim() === `## ${heading}`);
+  if (start < 0) return null;
+  let end = lines.findIndex((line, i) => i > start && /^## /.test(line));
+  if (end < 0) end = lines.length;
+  return lines.slice(start, end).join("\n").trim();
+}
+
 function checkRepo(repo) {
   if (typeof repo !== "string" || !REPO.test(repo)) throw new ToolError('repo must be "owner/name", such as "alice/my-book".');
   return repo;
@@ -738,6 +770,53 @@ export function makeTools({ createGitHub, drafts, newBookFiles, slugify, fetch: 
           throw new ToolError(`${repo} has no writing guide yet. The author can install it in Author Tools: open the book, then Configure.`);
         }
         return { guide: skill.text, agents: agents?.text || null };
+      },
+    },
+    {
+      name: "list_components",
+      title: "List the tools a chapter can use",
+      description:
+        "Lists the interactive tools an author can put in a chapter (quizzes, circuit labs, code editors, spoken practice and so on): each one's id, title, what it is, and when to use it. The author sees the same list in Author Tools' Tools tab. Call it when planning a chapter or when the author asks for something interactive, then get_component for the one you pick.",
+      inputSchema: { type: "object", properties: {} },
+      annotations: { readOnlyHint: true },
+      async handler(_args, { env }) {
+        const { components } = await readComponents(github(env));
+        return {
+          components: publicComponents(components).map((c) => ({
+            id: c.id,
+            title: c.title,
+            summary: c.summary,
+            whenToUse: c.whenToUse || null,
+            import: c.import ?? null,
+          })),
+          next: "Call get_component with an id for how to write one, with an example.",
+        };
+      },
+    },
+    {
+      name: "get_component",
+      title: "How to use one tool in a chapter",
+      description:
+        "One tool's full details from list_components: how to turn it on in a chapter, the block to write, the attributes, what it needs, an example, and the full format from the authoring guide when there is one. Write the block into a chapter with write_file; the author can try the same block in Author Tools' Tools tab.",
+      inputSchema: {
+        type: "object",
+        properties: { id: { type: "string", description: 'A tool id from list_components, such as "a-quiz".' } },
+        required: ["id"],
+      },
+      annotations: { readOnlyHint: true },
+      async handler({ id }, { env }) {
+        const gh = github(env);
+        const { components, guide } = await readComponents(gh);
+        const tool = publicComponents(components).find((c) => c.id === String(id));
+        if (!tool) {
+          throw new ToolError(`There is no tool "${id}". Use list_components: ${publicComponents(components).map((c) => c.id).join(", ")}.`);
+        }
+        const { block, fields, demoImports, demoBefore, editor, status, file, source, ...rest } = tool;
+        return {
+          ...rest,
+          turnOn: tool.import ? `Add "${(demoImports?.length ? demoImports : [tool.import]).join(", ")}" to the chapter's _$_import front matter line.` : null,
+          guideText: tool.guide && guide ? guideSection(guide, tool.guide) : null,
+        };
       },
     },
     {

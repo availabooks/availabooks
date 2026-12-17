@@ -12,6 +12,7 @@ test("reads each screen's address", () => {
   // Chapters are edited from the overview now: an old Chapters address opens it.
   assert.deepEqual(parseRoute("#/book/availabooks/sql/chapters"), { view: "book", repo: "availabooks/sql", tab: "overview" });
   assert.deepEqual(parseRoute("#/book/availabooks/sql/preview"), { view: "book", repo: "availabooks/sql", tab: "preview" });
+  assert.deepEqual(parseRoute("#/book/availabooks/sql/tools"), { view: "book", repo: "availabooks/sql", tab: "tools" });
   assert.deepEqual(parseRoute("#/book/availabooks/sql/nonsense"), { view: "book", repo: "availabooks/sql", tab: "overview" });
   assert.deepEqual(parseRoute("#/book/availabooks"), { view: null, repo: null, tab: null });
   assert.deepEqual(parseRoute(""), { view: null, repo: null, tab: null });

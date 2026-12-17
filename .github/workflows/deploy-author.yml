@@ -12,6 +12,7 @@ on:
       - "!author/README.md"
       - build/**
       - instructions/**
+      - runtime/components.json
       - runtime/system/template.html
       - package-lock.json
       - .github/workflows/deploy-author.yml

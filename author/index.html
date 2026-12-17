@@ -308,6 +308,7 @@
             <a data-tab="preview">Edit and Preview</a>
             <a data-tab="publish">Publish</a>
             <a data-tab="narration">Narration</a>
+            <a data-tab="tools">Tools</a>
             <a data-tab="settings">Settings</a>
           </nav>
         </header>
@@ -855,6 +856,46 @@
                 </div>
               </details>
             </details>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-panel="tools" hidden>
+          <!-- Tools (js/views/tools.js): the interactive pieces a chapter can use, each to read about, edit and try. -->
+          <div class="tools-view">
+            <header class="details-head">
+              <h2 class="display">Tools</h2>
+              <p class="muted">The interactive pieces you can put in a chapter. Try one here, then ask your AI to add it to your book, or copy it in yourself.</p>
+            </header>
+            <p id="tools-status" class="sr-only" role="status"></p>
+            <div id="tools-list" class="tools-grid" aria-busy="true"></div>
+            <section id="tools-detail" class="card tools-detail" hidden aria-labelledby="tools-detail-title">
+              <div class="card-title-row">
+                <div>
+                  <a id="tools-back" class="back-link" href="#" role="button">← All tools</a>
+                  <h3 id="tools-detail-title"></h3>
+                </div>
+              </div>
+              <p id="tools-when"></p>
+              <p id="tools-needs" class="muted small"></p>
+              <div class="tools-work">
+                <div id="tools-editor" class="tools-editor"></div>
+                <div class="tools-demo">
+                  <p id="tools-demo-status" class="muted small" role="status"></p>
+                  <iframe
+                    id="tools-frame"
+                    title="Tool demo"
+                    sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
+                    allow="clipboard-write; fullscreen; autoplay"
+                  ></iframe>
+                </div>
+              </div>
+              <div class="tools-actions">
+                <button id="tools-copy" type="button" class="button">Copy this block</button>
+                <button id="tools-ask" type="button" class="button outline">Copy a request for my AI</button>
+                <button id="tools-reset" type="button" class="link-btn">Start over with the example</button>
+              </div>
+              <p id="tools-guide" class="muted small"></p>
+            </section>
           </div>
         </div>
 

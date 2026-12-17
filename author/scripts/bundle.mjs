@@ -4,6 +4,7 @@
 //                         dependencies bundled in (workers can't use import maps);
 //   gen/instructions.json ../instructions/ (skill, new book, workflows) as one
 //                         file, the "bundle" js/instructions.js works from;
+//   gen/components.json   ../runtime/components.json, the tools the Tools tab shows;
 //   gen/templates/{dev,stable}.html  the page templates, used when the live ones
 //                         can't be fetched from the browser: dev is this
 //                         checkout's runtime/system/template.html, stable is
@@ -75,6 +76,10 @@ async function main() {
 
   writeFileSync(join(gen, "instructions.json"), `${JSON.stringify(instructionsBundle())}\n`);
   console.log("Wrote gen/instructions.json");
+
+  // The components authors can use (the Tools tab); the same file the authoring connector reads.
+  writeFileSync(join(gen, "components.json"), read(join(repo, "runtime", "components.json")));
+  console.log("Wrote gen/components.json");
 
   writeFileSync(join(gen, "templates", "dev.html"), read(join(repo, "runtime", "system", "template.html")));
   console.log("Wrote gen/templates/dev.html");

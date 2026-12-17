@@ -20,6 +20,7 @@ import { createPublishView } from "./views/publish.js";
 import { createSettings, SEPARATE_STEPS_KEY } from "./views/settings.js";
 import { createBookDetails } from "./views/book-details.js";
 import { createHistoryView } from "./views/history.js";
+import { createToolsView } from "./views/tools.js";
 import { ghost, ghostBookCard } from "./skeleton.js";
 import { scopeSentence, tokenScope } from "./token-scope.js";
 import { NOT_DRAFTS, bookTitle, coverColor, draftBranches, editedAgo, shelfStatus, whereLine } from "./book-status.js";
@@ -170,6 +171,8 @@ function showTab(tab) {
   else detailsView.hide();
   if (name === "history" && state.repo) historyView.show();
   else historyView.hide();
+  if (name === "tools" && state.repo) toolsView.show();
+  else toolsView.hide();
   if (name === "overview" && state.repo) home.show(state.repo);
   if (name === "publish" && state.repo) publishView.show();
   else publishView.hide();
@@ -318,6 +321,8 @@ const settingsView = createSettings({
     }
   },
 });
+
+const toolsView = createToolsView({ log, registry: loadComponents });
 
 const historyView = createHistoryView({
   gh: () => state.gh,
@@ -1704,6 +1709,20 @@ function loadBundle() {
     bundlePromise = null;
   });
   return bundlePromise;
+}
+
+let componentsPromise = null;
+
+/** gen/components.json: the registry of the tools a chapter can use (runtime/components.json). */
+function loadComponents() {
+  componentsPromise ??= fetch(new URL("../gen/components.json", import.meta.url)).then((response) => {
+    if (!response.ok) throw new Error("Couldn't load this app's tool list (gen/components.json). Run npm run bundle.");
+    return response.json();
+  });
+  componentsPromise.catch(() => {
+    componentsPromise = null;
+  });
+  return componentsPromise;
 }
 
 // ---------------------------------------------------------------------------

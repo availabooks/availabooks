@@ -183,13 +183,24 @@ const KEEP_PREVIEWS = 2;
 
 let frame = null;
 
+let frameIframe = null;
+const otherFrames = new WeakMap();
+
 /** The preview frame (js/preview/frame.js), made the first time a preview shows. */
 function previewFrame(iframe) {
-  frame ??= createPreviewFrame(iframe, async (previewId, path) => {
-    const fetchFile = lazyFiles.get(previewId);
-    return fetchFile ? fetchFile(path) : null;
-  });
-  return frame;
+  const make = () =>
+    createPreviewFrame(iframe, async (previewId, path) => {
+      const fetchFile = lazyFiles.get(previewId);
+      return fetchFile ? fetchFile(path) : null;
+    });
+  if (!frame) {
+    frame = make();
+    frameIframe = iframe;
+  }
+  if (iframe === frameIframe) return frame;
+  // Another frame (the Tools tab's demos) has a connection of its own, so it never replaces the Preview tab's.
+  if (!otherFrames.has(iframe)) otherFrames.set(iframe, make());
+  return otherFrames.get(iframe);
 }
 
 /** A new preview's id: when it was made (base 36 milliseconds, 8 letters until 2059), then 4 random letters. */
@@ -212,10 +223,13 @@ export function previewMadeAt(id) {
  * @param {object} options.site - The worker's site (lists of [key, value]).
  * @param {{ files: Record<string, { sha: string }> }} [options.audio]
  * @param {string | null} [options.open] - The page to open on, such as "full/1.html" (else the first page).
+ * @param {boolean} [options.scratch] - A throwaway build (a tool's demo): it takes no part in which previews are
+ *   kept, and leaves the Preview tab's own previews alone.
  * @returns {Promise<string>} The preview's address, to open in a new tab.
  */
-export async function showPreview({ iframe, gh, source, site, audio, open = null }) {
+export async function showPreview({ iframe, gh, source, site, audio, open = null, scratch = false }) {
   const id = newPreviewId();
+  if (scratch) return previewFrame(iframe).show({ id, files: site.files, keep: [...lazyFiles.keys()], open });
   const keep = [...lazyFiles.keys()].slice(-(KEEP_PREVIEWS - 1));
   for (const old of [...lazyFiles.keys()]) if (!keep.includes(old)) lazyFiles.delete(old);
 

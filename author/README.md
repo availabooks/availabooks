@@ -10,7 +10,12 @@ author's own UseMyCloud cloud, which is required; the GitHub token step shows on
 token yet, and the token is then kept there), **Your books** (a shelf with each
 book's status, and Start a new book), and, for one book, tabs for its **Overview** (the one next step, the chapters,
 the author's AI, narration), **Chapters** (edit chapter markdown directly), **Edit and Preview** (the book as readers
-see it, editable in place), **Publish** (the timeline: stage a review copy, then publish it), **Narration** (the
+see it, editable in place), **Publish** (the timeline: stage a review copy, then publish it), **Tools** (the interactive pieces a chapter can use, from
+`runtime/components.json`: a gallery of the public ones, and for each a plain-words "when to use it", an editor for its
+block and the block working in a one-chapter demo book built here and shown on the preview site; `js/views/tools.js`,
+`js/tools.js`. Every tool gets the standard editor, `js/tool-editors/default.js`, built from the `fields` its registry entry
+lists; a tool that names an `editor` file in `js/tool-editors/` gets that one instead, which exports
+`mount(container, { tool, text, onChange })`), **Narration** (the
 manuscript's clips by chapter; choose clips to upload recordings for or to download a script of; the pronunciation
 list; recordings nothing uses any more), and **Settings** (the book in brief, Your AI, Advanced, and
 Book details). The menu under the author's picture names the connected cloud ("alice", with its address
