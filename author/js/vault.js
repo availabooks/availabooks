@@ -9,8 +9,9 @@
 //
 // With { channels: true }, connect() also asks for the "channel" scope, so the authoring package in
 // the same cloud can ask this page to build previews (js/assistant-channel.js). Hubs before 0.27.0
-// refuse a scope they don't know, so the first connection asks only for "data"; once connected, the
-// page asks the hub whether it has channels (supportsChannels) and offers to connect again with them.
+// refuse a scope they don't know, so a connection asks for it only when the hub is known to have channels:
+// hubHasChannels asks a hub's /version before signing in (js/channel-hubs.js), and supportsChannels asks
+// a connected hub, so the page can offer to connect again with them.
 //
 // With { websites: true }, connect() also asks for the "websites" scope, so Publish can put the book on a
 // website in the author's own cloud (js/publish.js). Hubs that don't know the scope refuse it, so it is asked
@@ -202,6 +203,22 @@ export function createVault(cloud = new UseMyCloud({ scopes: ["data"], encrypt: 
     async supportsChannels() {
       const me = await cloud.me();
       return Boolean(me?.features?.channel);
+    },
+
+    /**
+     * Whether a hub has channels, before connecting to it: its /version's features.channel. null when it couldn't
+     * be asked.
+     * @param {string} origin - the hub's origin, such as https://cloud-hub.alice.workers.dev
+     * @returns {Promise<boolean | null>}
+     */
+    async hubHasChannels(origin) {
+      try {
+        const response = await fetchImpl(`${String(origin).replace(/\/+$/, "")}/version`, { cache: "no-store" });
+        if (!response.ok) return null;
+        return (await response.json())?.features?.channel === true;
+      } catch {
+        return null;
+      }
     },
 
     /** @returns {Promise<{ token: string, login: string | null, savedAt: string | null } | null>} */

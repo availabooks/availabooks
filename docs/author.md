@@ -255,8 +255,13 @@ Tools keeps the guide current. Adding to the manuscript is the author's button, 
   the Edit and Preview tab when it's the open book and branch (js/views/preview.js `buildNow`), and otherwise only logs it (`checkQuietly`).
   Hubs before 0.27.0 refuse a connection that asks for a scope they don't know, so the page first connects with
   `data` only. Once connected, it checks `features.channel` in `/api/v1/me` and offers **Allow** (in the AI pill's connect window), which
-  connects again with `channel`. It remembers that hub and keeps asking for `channel` there, because connecting
-  without it closes the page's channels.
+  connects again with `channel`. Signing in asks for `channel` whenever the hub is known to have it, because
+  signing in replaces the page's connection and a connection without it closes the page's channels: the AI then
+  loses sight of the page in every browser until the author presses Allow again. A hub is known to have it when
+  this browser was allowed it there before, or when the hub's `/version` says `features.channel`. The sign-in pop-up
+  must open straight from the click, so `/version` is asked ahead, when the sign-in screen shows the remembered
+  cloud and as the author types one (`js/channel-hubs.js`). Signing out still closes the channels: it cancels the
+  page's connection on purpose.
 - **The runtime** (`runtime/` in this repo, formerly availabooks/book-tools, now archived) provides the reader's
   system files and the component registry that `instructions/scripts/write-components.mjs` turns into the guide's
   `references/components.md`.
@@ -287,6 +292,7 @@ Tools keeps the guide current. Adding to the manuscript is the author's button, 
 | 16 Dec | **Version history.** A page under the overview lists your draft's saves, the published editions and the manuscript's history in plain words. Going back, or bringing an edition into your draft, adds a new save on top of your draft (so it can be undone there); the manuscript changes only when the draft is added |
 | 17 Dec | **Narration moved into the Narration tab.** With the Narration Helper extension (`narration-helper/`, Page Narration cut down to a relay) installed, the tab shows **Voices** (the book's heading and body voices with samples, saved in `config.json` on manuscript and named with their provider, and the speed) and **Make**, for the chosen clips or one line: made one at a time, newest request first, stopping with the reason when every clip would fail (logged out, no tab), padded with silence and committed like uploads. Without it, none of that shows. The side panel extension (`extension/`), the page marks on the staged book, the old `availabooks-audio` bridge and Open the book are retired. Callout labels ("Note:") and the objectives' lead-in are now read |
 | 17 Dec | **The Narration tab narrates the manuscript, and recording stays the author's.** The tab lists the manuscript's clips chapter by chapter (folding, with counts), each with its words and part (heading or body); the staged list serves when it is current, otherwise the manuscript is built in the page. **Choose clips** (the whole book or a chapter; missing or all; headings, body or both) drives the list, **Upload recordings** (many files at once, or dropped, each going to the clip its name gives, `<id>.mp3`) and the **script** to record from (copy, .txt or .csv, as written or as spoken). The **pronunciation list** (`pronunciations.json`) is edited here, with Find. **Unused clips** lists recordings neither the manuscript nor the published edition uses, with Delete all; ones only the published edition still plays wait for the next publish. The build's `clip-order.json` now says what each clip narrates and in which voice, so a narration helper can make clips without the book's pages |
+| 17 Dec | **Signing in keeps the AI connected.** Signing in asked for the `channel` scope only on a cloud this browser had been allowed it on, so signing in anywhere else replaced the page's connection with one without it, the hub closed the page's channels, and the author's AI lost `current_view`, `focus` and previews in every browser until Allow was pressed again. Signing in now also asks for it when the cloud's `/version` says it has channels (`js/channel-hubs.js`) |
 
 ## Open questions
 
