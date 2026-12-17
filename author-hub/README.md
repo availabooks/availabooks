@@ -43,7 +43,7 @@ listening tab took, or a preview it answered) in `status/author-tools-contact` (
 
 | Path | What it is |
 | --- | --- |
-| `code.json` | The package manifest: scopes `data`, network `api.github.com`, `author.availabooks.org` (the starter bundle) and `github.com` (only links on the app's page, which the installer's check counts too), the MCP path, the `GITHUB_TOKEN` setting, and Author Tools as a companion site (for the preview channel) |
+| `code.json` | The package manifest: scopes `data`, network `api.github.com`, `author.availabooks.org` (the starter bundle) and `github.com` (only links on the app's page, which the installer's check counts too), the MCP path, the optional `GITHUB_TOKEN` setting, and Author Tools as a companion site (for the preview channel and the token) |
 | `server/index.js` | `/mcp` through `env.CLOUD.mcp.serve`, and `/api/activity` for the page |
 | `server/tools.js` | The tools. They take `createGitHub` and `drafts` as arguments, so tests pass stand-ins |
 | `index.html`, `app.js`, `style.css` | The app's page: setup, the skill download, the activity log |
@@ -75,12 +75,21 @@ dashboard) deploys the newest build.
   build overwrites them.
 - Run the workflow by hand (Actions, "Build the authoring package", Run workflow) to rebuild without a change.
 
-**The token.** The hub asks for `GITHUB_TOKEN` when the owner installs the package from CODE. For any app, including
-one deployed with `deploy_app`, the owner can set or replace it in the dashboard, in the app's settings under Apps.
-Until it's set, the GitHub tools answer that the token is missing. Older hubs (0.26.0) only asked at install.
+**The token.** The app gets the author's GitHub token from Author Tools (0.9.0), so the author pastes it once, there.
+When a GitHub tool runs and the app has none, or GitHub turns down the one it has (401), it takes the newest token
+Author Tools left on the channel (`github.key`, sent when the author saves a new one), or asks an open tab with
+`github.key.request` and waits 8 seconds. A request waits 10 minutes, so a tab opened meanwhile answers it and the next
+call takes the token. It keeps the token in its own data (`secrets/github`), where only this app reads it; on a 401 it
+asks once more, never in a loop. `GITHUB_TOKEN` in the app's settings is now optional: set there (in the dashboard,
+under Apps), it comes first, as before. Without either, the GitHub tools say to open Author Tools.
 `create_book` needs more than the other tools: a fine-grained token with access to **All repositories** and
 **Administration: Read and write** (and it can only make repositories for its own resource owner), or a classic
 token with `repo`.
+
+**Installing and updating from Author Tools.** Author Tools offers to add this app when the author's cloud doesn't
+have it, and offers each new version (it asks the cloud with `channel.status`), opening the cloud's install screen
+for the CODE install code `code@thegove/availabooks-author`. Publish each version to CODE for the offer to reach
+authors.
 
 ## Trying a pull request's changes
 

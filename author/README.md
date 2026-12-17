@@ -25,6 +25,10 @@ The GitHub token is kept, encrypted, in the author's own UseMyCloud hub (`js/vau
 token an earlier version kept in the browser moves to the hub the first time the hub connects.
 When the author allows it, the page also builds previews that their AI assistant asks for through the
 Availabooks authoring package in the same hub (`js/assistant-channel.js`, `../author-hub/`).
+When the author signs in and their cloud doesn't have that package, the page offers to add it, and at each sign-in
+it offers a newer version when one is out (`js/app-offer.js`): **Add it** and **Update** open the cloud's own install
+screen, where the author approves with their Cloud Key. The package gets its GitHub token from this page, over the
+same channel, so the author pastes it once, here.
 
 ## How a book is published
 
@@ -85,11 +89,12 @@ review copy on GitHub Pages and the published copy are the same files.
 | `js/skeleton.js` | The glowing placeholder shapes every screen shows while its data loads |
 | `js/steps-ui.js`, `js/steps.js` | The progress list a build or publish shows as it runs |
 | `js/deep-link.js` | Links that open one book on one branch (`?repo=owner/book&branch=…&step=preview&build=1`), read once at sign-in. The authoring package's `preview` tool (`../author-hub/`) makes them |
-| `js/assistant-channel.js` | Builds previews the AI assistant asks for over a useMyCloud channel from the authoring package (`../author-hub/`), and replies with the check's results. Needs the `channel` scope, which signing in asks for (`js/channel-hubs.js`); Allow in the AI pill's connect window adds it to a connection made without it |
+| `js/assistant-channel.js` | Builds previews the AI assistant asks for over a useMyCloud channel from the authoring package (`../author-hub/`), and replies with the check's results; answers the package's `github.key.request` with the GitHub token saved in the cloud (`sendKey`, also sent when the author saves a new one). Needs the `channel` scope, which signing in asks for (`js/channel-hubs.js`); Allow in the AI pill's connect window adds it to a connection made without it |
+| `js/app-offer.js` | Offers the authoring package once per sign-in: **Add it** when the cloud doesn't have it, **Update** when the cloud knows a newer version (SDK `channel.status({ check: true })`). Both open the cloud's install screen (`cloud.installUrl`); "Not now" and "Later" are kept in the cloud. No offers on a pull request's preview, or for the owner's own build of the package |
 | `js/page-html.js` | The page's HTML for the AI (`current_view` with `html: true`), in parts of 30,000 characters: what the author sees, including what extensions added (the Narration Helper's card), with fields' current values, and without scripts, styles, SVG drawings, data: URLs or private fields' values |
 | `js/page-control.js` | The AI using this page as the author would (the package's `use_page`, and `current_view` with `controls: true`): lists the controls on screen with ids, and clicks, types, chooses, ticks or scrolls to one. It highlights what it touched and shows a note, with Back after a move. There is no approval step: it presses anything the author can, Publish included, and answers the page's own "Are you sure?" boxes yes for a few seconds after each action (or until the author touches the page). It never shows or fills a private field (`data-ai-private`, the token), and never throws away unsaved changes: `confirmDiscard` refuses while it acts, and a box asking to throw them away is answered no |
 | `js/channel-hubs.js` | Whether signing in asks for the `channel` scope: always, except for a cloud whose `/version` says it has no channels (older than 0.27.0, which would refuse it). `/version` is asked ahead, since the sign-in pop-up can't wait; a cloud that can't be asked is asked for the scope. Author Tools is built for writing with an AI, so there is no separate step to let the AI see the page |
-| `js/vendor/usemycloud.js` | The useMyCloud client SDK (0.11.0, with `cloud.websites` and `cloud.token`), copied from `useMyCloud/packages/client-sdk/src/usemycloud.js` |
+| `js/vendor/usemycloud.js` | The useMyCloud client SDK (0.12.0, with `cloud.websites`, `cloud.token`, `cloud.installUrl` and `channel.status`), copied from `useMyCloud/packages/client-sdk/src/usemycloud.js` |
 | `js/file-editor.js` | Edits one file on a branch and saves it as one commit, refusing if the file changed on GitHub meanwhile. Used for `config.json`, `AGENTS.md` and chapters |
 | `js/chapters.js` | The Chapters step: the branch's `chapters/*.md`, the editor, and New chapter |
 | `js/book-config.js` | What makes a repository a book (`availabooksVersion`), the checks on an edited `config.json` (including `narration`, from `build/narration-config.js`), and `withNarrationVoice`, which sets one narration voice in `config.json`'s text |

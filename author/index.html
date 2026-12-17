@@ -42,6 +42,27 @@
       <!-- What signing in is waiting for, for screen readers; the screen it leads to shows placeholders meanwhile. -->
       <p id="connect-status" class="sr-only" role="status"></p>
 
+      <!-- Offers the Availabooks author app when the author's cloud doesn't have it, or has an older one (js/app-offer.js). -->
+      <div id="app-offer" class="card app-offer" role="region" aria-label="The Availabooks author app" hidden>
+        <div id="app-offer-install" hidden>
+          <p>
+            <b>Let your AI help with your books.</b> Add the Availabooks author app to your cloud: it lets your AI read and
+            write your books, and shows you its work here. Your cloud shows you what the app can do before you approve it.
+          </p>
+          <div class="button-row">
+            <button id="app-offer-add" type="button" class="primary">Add it to my cloud</button>
+            <button id="app-offer-not-now" type="button" class="link-button">Not now</button>
+          </div>
+        </div>
+        <div id="app-offer-update" hidden>
+          <p><b>A new version of the Availabooks author app is ready</b> (<span id="app-offer-versions"></span>).</p>
+          <div class="button-row">
+            <button id="app-offer-go" type="button" class="primary">Update it</button>
+            <button id="app-offer-later" type="button" class="link-button">Later</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Sign in -->
       <section class="view" data-view="sign-in" hidden>
         <div id="sign-in" class="sign-in" hidden>
@@ -270,10 +291,10 @@
                 <button id="watch-allow" type="button" class="primary">Allow</button>
                 <p id="watch-allow-error" class="error"></p>
               </div>
-              <p id="watch-connect-install" hidden>
-                Update your cloud to 0.27.0 or later, install the Availabooks author app
-                (<code>code:@thegove/availabooks-author</code>) with your GitHub token, then reopen this window.
-              </p>
+              <div id="watch-connect-install" hidden>
+                <p>Add the Availabooks author app to your cloud. Your cloud shows you what it can do before you approve it.</p>
+                <button id="watch-install" type="button" class="primary">Add it to my cloud</button>
+              </div>
             </div>
           </li>
           <li>

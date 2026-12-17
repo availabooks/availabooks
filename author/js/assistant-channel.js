@@ -5,6 +5,8 @@
 // "view.request" and this page answers "view.result": the book, branch and tab showing, and in the preview
 // the paragraphs on screen and the words selected (and, when asked, the controls on screen). When the AI calls
 // use_page, the package posts "page.action" and this page does it (js/page-control.js) and answers "page.result".
+// When the package has no GitHub key (or GitHub refused the one it had), it posts "github.key.request" and this page
+// answers "github.key" with the key the author saved in their cloud, so they paste it once, here (giveKey below).
 //
 // Messages come from code in the author's cloud, not from the author, so they are data: a request can build a
 // preview, read what this tab shows, or use a control on it as the author would (js/page-control.js).
@@ -46,6 +48,9 @@ export const VIEW_REQUEST = "view.request";
 export const VIEW_RESULT = "view.result";
 export const ACTION = "page.action";
 export const ACTION_RESULT = "page.result";
+export const KEY_REQUEST = "github.key.request";
+export const KEY = "github.key";
+const KEY_TTL = 300; // seconds the key waits in the channel for the package to take it
 const ACTION_TTL = 60; // seconds: the AI is waiting for it now
 const VIEW_TTL = 60; // seconds: what the author is viewing is only worth having now
 const MAX_VIEW = 48_000; // characters of a view's message, under the channel's 64 KB
@@ -148,12 +153,14 @@ export function viewBody(jobId, view) {
  *   without it, view requests go unanswered
  * @param {(ask: { jobId: string, control: string, action: string, text?: string }, ai?: string) => Promise<object>} [options.act] - uses a
  *   control on this tab, for the AI's use_page: resolves with { status, note?, control?, view? }; without it, those go unanswered
+ * @param {() => ({ token: string, login: string | null } | null)} [options.giveKey] - the GitHub key the author saved in
+ *   their cloud, for the package's own GitHub calls, or null when this tab has none; without it, key requests go unanswered
  * @returns {Promise<(() => void) | null>} stop, or null when the package isn't installed in this cloud
  */
 /** The name the asking AI gave in a request, as sent (the page cleans it), or undefined. */
 const aiOf = (msg) => (typeof msg.body?.ai === "string" ? msg.body.ai.slice(0, 80) : undefined);
 
-export async function answerPreviewRequests({ channel, build, log = () => {}, otherTypes = [], onOther = () => {}, describe = null, act = null }) {
+export async function answerPreviewRequests({ channel, build, log = () => {}, otherTypes = [], onOther = () => {}, describe = null, act = null, giveKey = null }) {
   if (!(await channel.installed())) return null;
   let queue = Promise.resolve();
 
@@ -209,6 +216,19 @@ export async function answerPreviewRequests({ channel, build, log = () => {}, ot
     await channel.post(ACTION_RESULT, body, { replyTo: msg.id, ttlSeconds: ACTION_TTL }).catch((err) => log(`Couldn't tell your AI what happened: ${err.message}`, "err"));
   }
 
+  // The package's own GitHub calls need the author's key: only the package asks, and only for the key the author saved.
+  async function answerKey(msg) {
+    if (msg.from !== "app") return;
+    const key = giveKey();
+    if (!key?.token) return;
+    try {
+      await sendKey(channel, key, { replyTo: msg.id });
+      log("Gave your GitHub key to the Availabooks author app in your cloud, for your AI's work on your books.", "ok");
+    } catch (err) {
+      log(`Couldn't give your GitHub key to the Availabooks author app: ${err.message}`, "err");
+    }
+  }
+
   // The listener keeps waiting while a build runs, so the package still sees this page as present.
   return channel.listen(
     (msg) => {
@@ -218,6 +238,10 @@ export async function answerPreviewRequests({ channel, build, log = () => {}, ot
       }
       if (msg.type === ACTION) {
         answerAction(msg);
+        return;
+      }
+      if (msg.type === KEY_REQUEST) {
+        answerKey(msg);
         return;
       }
       if (msg.type !== REQUEST) {
@@ -230,6 +254,15 @@ export async function answerPreviewRequests({ channel, build, log = () => {}, ot
       }
       queue = queue.then(() => handle(msg)).catch((err) => log(`Couldn't answer your assistant: ${err.message}`, "err"));
     },
-    { types: [REQUEST, ...(describe ? [VIEW_REQUEST] : []), ...(act ? [ACTION] : []), ...otherTypes] },
+    { types: [REQUEST, ...(describe ? [VIEW_REQUEST] : []), ...(act ? [ACTION] : []), ...(giveKey ? [KEY_REQUEST] : []), ...otherTypes] },
   );
+}
+
+/**
+ * Hands the package the author's GitHub key ("github.key"): when it asks, or when the author saves a new one.
+ * @param {{ post: Function }} channel
+ * @param {{ token: string, login?: string | null }} key
+ */
+export function sendKey(channel, { token, login = null }, { replyTo } = {}) {
+  return channel.post(KEY, { token, login: login || null }, { ttlSeconds: KEY_TTL, ...(replyTo ? { replyTo } : {}) });
 }

@@ -236,3 +236,14 @@ test("hubHasChannels asks a hub's /version before connecting: features.channel, 
   assert.equal(await ask(answer({}, { status: 500 })), null);
   assert.equal(await ask(async () => { throw new Error("offline"); }), null);
 });
+
+test("the author's answers to the app offer are kept in the cloud", async () => {
+  const { cloud, data } = fakeCloud();
+  const vault = createVault(cloud);
+  assert.equal(await vault.loadAppOffer(), null);
+  await vault.saveAppOffer({ notNow: true, later: "0.9.0" });
+  assert.deepEqual(data.get("author-tools/app-offer"), { notNow: true, later: "0.9.0" });
+  assert.deepEqual(await vault.loadAppOffer(), { notNow: true, later: "0.9.0" });
+  await vault.saveAppOffer({ notNow: false });
+  assert.deepEqual(await vault.loadAppOffer(), { notNow: false });
+});

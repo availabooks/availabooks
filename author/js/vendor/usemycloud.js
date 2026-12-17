@@ -11,7 +11,7 @@
 // With { encrypt: true }, values and files are locked in the browser before they
 // are sent, with a key only the visitor's own devices can unlock.
 
-export const SDK_VERSION = '0.11.0';
+export const SDK_VERSION = '0.12.0';
 
 const SESSION_KEY = 'usemycloud:session';
 const HUB_KEY = 'usemycloud:hub';
@@ -435,6 +435,21 @@ export class UseMyCloud extends EventTarget {
   channel(app) {
     if (typeof app !== 'string' || !app.trim()) throw new CloudError('invalid_peer', 'Name the app by its package id, such as "owner/name".');
     return new CloudChannel(this, app.trim());
+  }
+
+  /**
+   * The address in the visitor's cloud that opens the install screen for a CODE package (hub 0.49.0 or later), or
+   * its update screen when it's already installed. The visitor reviews it there and approves it with their Cloud
+   * Key; nothing is installed until they do. Open it in a new tab, or send them there.
+   * @param {string} code an install code such as "code@alice/notes", as CODE's "Apps you publish" shows it
+   */
+  installUrl(code) {
+    if (!this.connected) throw new CloudError('not_connected', 'Connect to your cloud first.');
+    const text = typeof code === 'string' ? code.trim() : '';
+    if (!/^code@[a-z0-9.-]+\/[a-z0-9-]+(?:\?t=[A-Za-z0-9_-]{20,128})?$/.test(text)) {
+      throw new CloudError('invalid_install_code', 'Use an install code such as "code@alice/notes".');
+    }
+    return `${this.hub}/#install-code=${encodeURIComponent(text)}`;
   }
 
   /** True when this site has a token for the visitor's hub. */
@@ -1472,9 +1487,21 @@ class CloudChannel {
 
   /** True when the app is installed in the visitor's cloud and names this site as a companion. */
   async installed() {
-    this._check();
-    const r = await this._cloud.request(this._path('status'));
+    const r = await this.status();
     return !!(r.installed && r.paired);
+  }
+
+  /**
+   * Whether the app is installed and names this site, and (hub 0.54.0) its installed version and a newer one, if one
+   * is out: { installed, paired, version, update: { version } | null }. version is null for an app the visitor built
+   * themselves, and on an older hub. With check, the hub looks for a newer version first (at most once an hour);
+   * send the visitor to installUrl() to install or update it.
+   * @param {{ check?: boolean }} [options]
+   */
+  async status({ check = false } = {}) {
+    this._check();
+    const r = await this._cloud.request(this._path('status', { check: check ? 1 : undefined }));
+    return { installed: !!r.installed, paired: !!r.paired, version: r.version ?? null, update: r.update?.version ? { version: String(r.update.version) } : null };
   }
 
   /** { listening, lastSeen }: whether the app's server has waited on this channel in the last minute. */

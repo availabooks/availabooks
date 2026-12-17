@@ -1,8 +1,9 @@
 // The tools the Availabooks authoring package gives the owner's AI assistant, through their hub's
 // MCP server (listed there as availabooks-author__<tool>). They read the owner's book repositories
 // on GitHub and write only to the owner's own draft of each book (draft-<their GitHub login>, made from
-// the manuscript when first needed), with the GitHub token the owner gave in the app's settings
-// (env.GITHUB_TOKEN). They can bring the manuscript's new writing into that draft, but never write to
+// the manuscript when first needed), with the owner's GitHub key: the one Author Tools hands this app over the
+// channel (kept in the app's own data, see withGitHubKey), or one the owner set in the app's settings
+// (env.GITHUB_TOKEN), which comes first. They can bring the manuscript's new writing into that draft, but never write to
 // manuscript, site, published, audio or anyone else's draft: the author adds their draft to the
 // manuscript, stages and publishes in Author Tools (author.availabooks.org).
 //
@@ -48,7 +49,17 @@ const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const START_TRIES = 4; // GitHub may take a moment before a brand-new repository accepts commits
 const TOKEN_CANT_CREATE =
   "A fine-grained token can only make repositories for the owner it was made for (its Resource owner), only with access to " +
-  "All repositories, and needs Administration: Read and write. A classic token needs the repo scope.";
+  "All repositories, and needs Administration: Read and write. A classic token needs the repo scope. The author can paste " +
+  "a token with that permission in Author Tools, which gives it to this app.";
+/** The GitHub key Author Tools gave this app (app data: collection, key), used when no key is set in its settings. */
+export const SAVED_KEY = ["secrets", "github"];
+/** Asking Author Tools for the author's GitHub key, and its answer (author/js/assistant-channel.js). */
+export const KEY_REQUEST = "github.key.request";
+export const KEY_REPLIES = ["github.key"];
+const KEY_WAIT_MS = 8_000; // an open tab answers at once
+const KEY_REQUEST_TTL = 600; // seconds: a tab opened meanwhile answers it, and the next call takes the key
+/** The tools that don't call GitHub, so they never need the key. */
+const NO_GITHUB = new Set(["current_view", "use_page", "preview_result"]);
 
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const BRANCH = /^[A-Za-z0-9._/-]{1,200}$/;
@@ -348,10 +359,82 @@ export function makeTools({ createGitHub, drafts, newBookFiles, slugify, fetch: 
   function github(env) {
     if (!env.GITHUB_TOKEN) {
       throw new ToolError(
-        "This app has no GitHub token yet. The owner adds it in their cloud's dashboard: Apps, this app's settings, GitHub token.",
+        "This app has no GitHub token yet. The author opens Author Tools (author.availabooks.org) and signs in with their " +
+          "cloud, and Author Tools gives this app their token; then try again. Or the owner adds one in their cloud's " +
+          "dashboard: Apps, this app's settings, GitHub token.",
       );
     }
     return createGitHub(env.GITHUB_TOKEN, { fetch: http });
+  }
+
+  /** The key Author Tools gave this app earlier, or null. */
+  async function savedKey(env) {
+    const value = await env.CLOUD.data.get(SAVED_KEY[0], SAVED_KEY[1]).catch(() => null);
+    return typeof value?.token === "string" && value.token ? value.token : null;
+  }
+
+  async function saveKey(env, token, login = null) {
+    await env.CLOUD.data.put(SAVED_KEY[0], SAVED_KEY[1], { token: token || "", login: token ? login : null, savedAt: new Date().toISOString() });
+  }
+
+  /**
+   * Gets the author's GitHub key from Author Tools: the newest one it left on the channel (when the author saved a new
+   * one, or answering an earlier request), else by asking an open tab now. Never `refused`, the key GitHub just turned
+   * down. Saves what it gets; null when there's none to be had now (a request stays for a tab opened meanwhile).
+   */
+  async function keyFromAuthorTools(env, refused = null) {
+    const channel = authorToolsChannel(env);
+    if (!channel) return null;
+    const usable = (msg) => {
+      const token = typeof msg?.body?.token === "string" ? msg.body.token.trim() : "";
+      return token && token !== refused && token.length <= 400 ? { token, login: typeof msg.body.login === "string" ? msg.body.login.slice(0, 100) : null } : null;
+    };
+    let found = null;
+    let after = 0;
+    for (let page = 0; page < 5; page++) {
+      const { messages, next } = await channel.list({ after, from: "site", types: KEY_REPLIES, limit: 50 });
+      for (const msg of messages) found = usable(msg) || found;
+      if (!next) break;
+      after = next;
+    }
+    if (!found) {
+      const presence = await channel.presence().catch(() => null);
+      const { id } = await channel.post(KEY_REQUEST, {}, { ttlSeconds: KEY_REQUEST_TTL });
+      if (presence?.listening) found = usable(await waitForReply(channel, id, Date.now() + KEY_WAIT_MS, KEY_REPLIES));
+    }
+    if (!found) return null;
+    await saveKey(env, found.token, found.login);
+    return found.token;
+  }
+
+  /** Whether an error is GitHub turning down the key itself (not a missing file or a refused write). */
+  const keyRefused = (err) => err?.status === 401;
+
+  /**
+   * Runs a tool with the author's GitHub key in env.GITHUB_TOKEN: the one in the app's settings when there is one,
+   * otherwise the one Author Tools gave it. When GitHub turns that one down (the author made a new key and deleted
+   * the old), it asks Author Tools once more and runs the tool again; never more than once.
+   */
+  async function withGitHubKey(run, args, context) {
+    const env = context?.env || {};
+    if (env.GITHUB_TOKEN || !env.CLOUD?.data) return run(args, context);
+    const withKey = (token) => run(args, { ...context, env: { ...env, GITHUB_TOKEN: token || "" } });
+    let token = (await savedKey(env)) || (await keyFromAuthorTools(env));
+    if (!token) return withKey(null); // github() says how to give it one
+    try {
+      return await withKey(token);
+    } catch (err) {
+      if (!keyRefused(err)) throw err;
+      await saveKey(env, null);
+      const fresh = await keyFromAuthorTools(env, token);
+      if (!fresh) {
+        throw new ToolError(
+          "GitHub didn't accept the token this app has: it may have expired or been deleted. The author opens Author Tools " +
+            "(author.availabooks.org), pastes a new token there if it asks, and Author Tools gives it to this app; then try again.",
+        );
+      }
+      return withKey(fresh);
+    }
   }
 
   /** Every repository the token can push to that is a book, most recently pushed first. */
@@ -368,7 +451,9 @@ export function makeTools({ createGitHub, drafts, newBookFiles, slugify, fetch: 
         body: JSON.stringify({ query: BOOKS_QUERY, variables: { after } }),
       });
       const body = await response.json().catch(() => null);
-      if (response.status === 401) throw new ToolError("GitHub didn't accept the app's token. The owner needs to give it a new one.");
+      if (response.status === 401) {
+        throw Object.assign(new ToolError("GitHub didn't accept the app's token. The author needs to give it a new one, in Author Tools."), { status: 401 });
+      }
       const repos = body?.data?.viewer?.repositories;
       if (!response.ok || !repos) {
         throw new ToolError(`GitHub couldn't list the repositories: ${body?.errors?.[0]?.message || body?.message || `HTTP ${response.status}`}`);
@@ -1141,5 +1226,5 @@ export function makeTools({ createGitHub, drafts, newBookFiles, slugify, fetch: 
             };
       },
     },
-  ];
+  ].map((tool) => (NO_GITHUB.has(tool.name) ? tool : { ...tool, handler: (args, context) => withGitHubKey(tool.handler, args, context) }));
 }

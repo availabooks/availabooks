@@ -3,7 +3,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { answerPreviewRequests, channelNamesFor, APP_NAME, packageIdFor, PACKAGE_ID, readRequest, resultBody, viewBody, ERROR, REQUEST, RESULT, VIEW_REQUEST, VIEW_RESULT } from "../js/assistant-channel.js";
+import { answerPreviewRequests, channelNamesFor, APP_NAME, packageIdFor, PACKAGE_ID, readRequest, resultBody, viewBody, ERROR, REQUEST, RESULT, VIEW_REQUEST, VIEW_RESULT, KEY, KEY_REQUEST } from "../js/assistant-channel.js";
 
 function fakeChannel({ installed = true } = {}) {
   const posts = [];
@@ -263,4 +263,29 @@ test("Author Tools answers the AI's view requests and page actions (app.js passe
   assert.match(call, /describe: (async )?\(\w*[^)]*\) =>/);
   assert.match(call, /describeView\(\)/);
   assert.match(call, /act: actForAssistant/);
+});
+
+test("the package's request for the GitHub key is answered with the saved one, only from the app and only when there is one", async () => {
+  const channel = fakeChannel();
+  let key = null;
+  const logged = [];
+  await answerPreviewRequests({ channel, build: async () => assert.fail("no build"), giveKey: () => key, log: (text) => logged.push(text) });
+  assert.ok(channel.options.types.includes(KEY_REQUEST));
+
+  await channel.deliver({ id: 3, from: "app", type: KEY_REQUEST, body: {} });
+  assert.equal(channel.posts.length, 0, "no key in this tab: no answer");
+
+  key = { token: "github_pat_1", login: "alice" };
+  await channel.deliver({ id: 4, from: "site", type: KEY_REQUEST, body: {} });
+  assert.equal(channel.posts.length, 0, "only the app's requests are answered");
+
+  await channel.deliver({ id: 5, from: "app", type: KEY_REQUEST, body: {} });
+  assert.deepEqual(channel.posts, [{ type: KEY, body: { token: "github_pat_1", login: "alice" }, options: { ttlSeconds: 300, replyTo: 5 } }]);
+  assert.match(logged.at(-1), /Gave your GitHub key/);
+});
+
+test("without giveKey, key requests aren't listened for", async () => {
+  const channel = fakeChannel();
+  await answerPreviewRequests({ channel, build: async () => {} });
+  assert.ok(!channel.options.types.includes(KEY_REQUEST));
 });

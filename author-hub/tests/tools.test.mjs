@@ -3,10 +3,10 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanAiName, githubFetch, isBookConfig, makeTools, previewLink, readReply } from "../server/tools.js";
+import { SAVED_KEY, cleanAiName, githubFetch, isBookConfig, makeTools, previewLink, readReply } from "../server/tools.js";
 import { isBookConfig as authorIsBookConfig } from "../../author/js/book-config.js";
 import { readDeepLink } from "../../author/js/deep-link.js";
-import { answerPreviewRequests, PACKAGE_ID } from "../../author/js/assistant-channel.js";
+import { answerPreviewRequests, PACKAGE_ID, sendKey } from "../../author/js/assistant-channel.js";
 import { newBookFiles, slugify } from "../../author/js/instructions.js";
 import * as realDrafts from "../../author/js/drafts.js";
 import { instructionsBundle } from "../../author/scripts/bundle.mjs";
@@ -421,9 +421,14 @@ function fakeChannelHub({ companions = ["https://author.availabooks.org"] } = {}
 
 function setupWithAuthorTools(build, options = {}) {
   const hub = fakeChannelHub(options);
-  const { env, call } = setup();
+  const { env, call } = setup(options.token === undefined ? {} : { token: options.token });
   env.CLOUD.channels = hub.channels;
-  return { hub, env, call, open: () => answerPreviewRequests({ channel: hub.page, build, describe: options.describe, act: options.act }) };
+  return {
+    hub,
+    env,
+    call,
+    open: () => answerPreviewRequests({ channel: hub.page, build, describe: options.describe, act: options.act, giveKey: options.giveKey }),
+  };
 }
 
 const builtReport = (repo, branch) => ({
@@ -886,4 +891,91 @@ test("use_page says no_tab with no tab listening, and no_answer from an Author T
   const old = setupWithAuthorTools(async () => {});
   await old.open();
   assert.equal((await old.call("use_page", { control: "c1", action: "click" })).status, "no_answer");
+});
+
+/** The package with no token in its settings, a GitHub that accepts only `good`, and Author Tools' channel. */
+function setupKeyless({ good = "k1", giveKey } = {}) {
+  const hub = fakeChannelHub();
+  const gh = fakeGitHub();
+  const used = [];
+  const tools = makeTools({
+    createGitHub: (token) => {
+      used.push(token);
+      return {
+        ...gh,
+        async listBranches(...args) {
+          if (token !== good) throw Object.assign(new Error("Bad credentials"), { status: 401 });
+          return gh.listBranches(...args);
+        },
+      };
+    },
+    drafts: realDrafts,
+    newBookFiles,
+    slugify,
+    sleep: async () => {},
+  });
+  const env = { GITHUB_TOKEN: "", CLOUD: { ...fakeCloud(), channels: hub.channels } };
+  const call = (name, args = {}) => tools.find((t) => t.name === name).handler(args, { env });
+  const open = () => answerPreviewRequests({ channel: hub.page, build: async () => {}, giveKey });
+  return { hub, env, call, open, used };
+}
+
+test("with no token of its own, the app asks the open Author Tools tab for the author's and keeps it", async () => {
+  const { hub, env, call, open, used } = setupKeyless({ giveKey: () => ({ token: "k1", login: "Alice" }) });
+  await open();
+  const branches = await call("list_branches", { repo: "alice/book" });
+  assert.ok(branches.branches.length);
+  assert.deepEqual(used, ["k1"]);
+  assert.equal(hub.messages[0].type, "github.key.request");
+  assert.equal(hub.messages[1].type, "github.key");
+  assert.equal(hub.messages[1].replyTo, hub.messages[0].id);
+  assert.equal((await env.CLOUD.data.get(...SAVED_KEY)).token, "k1");
+  // The next call uses the kept token without asking.
+  await call("list_branches", { repo: "alice/book" });
+  assert.equal(hub.messages.length, 2);
+});
+
+test("a token in the app's settings comes first, and nothing is asked of Author Tools", async () => {
+  const { env, call, hub, used } = setupKeyless({ good: "set" });
+  env.GITHUB_TOKEN = "set";
+  await call("list_branches", { repo: "alice/book" });
+  assert.deepEqual(used, ["set"]);
+  assert.equal(hub.messages.length, 0);
+});
+
+test("with no tab open, the app leaves a request and says to open Author Tools; the next call takes the answer", async () => {
+  const { hub, env, call } = setupKeyless();
+  await assert.rejects(call("list_branches", { repo: "alice/book" }), /opens Author Tools/);
+  assert.equal(hub.messages[0].type, "github.key.request");
+  // The author opens Author Tools, which answers the waiting request.
+  await sendKey(hub.page, { token: "k1", login: "Alice" }, { replyTo: hub.messages[0].id });
+  assert.ok((await call("list_branches", { repo: "alice/book" })).branches.length);
+  assert.equal((await env.CLOUD.data.get(...SAVED_KEY)).token, "k1");
+});
+
+test("when GitHub turns down the kept token, the app takes the new one Author Tools left, once", async () => {
+  const { hub, env, call, used } = setupKeyless({ good: "k2" });
+  await env.CLOUD.data.put(...SAVED_KEY, { token: "k1" });
+  await sendKey(hub.page, { token: "k2" }); // the author pasted a new token in Author Tools
+  assert.ok((await call("list_branches", { repo: "alice/book" })).branches.length);
+  assert.deepEqual(used, ["k1", "k2"]);
+  assert.equal((await env.CLOUD.data.get(...SAVED_KEY)).token, "k2");
+
+  // A token GitHub turns down with nothing newer: no loop, a message saying what to do.
+  const stuck = setupKeyless({ good: "none" });
+  await stuck.env.CLOUD.data.put(...SAVED_KEY, { token: "k1" });
+  await assert.rejects(stuck.call("list_branches", { repo: "alice/book" }), /didn't accept the token this app has/);
+  assert.deepEqual(stuck.used, ["k1"]);
+});
+
+test("Author Tools gives its token only when the app asks, and only when it has one", async () => {
+  let key = null;
+  const { hub, call, open } = setupKeyless({ giveKey: () => key });
+  await open();
+  await assert.rejects(call("list_branches", { repo: "alice/book" }), /opens Author Tools/);
+  assert.deepEqual(hub.messages.map((m) => m.type), ["github.key.request"]);
+  key = { token: "k1", login: null };
+  // A key request the page itself posted (from: "site") is not answered.
+  await hub.page.post("github.key.request", {});
+  assert.deepEqual(hub.messages.map((m) => m.type), ["github.key.request", "github.key.request"]);
 });
