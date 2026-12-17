@@ -152,6 +152,26 @@ async function openVoicewaveTab() {
   return tab;
 }
 
+/**
+ * Why Chrome won't let the helper into VoiceWave, or null when it will. With Site access switched off for a site
+ * (chrome://extensions → Details), Chrome doesn't refuse the helper's scripts and requests there: it holds them, so
+ * everything would wait with no error. Asked first, so the author hears the reason instead of a timeout.
+ */
+export async function noAccess(origin) {
+  let allowed = true;
+  try {
+    allowed = await chrome.permissions.contains({ origins: [`${origin}/*`] });
+  } catch {
+    // Chrome can't say: try, and let the timeouts speak
+  }
+  if (allowed) return null;
+  return (
+    `Chrome isn't letting the Narration Helper into ${origin}. Open chrome://extensions, click Details on AvailaBooks ` +
+    `Narration Helper, and under Site access switch on ${new URL(origin).hostname.replace(/^[^.]+\./, "*.")} ` +
+    "(or choose On all sites). Then Check again."
+  );
+}
+
 /** How long the card waits for VoiceWave's voice list before saying the tab isn't answering. */
 const STATUS_TIMEOUT_MS = 15000;
 
@@ -211,6 +231,8 @@ function withTimeout(promise, ms, message, code) {
  */
 async function voicewaveTab({ active = false } = {}) {
   const { origin } = await getSettings();
+  const blocked = await noAccess(origin);
+  if (blocked) throw new FatalError(blocked, "no_access");
   const found = await openVoicewaveTab();
   if (found) {
     await wake(found);
@@ -490,6 +512,8 @@ export const voicewave = {
    */
   async status() {
     const { origin } = await getSettings();
+    const blocked = await noAccess(origin);
+    if (blocked) return { tab: null, signedIn: null, voices: null, error: blocked, code: "no_access", origin };
     const tab = await openVoicewaveTab();
     if (!tab) {
       // Say where it looked, and which VoiceWave tabs it passed over, so a wrong origin is easy to spot.
