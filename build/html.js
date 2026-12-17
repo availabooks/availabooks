@@ -383,8 +383,10 @@ function injectChapterAudio(html, bookSlug, usedIds, { chunkWords = DEFAULT_AUDI
 // A port of the narration extensions' rules (narrationTextFor and narrationRoleFor in
 // page-narration/content/extractBook.js), which read them from the published page with the DOM. The build
 // works them out here instead, so clip-order.json carries each clip's full words and voice and Author Tools
-// can narrate without the page. Kept rule for rule, quirks included, so a clip made either way says the
-// same words.
+// can narrate without the page. Kept rule for rule, except that labels are always read: a callout's ("Note: ")
+// before its first paragraph, and the learning objectives' lead-in before the list. (The extensions looked for a
+// callout's label spot in a <blockquote> and for objectives inside the clip's element, which the build never
+// makes, so they never read them.)
 
 const NARRATION_CALLOUT_LABELS = {
   note: "Note: ",
@@ -436,9 +438,14 @@ function narrationText($, el) {
     if (text) paragraphs.push(text);
   }
   for (const [className, label] of Object.entries(NARRATION_CALLOUT_LABELS)) {
-    if (clone.hasClass(className)) clone.find("blockquote p:first-child").first().prepend(escapedText(label));
+    if (!clone.hasClass(className)) continue;
+    // Before the callout's first paragraph (in its quote, if it has one), else before all of it.
+    const quoted = clone.find("blockquote p:first-child").first();
+    const first = quoted.length ? quoted : clone.find("p").first();
+    (first.length ? first : clone).prepend(escapedText(label));
   }
-  clone.find(".objectives").first().prepend(escapedText(NARRATION_OBJECTIVES_LABEL));
+  const objectives = clone.hasClass("objectives") ? clone : clone.find(".objectives").first();
+  objectives.prepend(escapedText(NARRATION_OBJECTIVES_LABEL));
   collectNarrationParagraphs($, clone[0], paragraphs);
   return paragraphs.length ? paragraphs.join("\n\n") : clone.text().trim().replace(/\s+/g, " ");
 }

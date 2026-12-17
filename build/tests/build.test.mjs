@@ -89,9 +89,9 @@ test("clip-order.json lists every clip once, chapter by chapter, in reading orde
   assert.equal(order.chapters[0].clips[0].voice, "heading");
 });
 
-test("narrationClips reads each clip as the narration extensions did", () => {
+test("narrationClips reads each clip as the narration extensions did, labels included", () => {
   // Expected values come from the extensions' DOM version (page-narration/content/extractBook.js) run on
-  // this same HTML.
+  // this same HTML, except that labels are always read (the tip and the objectives).
   const long = Array.from({ length: 14 }, (_, i) => `Sentence number ${i + 1} has a handful of words in it for the test.`).join(" ");
   const raw = [
     `<h2 id="x"><span class="header-section-number">2.1</span> A &amp; B heading</h2>`,
@@ -99,25 +99,30 @@ test("narrationClips reads each clip as the narration extensions did", () => {
     `<div class="note"><blockquote><p>First <em>note</em> line.</p><p>Second line.</p></blockquote></div>`,
     `<div class="learning"><p>Learn this.</p><ul><li>One</li><li>Two</li></ul></div>`,
     `<div class="tip"><p>Tip without blockquote.</p></div>`,
+    `<div class="objectives"><ul><li>Read a chapter</li><li>Follow a link</li></ul></div>`,
     `<figure><img src="a.png"><figcaption>Figure 1: Caption &lt;here&gt;</figcaption></figure>`,
     `<ul><li>Bullet one</li><li>Bullet <strong>two</strong></li></ul>`,
     `<p>${long}</p>`,
   ].join("\n");
   const { html } = injectChapterAudio(raw, "b", new Set(), { chunkWords: 40 });
   const clips = [...narrationClips(html).values()];
-  assert.deepEqual(clips.slice(0, 8), [
+  assert.deepEqual(clips.slice(0, 9), [
     { say: "2.1\n\nA & B heading", voice: "heading", mid: false },
     { say: "Text with a note marker.", voice: "body", mid: false },
     { say: "Note: First note line.\n\nSecond line.", voice: "heading", mid: false },
     { say: "Learn this.\n\nOne\n\nTwo", voice: "heading", mid: false },
-    // The label goes only on a callout's blockquote, as in the extensions.
-    { say: "Tip without blockquote.", voice: "heading", mid: false },
+    { say: "Tip: Tip without blockquote.", voice: "heading", mid: false },
+    {
+      say: "After completing this lesson, the successful student will be able to:\n\nRead a chapter\n\nFollow a link",
+      voice: "body",
+      mid: false,
+    },
     { say: "Figure 1: Caption <here>", voice: "body", mid: false },
     { say: "Bullet one", voice: "body", mid: false },
     { say: "Bullet two", voice: "body", mid: false },
   ]);
   // A long paragraph in parts: every part but the last has more after it.
-  const parts = clips.slice(8);
+  const parts = clips.slice(9);
   assert.equal(parts.length, 4);
   assert.deepEqual(parts.map((part) => part.mid), [true, true, true, false]);
   assert.equal(parts.map((part) => part.say).join(" "), long);
