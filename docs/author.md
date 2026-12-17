@@ -252,7 +252,7 @@ Tools keeps the guide current. Adding to the manuscript is the author's button, 
   time, and replies with the check's counts and up to 100 problems. A build that takes over 25 seconds comes back
   `pending`, for `preview_result`. With no tab listening, the tool returns the link. A preview request only builds:
   it changes nothing on GitHub. The AI can also use the page as the author would (`use_page`, `js/page-control.js`),
-  but Merge, Stage, Publish, deleting, restoring and signing out are pressed only when the author presses Allow. The page shows the build in
+  Merge, Stage and Publish included, with no approval step. The page shows the build in
   the Edit and Preview tab when it's the open book and branch (js/views/preview.js `buildNow`), and otherwise only logs it (`checkQuietly`).
   Author Tools is built for writing with an AI, so signing in asks for `channel` too: the cloud's own sign-in
   window is where the author agrees to it, and there is no separate step. The exception is a hub before 0.27.0,
@@ -297,6 +297,7 @@ Tools keeps the guide current. Adding to the manuscript is the author's button, 
 | 17 Dec | **Signing in keeps the AI connected.** Signing in asked for the `channel` scope only on a cloud this browser had been allowed it on, so signing in anywhere else replaced the page's connection with one without it, the hub closed the page's channels, and the author's AI lost `current_view`, `focus` and previews in every browser until Allow was pressed again. Signing in now also asks for it when the cloud's `/version` says it has channels (`js/channel-hubs.js`) |
 | 17 Dec | **No separate step to let the AI see Author Tools.** Signing in asks for the `channel` scope by default, since Author Tools assumes the author writes with an AI, and the cloud's sign-in window is the consent. It's left out only for a cloud whose `/version` says it has no channels (before 0.27.0). Allow in the AI pill stays for connections made without it |
 | 17 Dec | **The author's AI can use Author Tools.** `current_view` with `controls: true` lists the controls on screen with ids, and the package's new `use_page` (0.8.0) clicks, types, chooses, ticks or scrolls to one (`js/page-control.js`). The page highlights what the AI touched and says so, with Back after a move. Merge, Stage, Publish, deleting, restoring and signing out wait for the author's Allow: book text could otherwise talk an AI into publishing, so this keeps the earlier rule that those stay the author's decision. The AI can't press the note's own buttons, see or fill the token field, or throw away unsaved changes |
+| 17 Dec | **No approval for the AI's actions.** The author's AI presses anything in Author Tools without asking (package 0.8.1): the Allow / Stop prompt for Merge, Stage, Publish, deleting, restoring and signing out is gone, by the author's choice, since Author Tools assumes the author writes with an AI. The page's own "Are you sure?" boxes are answered yes for a few seconds after each AI action or until the author touches the page. Still kept: no private fields, and unsaved changes are never thrown away. The risk accepted: text in a book could talk an AI into pressing Publish, so the skill tells the AI to press those only when the author asked |
 
 ## Open questions
 

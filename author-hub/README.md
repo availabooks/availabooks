@@ -29,8 +29,8 @@ The hub lists them as `availabooks-author__<tool>` (the prefix is the app's name
 | `write_file`, `delete_file` | One file, one commit, in the author's draft (any other branch is refused). The sha the assistant read must still be current, so nobody's edit is lost. Each announces the save to the author's open Author Tools |
 | `preview` | Builds the branch in an open Author Tools tab over a useMyCloud channel and returns the check's results (`built`, `build_failed`, `failed`, or `pending` with a `jobId`). With no tab listening, or a hub before 0.27.0, returns `link`: `https://author.availabooks.org/?repo=…&branch=…&step=preview&build=1` (see `author/js/deep-link.js`) |
 | `focus` | Highlights a paragraph in the author's open Author Tools preview, with a short note, so they can see what the assistant is reading or about to change; `done: true` clears it. Announces over the channel and changes nothing in the book. With no tab open it says `no_tab` |
-| `current_view` | What the author is viewing in an open Author Tools tab: the book, branch and tab; on Preview the page, chapter, paragraphs on screen (with chapter file and block) and selected words; in the chapter editor (opened from the overview) the file open, whether it has unsaved changes, and its selection. With `controls: true`, also the controls on screen (id, kind, label, where, state; `asks: true` on those the author must allow). `no_tab` when none is listening, `no_answer` when the tab doesn't reply within 8 seconds |
-| `use_page` | Uses a control in the author's open Author Tools tab as the author would: `click`, `type`, `choose`, `check`, `uncheck` or `scroll`, by the control's id from `current_view` with `controls: true`. Returns `done` with the view afterwards, `asked` (a control that publishes, merges, stages, deletes, restores or signs out is pressed only when the author presses Allow in the page), `refused` with the reason, `not_found`, `no_tab` or `no_answer` |
+| `current_view` | What the author is viewing in an open Author Tools tab: the book, branch and tab; on Preview the page, chapter, paragraphs on screen (with chapter file and block) and selected words; in the chapter editor (opened from the overview) the file open, whether it has unsaved changes, and its selection. With `controls: true`, also the controls on screen (id, kind, label, where, state). `no_tab` when none is listening, `no_answer` when the tab doesn't reply within 8 seconds |
+| `use_page` | Uses a control in the author's open Author Tools tab as the author would: `click`, `type`, `choose`, `check`, `uncheck` or `scroll`, by the control's id from `current_view` with `controls: true`. Returns `done` with the view afterwards (Author Tools' own "Are you sure?" questions are answered yes, except to throw away unsaved changes), `refused` with the reason, `not_found`, `no_tab` or `no_answer` |
 | `preview_result` | The result of a `pending` preview, by `jobId` (the hub keeps results for an hour) |
 
 **Never written** (except when `create_book` starts a new book's `manuscript`): `manuscript`, `site`, `published`, `audio`, `gh-pages`, any branch but the author's own draft, `.github/` and
@@ -135,13 +135,13 @@ and again by the page; without it, Author Tools says "Your AI".
 logs each time it does. `readView` keeps only those fields, capped (20 passages of 600 characters, selections of 4,000).
 
 `current_view` with `controls: true` adds `controls: true` to the request, and the page adds `controls`: up to 200
-`{ id, kind, label, where?, current?, open?, checked?, value?, options?, disabled?, asks?, private? }`, dropped from
+`{ id, kind, label, where?, current?, open?, checked?, value?, options?, disabled?, private? }`, dropped from
 the end (with `controlsCut`) to fit a message. `use_page` posts `page.action` `{ jobId, control, action, text?, ai? }`
 (it lives 30 seconds) and waits up to 10 seconds for `page.result` `{ status, note?, control?, view? }`. Author Tools
-does it at once (`author/js/page-control.js`). A control that publishes, merges, stages, deletes, restores or signs out
-shows the author Allow / Stop and answers `asked`. The page never shows or fills a private field, and never throws
+does it at once (`author/js/page-control.js`), with no approval step, and answers the page's own "Are you sure?"
+questions yes for a few seconds after each action. The page never shows or fills a private field, and never throws
 away unsaved changes for the AI.
 
 What the page sends is data from a web page: `readView` and `readActionResult` keep only the expected fields, capped,
 and the tools return it as data. A preview request changes nothing on GitHub. A page action can do only what the
-author could do in the page, and anything that publishes or deletes waits for the author's Allow.
+author could do in the page, the author's choice: Author Tools is built for writing with an AI.
