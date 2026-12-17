@@ -115,19 +115,30 @@ function sleepMs(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** The open VoiceWave tab (the one used last when it still is one), or null; never opens one. */
+async function openVoicewaveTab() {
+  const { origin } = await getSettings();
+  const tabs = await chrome.tabs.query({ url: `${origin}/*` });
+  const tab = tabs.find((each) => each.id === knownTabId) || tabs[0] || null;
+  if (tab) knownTabId = tab.id;
+  return tab;
+}
+
 /**
  * An open VoiceWave tab: the one used last when it still is one, else any, else a new one opened in the
  * background (the author logs in there the first time).
  */
-async function voicewaveTab() {
+async function voicewaveTab({ active = false } = {}) {
   const { origin } = await getSettings();
-  const tabs = await chrome.tabs.query({ url: `${origin}/*` });
-  const tab = tabs.find((each) => each.id === knownTabId) || tabs[0];
-  if (tab) {
-    knownTabId = tab.id;
-    return tab.id;
+  const found = await openVoicewaveTab();
+  if (found) {
+    if (active) {
+      await chrome.tabs.update(found.id, { active: true });
+      await chrome.windows.update(found.windowId, { focused: true }).catch(() => {});
+    }
+    return found.id;
   }
-  const opened = await chrome.tabs.create({ url: origin, active: false });
+  const opened = await chrome.tabs.create({ url: origin, active });
   knownTabId = opened.id;
   for (let waited = 0; waited < 20000; waited += 500) {
     const current = await chrome.tabs.get(opened.id).catch(() => null);
@@ -388,6 +399,26 @@ export const voicewave = {
       if (err instanceof ProviderError) throw err;
       throw new ProviderError(err.message, /log(ged)? in/i.test(err.message) ? "logged_out" : null);
     }
+  },
+
+  /**
+   * Whether VoiceWave can be used now, for the helper's card on the Narration tab. Only asks VoiceWave when its
+   * tab is already open, so looking never opens a tab: { tab, signedIn, voices, error, code }.
+   */
+  async status() {
+    if (!(await openVoicewaveTab())) return { tab: false, signedIn: null, voices: null, error: null, code: "no_tab" };
+    try {
+      const voices = await this.listVoices();
+      return { tab: true, signedIn: true, voices: voices.length, error: null, code: null };
+    } catch (err) {
+      const code = err.code || null;
+      return { tab: true, signedIn: code === "logged_out" ? false : null, voices: null, error: err.message, code };
+    }
+  },
+
+  /** Brings VoiceWave's tab to the front, opening it when there is none (to log in). */
+  async show() {
+    await voicewaveTab({ active: true });
   },
 
   /**

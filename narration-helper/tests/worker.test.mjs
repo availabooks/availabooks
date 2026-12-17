@@ -38,3 +38,15 @@ test("a call's failure comes back with its code", async () => {
   assert.equal(empty.ok, false);
   assert.equal(await ask({ type: "something else" }), undefined);
 });
+
+test("status asks nothing of VoiceWave while no tab of it is open", async () => {
+  globalThis.chrome.runtime.getManifest = () => ({ version: "9.9.9" });
+  assert.deepEqual(await ask({ type: "status" }), {
+    ok: true,
+    result: {
+      version: 1,
+      extension: "9.9.9",
+      providers: [{ id: "voicewave", name: "VoiceWave", tab: false, signedIn: null, voices: null, error: null, code: "no_tab" }],
+    },
+  });
+});
