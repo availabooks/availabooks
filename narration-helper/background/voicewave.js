@@ -155,6 +155,23 @@ async function openVoicewaveTab() {
 /** How long the card waits for VoiceWave's voice list before saying the tab isn't answering. */
 const STATUS_TIMEOUT_MS = 15000;
 
+/** How long the card waits for Chrome to run a quick look in the tab, before asking VoiceWave anything. */
+const PROBE_TIMEOUT_MS = 5000;
+
+/**
+ * Whether Chrome runs the helper's scripts in the tab now: a quick look at the page, injected at once rather than
+ * when Chrome thinks the page is idle. Tells "the tab runs nothing" apart from "VoiceWave is slow".
+ */
+async function probe(tabId) {
+  const [injection] = await chrome.scripting.executeScript({
+    target: { tabId },
+    world: "MAIN",
+    injectImmediately: true,
+    func: () => ({ readyState: document.readyState, href: location.href }),
+  });
+  return injection?.result || null;
+}
+
 /**
  * Makes a tab Chrome unloaded to save memory usable again (reloads it and waits), and asks Chrome not to unload it
  * while clips are being made. A paused ("frozen") tab can't be woken from here; see asleep().
@@ -226,6 +243,7 @@ async function send(tabId, spec, vars, { retry = true } = {}) {
       const [injection] = await chrome.scripting.executeScript({
         target: { tabId },
         world: "MAIN",
+        injectImmediately: true,
         func: pageRequest,
         args: [spec, vars],
       });
@@ -493,11 +511,24 @@ export const voicewave = {
       };
     }
     try {
+      await withTimeout(
+        probe(tab.id),
+        PROBE_TIMEOUT_MS,
+        `Chrome didn't run the helper in the VoiceWave tab (${tab.url}) within ${PROBE_TIMEOUT_MS / 1000} s. ` +
+          "Reload that tab (F5), wait until it has loaded, then Check again.",
+        "no_answer",
+      );
+    } catch (err) {
+      if (err instanceof ProviderError) return { tab: true, signedIn: null, voices: null, error: err.message, code: err.code };
+      return { tab: true, signedIn: null, voices: null, error: await whyNoAccess(tab.id, err), code: "no_tab" };
+    }
+    const settings = await getSettings();
+    try {
       const voices = await withTimeout(
-        fetchVoiceLibrary(tab.id, await getSettings()),
+        fetchVoiceLibrary(tab.id, settings),
         STATUS_TIMEOUT_MS,
-        `The VoiceWave tab (${tab.url}) didn't answer within ${STATUS_TIMEOUT_MS / 1000} s. Chrome may have paused it in ` +
-          "the background, or it is still loading: press Open VoiceWave, then Check again.",
+        `The helper reached the VoiceWave tab, but VoiceWave's voice list (${settings.voices?.url}) didn't come back ` +
+          `within ${STATUS_TIMEOUT_MS / 1000} s. Check again; if it keeps happening, check Voice list in Settings.`,
         "no_answer",
       );
       return { tab: true, signedIn: true, voices: voices.length, error: null, code: null };
