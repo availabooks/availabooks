@@ -1,6 +1,6 @@
 // Availabooks Author Tools: the page, as screens (js/views.js). Sign in
 // (Use My Cloud, or a GitHub token), Your books (the shelf and New book), and
-// one book, in tabs: Overview (js/views/book-home.js), Chapters, Preview
+// one book, in tabs: Overview (js/views/book-home.js), Chapters, Edit and Preview
 // (js/views/preview.js), Publish (js/views/publish.js), Narration
 // (js/audio/panel.js), Settings (js/views/settings.js) and, from Settings,
 // Book details (js/views/book-details.js). Some tabs still hold the old
@@ -143,14 +143,14 @@ const STEP_TABS = { configure: "settings", chapters: "overview", preview: "previ
 // Tabs that work on the branch picked in the branch bar: none now. Preview picks its own (js/views/preview.js);
 // Settings and Book details work on manuscript, but Settings' Advanced has the branch too.
 const BRANCH_TABS = new Set();
-// Screens reached from a tab, which light that tab.
-const UNDER_TAB = { publish: "preview", details: "settings" };
+// Screens reached from a tab, which light that tab. (Publish was one, under Preview, until it got its own tab.)
+const UNDER_TAB = { details: "settings" };
 
 /** Shows one of the open book's tabs: its panel, its steps opened, and the overview loaded. */
 function showTab(tab) {
   const name = BOOK_TABS.includes(tab) ? tab : STEP_TABS[tab] || BOOK_TABS[0];
   for (const panel of document.querySelectorAll(".tab-panel")) panel.hidden = panel.dataset.panel !== name;
-  // Publish is reached from Preview, and Book details from Settings, under the same tab.
+  // Book details is reached from Settings, under the same tab.
   const lit = UNDER_TAB[name] || name;
   for (const link of document.querySelectorAll(".book-tabs a")) {
     if (link.dataset.tab === lit) link.setAttribute("aria-current", "page");
