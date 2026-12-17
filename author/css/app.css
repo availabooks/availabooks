@@ -3321,3 +3321,15 @@ label.button.small-button {
 @media (max-width: 640px) {
   .history-row { flex-direction: column; align-items: flex-start; }
 }
+
+/* The AI using this page (js/page-control.js): what it touched glows, and a note says what it did, with Back after a
+   move, or asks the author before a control that publishes, merges, stages, deletes or signs out. */
+.ai-touched { outline: 3px solid #7c4ddc; outline-offset: 2px; transition: outline-color 0.3s; }
+.ai-page-note {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 1000;
+  display: flex; align-items: center; gap: 10px; max-width: min(640px, calc(100vw - 32px));
+  padding: 10px 14px; border: 1px solid #b9a6ee; border-radius: 10px; background: #f4f0ff; color: var(--ink);
+  box-shadow: 0 6px 24px rgba(40, 20, 90, 0.18);
+}
+.ai-page-note[hidden] { display: none; }
+.ai-page-note button { flex: none; }

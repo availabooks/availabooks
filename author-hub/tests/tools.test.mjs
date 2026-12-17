@@ -423,7 +423,7 @@ function setupWithAuthorTools(build, options = {}) {
   const hub = fakeChannelHub(options);
   const { env, call } = setup();
   env.CLOUD.channels = hub.channels;
-  return { hub, env, call, open: () => answerPreviewRequests({ channel: hub.page, build, describe: options.describe }) };
+  return { hub, env, call, open: () => answerPreviewRequests({ channel: hub.page, build, describe: options.describe, act: options.act }) };
 }
 
 const builtReport = (repo, branch) => ({
@@ -779,4 +779,81 @@ test("current_view and preview pass the AI's name to Author Tools, so it can sho
   assert.deepEqual(seen, [["view", "Claudescript"], ["build", "Claude"]]);
   await call("current_view");
   assert.equal(hub.messages.filter((m) => m.type === "view.request").at(-1).body.ai, undefined);
+});
+
+test("current_view with controls asks Author Tools for the controls on screen, and keeps only what a control may say", async () => {
+  const asks = [];
+  const { call, open, hub } = setupWithAuthorTools(async () => {}, {
+    describe: async (ai, ask) => (
+      asks.push(ask),
+      {
+        screen: "book",
+        repo: "alice/book",
+        tab: "history",
+        controls: [
+          { id: "c1", kind: "tab", label: "Narration", current: false, where: "Book tabs" },
+          { id: "c2", kind: "button", label: "Publish", asks: true },
+          { id: "c3", kind: "field", label: "GitHub token", private: true, value: "ghp_leak" },
+          { id: "c4", kind: "choice", label: "Voice", value: "Ava", options: ["Ava", "Ben", 7], script: "<x>" },
+          { id: "nope", kind: "button", label: "Bad id" },
+          { id: "c5", kind: "spaceship", label: "Bad kind" },
+        ],
+      }
+    ),
+  });
+  await open();
+  const result = await call("current_view", { controls: true });
+  assert.equal(hub.messages[0].body.controls, true);
+  assert.deepEqual(asks, [{ controls: true }]);
+  assert.equal(result.tab, "history");
+  assert.deepEqual(result.controls, [
+    { id: "c1", kind: "tab", label: "Narration", where: "Book tabs" },
+    { id: "c2", kind: "button", label: "Publish", asks: true },
+    { id: "c3", kind: "field", label: "GitHub token", private: true },
+    { id: "c4", kind: "choice", label: "Voice", value: "Ava", options: ["Ava", "Ben"] },
+  ].map((c) => JSON.parse(JSON.stringify(c))));
+  await call("current_view");
+  assert.equal(hub.messages.filter((m) => m.type === "view.request").at(-1).body.controls, undefined, "controls only when asked");
+  assert.deepEqual(asks.at(-1), { controls: false });
+});
+
+test("use_page asks the open Author Tools tab to use a control, and returns what happened and the view after", async () => {
+  const done = [];
+  const { call, open, hub, env } = setupWithAuthorTools(async () => {}, {
+    act: async (ask, ai) => (
+      done.push([ask, ai]),
+      { status: "done", control: { id: ask.control, kind: "tab", label: "Narration" }, view: { screen: "book", repo: "alice/book", tab: "narration" }, secret: "x" }
+    ),
+  });
+  await open();
+  const result = await call("use_page", { control: "c7", action: "click", ai: "Claude" });
+  assert.deepEqual(done, [[{ jobId: hub.messages[0].body.jobId, control: "c7", action: "click" }, "Claude"]]);
+  assert.deepEqual(result, { status: "done", control: { id: "c7", kind: "tab", label: "Narration" }, view: { screen: "book", repo: "alice/book", tab: "narration" } });
+  assert.equal(hub.messages[0].type, "page.action");
+  assert.equal(hub.messages[1].type, "page.result");
+  assert.equal((await env.CLOUD.data.get("status", "author-tools-contact"))?.tool, "use_page");
+  await call("use_page", { control: "c8", action: "type", text: "Joins" });
+  assert.equal(done.at(-1)[0].text, "Joins");
+});
+
+test("use_page passes on asked and refused, and checks its arguments", async () => {
+  const { call, open } = setupWithAuthorTools(async () => {}, {
+    act: async (ask) => (ask.control === "c1" ? { status: "asked", note: "Author Tools asked the author." } : { status: "weird", note: "x".repeat(900) }),
+  });
+  await open();
+  assert.deepEqual(await call("use_page", { control: "c1", action: "click" }), { status: "asked", note: "Author Tools asked the author." });
+  const odd = await call("use_page", { control: "c2", action: "click" });
+  assert.equal(odd.status, "refused");
+  assert.equal(odd.note.length, 400);
+  await assert.rejects(call("use_page", { control: "button-1", action: "click" }), /control is an id/);
+  await assert.rejects(call("use_page", { control: "c1", action: "hover" }), /action is one of/);
+  await assert.rejects(call("use_page", { control: "c1", action: "type" }), /needs text/);
+});
+
+test("use_page says no_tab with no tab listening, and no_answer from an Author Tools that can't use the page", async () => {
+  const closed = setupWithAuthorTools(async () => {}, { act: async () => ({ status: "done" }) });
+  assert.equal((await closed.call("use_page", { control: "c1", action: "click" })).status, "no_tab");
+  const old = setupWithAuthorTools(async () => {});
+  await old.open();
+  assert.equal((await old.call("use_page", { control: "c1", action: "click" })).status, "no_answer");
 });

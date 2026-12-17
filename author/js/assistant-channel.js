@@ -3,11 +3,14 @@
 // useMyCloud channel; this page builds the branch, as Preview does, and posts "preview.result" (or
 // "preview.error") back with the check's results. When the AI calls current_view, the package posts
 // "view.request" and this page answers "view.result": the book, branch and tab showing, and in the preview
-// the paragraphs on screen and the words selected.
+// the paragraphs on screen and the words selected (and, when asked, the controls on screen). When the AI calls
+// use_page, the package posts "page.action" and this page does it (js/page-control.js) and answers "page.result".
 //
-// Messages come from code in the author's cloud, not from the author, so they are data: a request can
-// only build a preview or read what this tab shows, and changes nothing on GitHub. Merging, staging and
-// publishing stay buttons the author presses.
+// Messages come from code in the author's cloud, not from the author, so they are data: a request can build a
+// preview, read what this tab shows, or use a control on it as the author would. A control that merges, stages,
+// publishes, deletes or signs out waits for the author's Allow (js/page-control.js).
+
+import { readAction } from "./page-control.js";
 
 /** The package's id in CODE; the hub names the channel after it. */
 export const PACKAGE_ID = "thegove/availabooks-author";
@@ -42,6 +45,9 @@ export const RESULT = "preview.result";
 export const ERROR = "preview.error";
 export const VIEW_REQUEST = "view.request";
 export const VIEW_RESULT = "view.result";
+export const ACTION = "page.action";
+export const ACTION_RESULT = "page.result";
+const ACTION_TTL = 60; // seconds: the AI is waiting for it now
 const VIEW_TTL = 60; // seconds: what the author is viewing is only worth having now
 const MAX_VIEW = 48_000; // characters of a view's message, under the channel's 64 KB
 
@@ -106,6 +112,11 @@ export function resultBody(jobId, outcome) {
 export function viewBody(jobId, view) {
   const body = { jobId, ...view };
   if (body.preview?.visible) body.preview = { ...body.preview, visible: [...body.preview.visible] };
+  if (body.controls) body.controls = [...body.controls];
+  while (JSON.stringify(body).length > MAX_VIEW && body.controls?.length) {
+    body.controls.pop();
+    body.controlsCut = true;
+  }
   while (JSON.stringify(body).length > MAX_VIEW && body.preview?.visible?.length) body.preview.visible.pop();
   if (JSON.stringify(body).length > MAX_VIEW) {
     if (body.preview?.selection) body.preview.selection = { ...body.preview.selection, text: body.preview.selection.text.slice(0, 4000) };
@@ -127,14 +138,16 @@ export function viewBody(jobId, view) {
  *   js/ai-presence.js). One listener serves all of them: each one resumes from a position kept per channel, so two
  *   listeners would lose each other's place.
  * @param {(msg: object) => void} [options.onOther] - called with each of those, without waiting for a build
- * @param {(ai?: string) => Promise<object> | object} [options.describe] - what this tab shows now, for the AI's current_view; without
- *   it, view requests go unanswered
+ * @param {(ai?: string, ask?: { controls: boolean }) => Promise<object> | object} [options.describe] - what this tab shows now,
+ *   for the AI's current_view (with the controls on screen when it asks); without it, view requests go unanswered
+ * @param {(ask: { jobId: string, control: string, action: string, text?: string }, ai?: string) => Promise<object>} [options.act] - uses a
+ *   control on this tab, for the AI's use_page: resolves with { status, note?, control?, view? }; without it, those go unanswered
  * @returns {Promise<(() => void) | null>} stop, or null when the package isn't installed in this cloud
  */
 /** The name the asking AI gave in a request, as sent (the page cleans it), or undefined. */
 const aiOf = (msg) => (typeof msg.body?.ai === "string" ? msg.body.ai.slice(0, 80) : undefined);
 
-export async function answerPreviewRequests({ channel, build, log = () => {}, otherTypes = [], onOther = () => {}, describe = null }) {
+export async function answerPreviewRequests({ channel, build, log = () => {}, otherTypes = [], onOther = () => {}, describe = null, act = null }) {
   if (!(await channel.installed())) return null;
   let queue = Promise.resolve();
 
@@ -159,11 +172,31 @@ export async function answerPreviewRequests({ channel, build, log = () => {}, ot
     const jobId = typeof msg.body?.jobId === "string" && JOB.test(msg.body.jobId) ? msg.body.jobId : null;
     if (!jobId) return;
     try {
-      const view = await describe(aiOf(msg));
+      const view = await describe(aiOf(msg), { controls: msg.body?.controls === true });
       await channel.post(VIEW_RESULT, viewBody(jobId, view), { replyTo: msg.id, ttlSeconds: VIEW_TTL });
     } catch (err) {
       log(`Couldn't tell your AI what you're viewing: ${err.message}`, "err");
     }
+  }
+
+  // Done at once, like a view: the AI is waiting. A control that needs the author's Allow answers "asked" now.
+  async function answerAction(msg) {
+    const ask = readAction(msg.body);
+    const jobId = typeof msg.body?.jobId === "string" && JOB.test(msg.body.jobId) ? msg.body.jobId : null;
+    if (!jobId) return;
+    let result;
+    try {
+      result = ask ? await act(ask, aiOf(msg)) : { status: "refused", note: "That request didn't name a control and an action." };
+    } catch (err) {
+      log(`Couldn't do what your AI asked on this page: ${err.message}`, "err");
+      result = { status: "refused", note: String(err.message || err).slice(0, 400) };
+    }
+    const body = { jobId, ...result };
+    if (body.view) {
+      const { jobId: _, ...view } = viewBody(jobId, body.view);
+      body.view = view;
+    }
+    await channel.post(ACTION_RESULT, body, { replyTo: msg.id, ttlSeconds: ACTION_TTL }).catch((err) => log(`Couldn't tell your AI what happened: ${err.message}`, "err"));
   }
 
   // The listener keeps waiting while a build runs, so the package still sees this page as present.
@@ -171,6 +204,10 @@ export async function answerPreviewRequests({ channel, build, log = () => {}, ot
     (msg) => {
       if (msg.type === VIEW_REQUEST) {
         answerView(msg);
+        return;
+      }
+      if (msg.type === ACTION) {
+        answerAction(msg);
         return;
       }
       if (msg.type !== REQUEST) {
@@ -183,6 +220,6 @@ export async function answerPreviewRequests({ channel, build, log = () => {}, ot
       }
       queue = queue.then(() => handle(msg)).catch((err) => log(`Couldn't answer your assistant: ${err.message}`, "err"));
     },
-    { types: [REQUEST, ...(describe ? [VIEW_REQUEST] : []), ...otherTypes] },
+    { types: [REQUEST, ...(describe ? [VIEW_REQUEST] : []), ...(act ? [ACTION] : []), ...otherTypes] },
   );
 }

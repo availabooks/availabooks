@@ -256,10 +256,11 @@ test("the page asks for the package by id, then the owner's own build by app nam
   assert.deepEqual(channelNamesFor({ hostname: "pr-7-availabooks-author.acct.workers.dev" }), [`${PACKAGE_ID}-pr-7`]);
 });
 
-test("Author Tools answers the AI's view requests (app.js passes describe)", async () => {
+test("Author Tools answers the AI's view requests and page actions (app.js passes describe and act)", async () => {
   const { readFile } = await import("node:fs/promises");
   const app = await readFile(new URL("../js/app.js", import.meta.url), "utf8");
   const call = app.slice(app.indexOf("answerPreviewRequests({"), app.indexOf("answerPreviewRequests({") + 1500);
-  assert.match(call, /describe: \(\w*\) =>/);
+  assert.match(call, /describe: (async )?\(\w*[^)]*\) =>/);
   assert.match(call, /describeView\(\)/);
+  assert.match(call, /act: actForAssistant/);
 });
