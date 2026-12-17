@@ -17,6 +17,21 @@ const appBase = new URL("../../", import.meta.url);
 
 // ----- The build worker -----------------------------------------------------------
 
+/**
+ * Which converter turns chapters into HTML: "pandoc", or "remark" for the trial of
+ * docs/remark-plan.md's Phase 3. `?converter=remark` in the address turns it on for
+ * this tab, and `?converter=pandoc` turns it off.
+ */
+export function converterName() {
+  try {
+    const asked = new URLSearchParams(location.search).get("converter");
+    if (asked === "remark" || asked === "pandoc") sessionStorage.setItem("ab-converter", asked);
+    return sessionStorage.getItem("ab-converter") === "remark" ? "remark" : "pandoc";
+  } catch {
+    return "pandoc";
+  }
+}
+
 let worker = null;
 let nextId = 1;
 const calls = new Map();
@@ -65,6 +80,7 @@ export function runBuild({ source, template, slug, target, clips, buildTexts }, 
       target,
       clips: clips || {},
       source: { repository: source.repo, commit: source.commitSha },
+      converter: converterName(),
       ...(buildTexts ? { buildTexts } : {}),
     });
   });
@@ -79,7 +95,7 @@ export function convertText(to, text) {
   const id = nextId++;
   return new Promise((resolve, reject) => {
     calls.set(id, { resolve: (data) => resolve(data.text), reject, progress: () => {} });
-    buildWorker().postMessage({ type: "convert", id, from: to === "markdown" ? "html" : "markdown", to, text });
+    buildWorker().postMessage({ type: "convert", id, from: to === "markdown" ? "html" : "markdown", to, text, converter: converterName() });
   });
 }
 

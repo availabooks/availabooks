@@ -21,10 +21,13 @@ import { compareSites } from "../scripts/compare-sites.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = join(here, "fixtures");
 const wasm = join(here, "..", "vendor", "pandoc", "pandoc.wasm");
-const skip = existsSync(wasm) ? false : "vendor/pandoc/pandoc.wasm is missing: run npm run fetch-pandoc";
+const skip = existsSync(wasm) || process.env.BUILD_CONVERTER === "remark" ? false : "vendor/pandoc/pandoc.wasm is missing: run npm run fetch-pandoc";
 
+// BUILD_CONVERTER=remark runs every test with the remark converter (build/remark/)
+// in pandoc's place, as docs/remark-plan.md's Phase 2 asks.
+const CONVERTER = process.env.BUILD_CONVERTER || "pandoc";
 let pandocPromise = null;
-const pandoc = () => (pandocPromise ??= loadLocalPandoc());
+const pandoc = () => (pandocPromise ??= CONVERTER === "remark" ? import("../remark/index.js").then((m) => m.createRemarkPandoc()) : loadLocalPandoc());
 
 function writeSite(site, book) {
   const dir = mkdtempSync(join(tmpdir(), "availabooks-build-"));

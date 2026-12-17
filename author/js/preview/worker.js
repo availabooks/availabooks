@@ -6,6 +6,9 @@
 //   buildTexts: path -> text to build from in place of texts' (a preview's chapters, each block marked
 //   for editing, js/edit-blocks.js); the check reads texts, so its line numbers are the files' own.
 //                { type: "convert", id, from, to, text }: one pandoc conversion (editing in the preview).
+//   converter: "pandoc" (the default) or "remark", a trial of the remark converter (docs/remark-plan.md,
+//   Phase 3): chapters are converted with gen/remark.js, loaded only then. Editing's HTML-to-markdown
+//   conversions stay with pandoc, loaded on the first edit, until Phase 4 replaces them.
 // Messages out: { type: "progress", id, text }
 //               { type: "done", id, site, report } or, for convert, { type: "done", id, text }
 //               { type: "error", id, message }
@@ -13,6 +16,25 @@
 import { BookFiles, buildBook, checkBook, loadPandoc, readConfig } from "availabooks-build";
 
 let pandocPromise = null;
+let remarkPromise = null;
+
+/** The remark converter, shaped like the pandoc instance (build/remark/index.js). */
+function remark(progress) {
+  if (!remarkPromise) {
+    progress("Loading the remark converter (trial)…");
+    // gen/worker.js -> gen/remark.js, bundled on its own so pandoc's preview doesn't grow.
+    remarkPromise = import(new URL("./remark.js", import.meta.url).href).then((m) => m.createRemarkPandoc());
+    remarkPromise.catch(() => {
+      remarkPromise = null;
+    });
+  }
+  return remarkPromise;
+}
+
+/** The engine chapters are converted with. */
+function converter(name, progress) {
+  return name === "remark" ? remark(progress) : pandoc(progress);
+}
 
 async function loadWasm() {
   // gen/worker.js -> vendor/pandoc/pandoc.wasm
@@ -44,7 +66,7 @@ async function build(message) {
   for (const path of message.images) files.set(path, empty);
   const book = new BookFiles(files);
   const config = readConfig(book);
-  const engine = await pandoc(progress);
+  const engine = await converter(message.converter, progress);
 
   progress("Checking the book…");
   const report = checkBook(book, { pandoc: engine, log: progress });
@@ -88,8 +110,9 @@ async function build(message) {
  * Raw HTML is left out of markdown, so an edit can only ever be text and its formatting. Tables come back as
  * pipe tables (| a | b |), the kind books are written with.
  */
-async function convert({ from, to, text }) {
-  const engine = await pandoc(() => {});
+async function convert({ from, to, text, converter: name }) {
+  // HTML to markdown is pandoc's job until Phase 4; markdown to HTML goes with the build's converter.
+  const engine = await (to === "markdown" ? pandoc(() => {}) : converter(name, () => {}));
   const options =
     to === "markdown"
       ? { from: "html", to: "markdown-smart-raw_html-native_divs-native_spans-header_attributes-link_attributes-simple_tables-multiline_tables-grid_tables", wrap: "none" }
