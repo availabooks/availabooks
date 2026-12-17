@@ -115,10 +115,38 @@ function sleepMs(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** The open VoiceWave tab (the one used last when it still is one), or null; never opens one. */
+/** Whether an address is on VoiceWave's site: voicewave.ai or any of its subdomains. */
+export function isVoicewaveUrl(href) {
+  try {
+    const { protocol, hostname } = new URL(href);
+    return protocol === "https:" && (hostname === "voicewave.ai" || hostname.endsWith(".voicewave.ai"));
+  } catch {
+    return false;
+  }
+}
+
+/** Whether an address is on VoiceWave's app, the origin its requests are sent from (Options: VoiceWave origin). */
+export function isOnOrigin(href, origin) {
+  try {
+    return new URL(href).origin === new URL(origin).origin;
+  } catch {
+    return false;
+  }
+}
+
+/** Every open tab on VoiceWave's site, read from the tabs' addresses rather than a match pattern. */
+async function voicewaveTabs() {
+  const tabs = await chrome.tabs.query({});
+  return tabs.filter((tab) => isVoicewaveUrl(tab.url || tab.pendingUrl || ""));
+}
+
+/**
+ * The open tab on VoiceWave's app (the one used last when it still is one), or null; never opens one. Requests are
+ * sent from it with its cookies, so a VoiceWave tab elsewhere on the site (its home page) won't do.
+ */
 async function openVoicewaveTab() {
   const { origin } = await getSettings();
-  const tabs = await chrome.tabs.query({ url: `${origin}/*` });
+  const tabs = (await voicewaveTabs()).filter((tab) => isOnOrigin(tab.url || tab.pendingUrl || "", origin));
   const tab = tabs.find((each) => each.id === knownTabId) || tabs[0] || null;
   if (tab) knownTabId = tab.id;
   return tab;
@@ -406,7 +434,16 @@ export const voicewave = {
    * tab is already open, so looking never opens a tab: { tab, signedIn, voices, error, code }.
    */
   async status() {
-    if (!(await openVoicewaveTab())) return { tab: false, signedIn: null, voices: null, error: null, code: "no_tab" };
+    const { origin } = await getSettings();
+    if (!(await openVoicewaveTab())) {
+      // Say where it looked, and which VoiceWave tabs it passed over, so a wrong origin is easy to spot.
+      const elsewhere = (await voicewaveTabs()).map((tab) => tab.url || tab.pendingUrl);
+      const error = elsewhere.length
+        ? `VoiceWave is open at ${elsewhere.join(", ")}, but clips are made from ${origin}. Open VoiceWave goes there; ` +
+          "if VoiceWave has moved, change VoiceWave origin in Settings."
+        : `No tab is open at ${origin}. Open VoiceWave and log in; clips are made through it.`;
+      return { tab: false, signedIn: null, voices: null, error, code: "no_tab", origin };
+    }
     try {
       const voices = await this.listVoices();
       return { tab: true, signedIn: true, voices: voices.length, error: null, code: null };
