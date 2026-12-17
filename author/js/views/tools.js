@@ -5,7 +5,7 @@
 // copies the block, or a request for their AI that carries it.
 
 import { demoBook, demoModules, loadEditor, publicTools, blockProblems } from "../tools.js";
-import { fetchTemplate, runBuild, showPreview } from "../preview/host.js";
+import { fetchTemplate, openFramePreviewTab, runBuild, showPreview } from "../preview/host.js";
 import { ghostLines } from "../skeleton.js";
 
 const TYPING_PAUSE = 500;
@@ -130,6 +130,7 @@ export function createToolsView(app) {
       return;
     }
     const run = ++builds;
+    $("tools-expand").disabled = true;
     status.textContent = "Building the demo…";
     try {
       const source = demoBook(mine.tool, mine.text);
@@ -139,7 +140,10 @@ export function createToolsView(app) {
       if (run !== builds || open !== mine) return;
       if (result.buildError) throw new Error(result.buildError);
       await showPreview({ iframe: $("tools-frame"), gh: null, source, site: result.site, scratch: true });
-      if (run === builds && open === mine) status.textContent = "This is how readers will see it. Try it.";
+      if (run === builds && open === mine) {
+        status.textContent = "This is how readers will see it. Try it.";
+        $("tools-expand").disabled = false;
+      }
     } catch (err) {
       if (run === builds) status.textContent = `The demo didn't build: ${err.message}`;
       app.log(`Tool demo failed: ${err.message}`, "err");
@@ -160,6 +164,12 @@ export function createToolsView(app) {
     event.preventDefault();
     hide();
     show();
+  });
+  $("tools-expand").addEventListener("click", () => {
+    openFramePreviewTab($("tools-frame")).catch((err) => {
+      $("tools-demo-status").textContent = err.message;
+      app.log(`Couldn't open the demo in a tab: ${err.message}`, "err");
+    });
   });
   $("tools-copy-block").addEventListener("click", () => open && copy(open.text.trim() + "\n", "The block"));
   $("tools-copy-import").addEventListener("click", () => open && copy(`${$("tools-import").textContent}\n`, "The line to turn the tool on"));
