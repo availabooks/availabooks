@@ -114,3 +114,29 @@ test("the code editor follows the page's colors: its own choice first, then the 
   assert.equal(pageIsDark(doc({}, ["dark"]), device(false)), true);
   assert.equal(pageIsDark(doc(), {}), false); // no matchMedia: light
 });
+
+test("inserting a tool turns it on in the chapter's front matter", async () => {
+  const { withImports } = await import("../js/edit-blocks.js");
+  const { importModules } = await import("../js/tools.js");
+  assert.equal(withImports("Text.\n", ["a-quiz"]).text, "---\n_$_import: a-quiz\n---\n\nText.\n");
+  assert.equal(withImports("---\ntitle: X\n---\nText\n", ["a-quiz"]).text, "---\ntitle: X\n_$_import: a-quiz\n---\nText\n");
+  assert.equal(withImports("---\n_$_import: monaco\n---\nText\n", ["monaco", "appsscript"]).text, "---\n_$_import: monaco, appsscript\n---\nText\n");
+  assert.equal(withImports("---\n_$_import: a-quiz\n---\nText\n", ["a-quiz"]).text, "---\n_$_import: a-quiz\n---\nText\n");
+  assert.equal(withImports("A\r\nB", ["x"]).text, "---\r\n_$_import: x\r\n---\r\n\r\nA\r\nB");
+  assert.equal(withImports("Text", []).text, "Text");
+  assert.deepEqual(importModules(byId("appsscript")), ["monaco", "appsscript"]);
+  assert.deepEqual(importModules(byId("tutor")), []); // the build adds tutor itself
+  assert.deepEqual(importModules(byId("recap")), ["recap"]);
+});
+
+test("a tool inserted after a block is its own block, and the chapter still splits the same", async () => {
+  const { allBlocks, insertAfter, withImports } = await import("../js/edit-blocks.js");
+  const chapter = "---\ntitle: One\n---\n\nFirst paragraph.\n\nSecond paragraph.\n";
+  const before = allBlocks(chapter);
+  const first = before[0];
+  const inserted = insertAfter(chapter, first, byId("a-quiz").example.trim());
+  const out = withImports(inserted.text, ["a-quiz"]);
+  const blocks = allBlocks(out.text);
+  assert.deepEqual(blocks.map((b) => b.text), ["First paragraph.", byId("a-quiz").example.trim(), "Second paragraph."]);
+  assert.match(out.text, /^---\ntitle: One\n_\$_import: a-quiz\n---\n/);
+});

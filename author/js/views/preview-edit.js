@@ -11,6 +11,7 @@ import {
   comparableHtml,
   insertAfter,
   insertBefore,
+  withImports,
   moveBlocks,
   removeBlocks,
   retarget,
@@ -27,6 +28,7 @@ import {
 import { convertText } from "../preview/host.js";
 import { savedAgo } from "./settings.js";
 import { withChapterTitle } from "../book-config.js";
+import { importModules } from "../tools.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -39,6 +41,7 @@ const $ = (id) => document.getElementById(id);
  *   built: () => ({ repo: string, branch: string, sha: string, texts: Record<string, string> } | null),
  *   onCommit: (sha: string, change?: { path: string, before: string, after: string }) => void,
  *   showNewWriting: () => void,
+ *   tools?: () => Promise<object[]>,
  * }} app
  */
 export function createPreviewEdit(app) {
@@ -465,13 +468,16 @@ export function createPreviewEdit(app) {
   /** A block from the bar, after another: saved at once, then shown in the page ready to type in. */
   async function insertBlock({ afterKey, key, kind }) {
     const after = blockFor(afterKey);
-    const starter = STARTERS[kind];
+    // A tool from the Tools tab ("tool:a-quiz"): its example block, and the chapter's _$_import line to turn it on.
+    const tool = typeof kind === "string" && kind.startsWith("tool:") ? (await toolList()).find((t) => t.id === kind.slice(5)) : null;
+    const starter = tool ? tool.example.trim() : STARTERS[kind];
     const putBack = () => tell({ type: "ab-put-back", key, what: "insert" });
     if (!after || !starter || typeof key !== "string") return putBack();
     const anchor = placeAfter(after);
     if (!anchor) return putBack();
     const { path } = after;
-    const words = KIND_WORDS[kind] || `a ${kind} box`;
+    const words = tool ? `the ${tool.title}` : KIND_WORDS[kind] || `a ${kind} box`;
+    const imports = tool ? importModules(tool) : [];
     let html;
     try {
       // The page's marks for it: the new block is 0, a box's blocks 0.0, 0.1...
@@ -484,7 +490,10 @@ export function createPreviewEdit(app) {
       path,
       what: `add ${words}`,
       message: `Add ${words} to ${chapterOf(path)} in the preview (Author Tools)`,
-      edit: (latest) => insertAfter(latest, anchor, starter),
+      edit: (latest) => {
+        const out = insertAfter(latest, anchor, starter);
+        return out.conflict ? out : withImports(out.text, imports);
+      },
       done: () => {
         const start = anchor.start + anchor.text.split("\n").length + 1;
         const inside = ancestorsOf(path, anchor);
@@ -497,6 +506,25 @@ export function createPreviewEdit(app) {
       },
       failed: putBack,
     });
+  }
+
+  let tools = null;
+
+  /** The tools an author can insert (the public ones in the Tools tab), once read; none if they can't be. */
+  async function toolList() {
+    tools ??= Promise.resolve(app.tools?.() ?? []).catch(() => []);
+    return tools;
+  }
+
+  let toolMenu = false;
+
+  /** Fills the bar's Tool menu, the first time Edit is turned on. */
+  async function fillToolMenu() {
+    if (toolMenu) return;
+    toolMenu = true;
+    const list = await toolList();
+    for (const tool of list) $("edit-tool").append(Object.assign(document.createElement("option"), { value: `tool:${tool.id}`, textContent: tool.title }));
+    $("edit-tool-label").hidden = list.length === 0;
   }
 
   /** Delete: the blocks go from the chapter (Undo puts them back, with the bar's Undo or ⌘Z). */
@@ -726,6 +754,11 @@ export function createPreviewEdit(app) {
     const kind = event.target.value;
     if (kind && s.on) tell({ type: "ab-command", command: "callout-type", kind });
   });
+  $("edit-tool").addEventListener("change", (event) => {
+    const kind = event.target.value;
+    event.target.value = "";
+    if (kind && s.on) tell({ type: "ab-command", command: "insert", kind });
+  });
   $("edit-callout").addEventListener("change", (event) => {
     const kind = event.target.value;
     event.target.value = "";
@@ -864,6 +897,7 @@ export function createPreviewEdit(app) {
     /** Turns Edit on or off in the page (and in book pages that load later). */
     set(on) {
       s.on = on;
+      if (on) fillToolMenu();
       if (!on) {
         closeText();
         s.conflict = null;

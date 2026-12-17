@@ -21,6 +21,7 @@ import { createSettings, SEPARATE_STEPS_KEY } from "./views/settings.js";
 import { createBookDetails } from "./views/book-details.js";
 import { createHistoryView } from "./views/history.js";
 import { createToolsView } from "./views/tools.js";
+import { publicTools } from "./tools.js";
 import { ghost, ghostBookCard } from "./skeleton.js";
 import { scopeSentence, tokenScope } from "./token-scope.js";
 import { NOT_DRAFTS, bookTitle, coverColor, draftBranches, editedAgo, shelfStatus, whereLine } from "./book-status.js";
@@ -260,6 +261,7 @@ const home = createBookHome({
 });
 
 const preview = createPreviewView({
+  tools: () => loadComponents().then(publicTools),
   // The picture the author chose for the AI, for the preview's AI card.
   aiPicture: (name) => aiPicture(name),
   gh: () => state.gh,

@@ -33,6 +33,7 @@ const WATCH_MS = 10_000;
  * @param {(text: string, kind?: string) => void} app.log
  * @param {() => string | null} app.repo
  * @param {() => string | null} app.branch
+ * @param {() => Promise<object[]>} [app.tools] - The tools an author can insert (the Tools tab's).
  * @param {() => boolean} app.branchChosen - The author chose the branch for this book (else Preview picks the newest draft).
  * @param {(branch: string, options?: { chosen?: boolean }) => boolean} app.useBranch
  * @param {() => boolean} app.isBusy
@@ -152,6 +153,7 @@ export function createPreviewView(app) {
     log: app.log,
     frame: () => $("preview-frame"),
     previewOrigin: previewOriginFor(location),
+    tools: app.tools,
     built: () => (showingNow() ? built : null),
     // A save of ours is what the preview shows (near enough): watching for new writing skips it.
     onCommit(sha, change) {

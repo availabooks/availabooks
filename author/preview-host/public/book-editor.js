@@ -1224,7 +1224,7 @@ function insertionPoint(kind = "") {
     el = top[top.length - 1] || null;
   }
   if (!el) return null;
-  if (TOP_LEVEL_KINDS.has(kind)) while (boxOf(el)) el = boxOf(el);
+  if (TOP_LEVEL_KINDS.has(kind) || kind.startsWith("tool:")) while (boxOf(el)) el = boxOf(el);
   return pointAfter(el);
 }
 const TOP_LEVEL_KINDS = new Set(["h2", "note", "tip", "caution", "term", "review", "objectives"]);

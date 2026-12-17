@@ -105,6 +105,11 @@ export function demoModules(tool) {
   return [...new Set(list)];
 }
 
+/** What a chapter's `_$_import` line needs for a tool: nothing for a tool the build turns on itself (tutor). */
+export function importModules(tool) {
+  return tool.import == null ? [] : demoModules(tool);
+}
+
 /** One chapter that shows a block: the front matter that turns the tool on, then the block. */
 export function demoChapter(tool, blockText) {
   const modules = demoModules(tool);
