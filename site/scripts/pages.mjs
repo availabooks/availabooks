@@ -234,56 +234,70 @@ export function renderNotFound() {
   );
 }
 
-const AUTHORS_DESCRIPTION = "Write a free textbook with the AI you already use, preview it, and publish it on AvailaBooks.org. No coding and no GitHub knowledge needed.";
+const AUTHORS_DESCRIPTION = "Turn the way you teach into a free book anyone can read. Write it with your own AI and publish it on AvailaBooks or your own website. AvailaBooks is a nonprofit.";
+
+function feature(n, title, text) {
+  return `    <div class="feature">
+      <div class="feature-mark" aria-hidden="true">${n}</div>
+      <h3>${title}</h3>
+      <p>${text}</p>
+    </div>`;
+}
 
 export function renderAuthors() {
+  const benefits = [
+    ["Always free to readers", "A book on AvailaBooks is free to read, always. No paywall, no access code, and readers never need an account."],
+    ["Write with your own AI", "Use the assistant you already have to outline and draft. You stay in charge of what the book says and how it teaches."],
+    ["Publish where you like", "Publish on availabooks.org, or to your own website, so your book can live wherever your readers already are."],
+    ["No technical skills needed", "You don't need to code or know anything about GitHub. If you can explain it to a student, you can write it down."],
+    ["Preview before it's public", "Stage a review copy and read it just as your readers will. Publish only when you're happy with it."],
+    ["Room to earn", "The book stays free, but courseware partners can build on it. That can give you an income stream from the book you wrote."],
+  ].map(([title, text], n) => feature(n + 1, title, text)).join("\n");
   return page(
     "Write a book — AvailaBooks.org",
     `<section class="hero hero-single">
   <div class="wrap">
     <div>
-      <p class="label">For authors</p>
-      <h1>Write your textbook with your own AI.</h1>
-      <p class="hero-sub">If you know your subject, you can write a book. Work with the AI assistant you already use to outline and draft it, then publish it here for anyone to read, free. You don't need to code or know anything about GitHub.</p>
+      <p class="label">For teachers and subject experts</p>
+      <h1>Turn the way you teach into a book anyone can read.</h1>
+      <p class="hero-sub">You know how to explain your subject so that it finally makes sense. AvailaBooks helps you capture that in a free textbook, written with the AI you already use, and share it with anyone who needs it.</p>
       <div class="actions">
-        <a class="btn" href="${AUTHOR_TOOLS}">Open Author Tools</a>
+        <a class="btn" href="${AUTHOR_TOOLS}">Start writing in Author Tools</a>
         <a class="btn btn-secondary" href="#how">See how it works</a>
       </div>
     </div>
   </div>
 </section>
-<section class="features" aria-label="Who it is for">
+<section class="write" id="mission">
   <div class="wrap">
-    <div class="feature">
-      <div class="feature-mark" aria-hidden="true">1</div>
-      <h3>For people who know a subject</h3>
-      <p>Teachers, pastors, historians, tradespeople: if you could teach it, you can write it down.</p>
+    <div>
+      <p class="label">Why we do this</p>
+      <h2>Good teaching shouldn't stay in one classroom</h2>
+      <p class="section-lead">Somewhere, a teacher explains a hard idea better than any textbook does. Until now, that skill reached only the students in the room. AI can now do much of the work of drafting a book, which means teachers who really know how to teach a concept can turn their method into something anyone can read, for free, and be blessed by.</p>
+      <p class="section-lead">The technology is AI-assisted, but the teaching is yours. AvailaBooks is a nonprofit, and it exists to bring those teachers together and make their books available to everyone.</p>
     </div>
-    <div class="feature">
-      <div class="feature-mark" aria-hidden="true">2</div>
-      <h3>Bring your own AI</h3>
-      <p>Use the assistant you already have. AvailaBooks gives it the rules for writing a good book, and you stay in charge of what it says.</p>
-    </div>
-    <div class="feature">
-      <div class="feature-mark" aria-hidden="true">3</div>
-      <h3>Free to readers</h3>
-      <p>Your book is free to read in a browser, with exercises in the page if you add them. Readers never need an account.</p>
-    </div>
+  </div>
+</section>
+<section class="features" aria-label="Benefits of publishing on AvailaBooks">
+  <div class="wrap">
+${benefits}
   </div>
 </section>
 <section class="write" id="how">
   <div class="wrap">
     <div>
       <p class="label">How it works</p>
-      <h2>From notes to a published book</h2>
+      <h2>From your notes to a published book</h2>
       <ul class="write-points">
         <li><strong>Sign in.</strong> Author Tools signs you in with your useMyCloud account.</li>
         <li><strong>Write.</strong> Work with your AI on an outline and chapters, in your own words and on your own schedule.</li>
         <li><strong>Preview.</strong> Stage a review copy and read it just as your readers will.</li>
-        <li><strong>Publish.</strong> When you're happy, publish it. It appears in the <a href="/#catalog">catalog</a> within a few minutes of approval.</li>
+        <li><strong>Publish.</strong> Share it on availabooks.org or on your own website.</li>
       </ul>
+      <p class="section-lead">Courseware providers are partnering with AvailaBooks, and some can build on the books you write. The book itself stays free to the world. Ask us about options for your book once it's published.</p>
       <div class="actions">
-        <a class="btn" href="${AUTHOR_TOOLS}">Open Author Tools</a>
+        <a class="btn" href="${AUTHOR_TOOLS}">Start writing in Author Tools</a>
+        <a class="btn btn-secondary" href="/#catalog">Browse published books</a>
       </div>
     </div>
   </div>
