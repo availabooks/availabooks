@@ -469,8 +469,14 @@ export function createPreviewView(app) {
       }
       outcome.chapterCount = result.site.chapterCount;
       outcome.missingClips = config.audioEnabled ? result.site.missingClips.length : 0;
-      // The author's own rebuild (a tool they added): the page isn't swapped from under their typing.
-      if (settle) await idle();
+      // The author's own rebuild (a tool they added): the page isn't swapped from under their typing, and isn't
+      // swapped for a build that's out of date: if the author saved again meanwhile (deleted the tool they just
+      // added, say), what was built would bring it back, so the build is dropped and made again.
+      if (settle) {
+        await idle();
+        const head = await app.gh().headSha(repo, branch);
+        if (head && head !== source.commitSha) return { stale: true };
+      }
       progress("Showing the preview…");
       const open = reopen;
       reopen = null;
@@ -557,12 +563,14 @@ export function createPreviewView(app) {
     }
     background = (async () => {
       try {
-        do {
+        for (let round = 0; round < 5; round++) {
           backgroundAgain = false;
           await idle();
           reopen = edit.keepPlace();
-          await build({ quiet: true, own: true, settle: true });
-        } while (backgroundAgain);
+          const result = await build({ quiet: true, own: true, settle: true });
+          if (result?.stale) backgroundAgain = true;
+          if (!backgroundAgain) break;
+        }
       } finally {
         background = null;
       }
