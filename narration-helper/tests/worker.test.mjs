@@ -120,3 +120,19 @@ test("a voice list that never comes back gives up after 15 s and names the reque
   assert.ok(injected.every((details) => details.injectImmediately === true));
   assert.ok(Date.now() - started < 20000);
 });
+
+test("Site access switched off for VoiceWave is named, with what to switch on, before anything waits", async () => {
+  globalThis.chrome.tabs.query = async () => [{ id: 8, url: "https://space.voicewave.ai/" }];
+  globalThis.chrome.scripting = { executeScript: () => assert.fail("nothing is sent into a tab Chrome won't let the helper into") };
+  globalThis.chrome.permissions = { contains: async ({ origins }) => (assert.deepEqual(origins, ["https://space.voicewave.ai/*"]), false) };
+  try {
+    const voicewave = (await ask({ type: "status" })).result.providers[0];
+    assert.equal(voicewave.code, "no_access");
+    assert.match(voicewave.error, /Site access switch on \*\.voicewave\.ai/);
+    const made = await ask({ type: "call", call: "synthesize", args: { provider: "voicewave", voice: "luna_smith", text: "Hello." } });
+    assert.equal(made.ok, false);
+    assert.equal(made.code, "no_access");
+  } finally {
+    delete globalThis.chrome.permissions;
+  }
+});

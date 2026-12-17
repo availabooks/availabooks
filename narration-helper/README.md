@@ -17,6 +17,9 @@ at a time to a voice provider, from your own logged-in tab on that provider's si
 3. Log in to VoiceWave. When a clip or the voice list is asked for and no VoiceWave tab is open, one is opened in the
    background; log in there the first time.
 4. Pin it. Its toolbar button (a red microphone) opens the helper's card on the Narration tab.
+5. Check its **Site access** (`chrome://extensions` → **Details**): `*.voicewave.ai` and `author.availabooks.org`
+   must be switched on, or choose **On all sites**. With a site switched off, Chrome doesn't refuse the helper there,
+   it holds its scripts and requests, so everything would wait. The card checks this first and says so (`no_access`).
 
 ## The toolbar button
 

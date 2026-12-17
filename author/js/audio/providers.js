@@ -12,7 +12,7 @@ const listeners = new Set();
 export const DEFAULT_PROVIDER = "voicewave";
 
 /** Errors a run stops on, since the next clip would hit them too. */
-export const FATAL_CODES = new Set(["logged_out", "no_tab", "provider_changed", "quota", "not_set_up", "no_helper"]);
+export const FATAL_CODES = new Set(["logged_out", "no_tab", "no_access", "provider_changed", "quota", "not_set_up", "no_helper"]);
 
 /**
  * @typedef {object} Provider
