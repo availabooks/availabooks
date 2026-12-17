@@ -2,7 +2,8 @@
 
 Status: **done (17 Dec 2026).** remark is the only converter: pandoc is gone from the build, Author Tools and the
 workflows (build 2.0.0). "Results so far", below the phases, says what each phase found, and "The switch" what
-changed at the end. `main` before the switch is the tag `pre-remark` and the branch `restore`.
+changed at the end. `main` before the remark trial is the tag `pre-remark`; going back to pandoc is reverting
+this switch's merge on `main`.
 
 ## Decided (16 Dec 2026)
 
