@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BookFiles, buildBook, checkBook, clipIdsInHtml, readConfig } from "../index.js";
 import { markdownToHtml } from "../remark/index.js";
+import { injectChapterAudio, narrationClips } from "../html.js";
 import { sha1Hex } from "../sha1.js";
 import { readBookFolder } from "../scripts/build-local.mjs";
 import { compareSites } from "../scripts/compare-sites.mjs";
@@ -69,7 +70,12 @@ test("clip-order.json lists every clip once, chapter by chapter, in reading orde
 
   for (const chapter of order.chapters) {
     assert.match(chapter.title, /\S/);
-    for (const clip of chapter.clips) assert.ok(clip.text && clip.text.length <= 140, `${clip.id} has no words or too many`);
+    for (const clip of chapter.clips) {
+      assert.ok(clip.text && clip.text.length <= 140, `${clip.id} has no words or too many`);
+      // What is narrated, whole, and by which voice.
+      assert.match(clip.say, /\S/, `${clip.id} says nothing`);
+      assert.ok(["heading", "body"].includes(clip.voice), `${clip.id} has voice ${clip.voice}`);
+    }
     // The narration manifest is in reading order; the list keeps it (less any
     // clip an earlier version already listed).
     const html = String(site.files.get(chapter.page));
@@ -78,8 +84,43 @@ test("clip-order.json lists every clip once, chapter by chapter, in reading orde
     const narrated = manifest ? JSON.parse(manifest[1]).map((clip) => clip.id).filter((id) => ids.includes(id)) : [];
     assert.deepEqual(ids.filter((id) => narrated.includes(id)), narrated);
   }
-  // The chapter heading is read first.
+  // The chapter heading is read first, in the heading voice.
   assert.match(order.chapters[0].clips[0].text, new RegExp(order.chapters[0].title.split(":").pop().trim()));
+  assert.equal(order.chapters[0].clips[0].voice, "heading");
+});
+
+test("narrationClips reads each clip as the narration extensions did", () => {
+  // Expected values come from the extensions' DOM version (page-narration/content/extractBook.js) run on
+  // this same HTML.
+  const long = Array.from({ length: 14 }, (_, i) => `Sentence number ${i + 1} has a handful of words in it for the test.`).join(" ");
+  const raw = [
+    `<h2 id="x"><span class="header-section-number">2.1</span> A &amp; B heading</h2>`,
+    `<p>Text with a note<a href="#fn1" class="footnote-ref" id="fnref1" role="doc-noteref"><sup>1</sup></a> marker.</p>`,
+    `<div class="note"><blockquote><p>First <em>note</em> line.</p><p>Second line.</p></blockquote></div>`,
+    `<div class="learning"><p>Learn this.</p><ul><li>One</li><li>Two</li></ul></div>`,
+    `<div class="tip"><p>Tip without blockquote.</p></div>`,
+    `<figure><img src="a.png"><figcaption>Figure 1: Caption &lt;here&gt;</figcaption></figure>`,
+    `<ul><li>Bullet one</li><li>Bullet <strong>two</strong></li></ul>`,
+    `<p>${long}</p>`,
+  ].join("\n");
+  const { html } = injectChapterAudio(raw, "b", new Set(), { chunkWords: 40 });
+  const clips = [...narrationClips(html).values()];
+  assert.deepEqual(clips.slice(0, 8), [
+    { say: "2.1\n\nA & B heading", voice: "heading", mid: false },
+    { say: "Text with a note marker.", voice: "body", mid: false },
+    { say: "Note: First note line.\n\nSecond line.", voice: "heading", mid: false },
+    { say: "Learn this.\n\nOne\n\nTwo", voice: "heading", mid: false },
+    // The label goes only on a callout's blockquote, as in the extensions.
+    { say: "Tip without blockquote.", voice: "heading", mid: false },
+    { say: "Figure 1: Caption <here>", voice: "body", mid: false },
+    { say: "Bullet one", voice: "body", mid: false },
+    { say: "Bullet two", voice: "body", mid: false },
+  ]);
+  // A long paragraph in parts: every part but the last has more after it.
+  const parts = clips.slice(8);
+  assert.equal(parts.length, 4);
+  assert.deepEqual(parts.map((part) => part.mid), [true, true, true, false]);
+  assert.equal(parts.map((part) => part.say).join(" "), long);
 });
 
 test("builds the fixture book exactly as the old builder did", async () => {

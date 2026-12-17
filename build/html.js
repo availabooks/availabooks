@@ -378,6 +378,109 @@ function injectChapterAudio(html, bookSlug, usedIds, { chunkWords = DEFAULT_AUDI
   return { html: $.html(), audioClips, texts };
 }
 
+// ----- What each clip says, and in which voice --------------------------------------
+//
+// A port of the narration extensions' rules (narrationTextFor and narrationRoleFor in
+// page-narration/content/extractBook.js), which read them from the published page with the DOM. The build
+// works them out here instead, so clip-order.json carries each clip's full words and voice and Author Tools
+// can narrate without the page. Kept rule for rule, quirks included, so a clip made either way says the
+// same words.
+
+const NARRATION_CALLOUT_LABELS = {
+  note: "Note: ",
+  tip: "Tip: ",
+  term: "Term: ",
+  caution: "Caution: ",
+  review: "Review: ",
+};
+const NARRATION_OBJECTIVES_LABEL = "After completing this lesson, the successful student will be able to: ";
+// Each of these is one run of text: read whole, not split further.
+const NARRATION_PARAGRAPH_TAGS = new Set(["p", "li", "h1", "h2", "h3", "h4", "h5", "h6"]);
+const NARRATION_HEADING_TAGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
+// Read by the heading voice, like headings; everything else (figure captions too) is the body voice's.
+const NARRATION_HEADING_CLASSES = [...Object.keys(NARRATION_CALLOUT_LABELS), "learning"];
+
+function isElementNode(node) {
+  return node.type === "tag" || node.type === "script" || node.type === "style";
+}
+
+function collectNarrationParagraphs($, node, out) {
+  if (node.type === "text") {
+    const text = node.data.trim();
+    if (text) out.push(text);
+    return;
+  }
+  if (!isElementNode(node)) return;
+  if (NARRATION_PARAGRAPH_TAGS.has(node.name) || $(node).hasClass("audio-chunk")) {
+    const text = $(node).text().replace(/\s+/g, " ").trim();
+    if (text) out.push(text);
+    return;
+  }
+  for (const child of node.children || []) collectNarrationParagraphs($, child, out);
+}
+
+/**
+ * The words a clip's element is narrated with: footnote markers left out, a heading's section number read
+ * first, and each inner block its own paragraph (joined with blank lines).
+ * @param {import("cheerio").CheerioAPI} $
+ * @param {import("domhandler").Element} el - The element with the clip's data-audio-id.
+ */
+function narrationText($, el) {
+  const clone = $(el).clone();
+  clone.find(".footnote-ref").remove();
+  const paragraphs = [];
+  const number = clone.find(".header-section-number").first();
+  if (number.length) {
+    const text = number.text().trim();
+    number.remove();
+    if (text) paragraphs.push(text);
+  }
+  for (const [className, label] of Object.entries(NARRATION_CALLOUT_LABELS)) {
+    if (clone.hasClass(className)) clone.find("blockquote p:first-child").first().prepend(escapedText(label));
+  }
+  clone.find(".objectives").first().prepend(escapedText(NARRATION_OBJECTIVES_LABEL));
+  collectNarrationParagraphs($, clone[0], paragraphs);
+  return paragraphs.length ? paragraphs.join("\n\n") : clone.text().trim().replace(/\s+/g, " ");
+}
+
+/** Text for cheerio's prepend, escaped so it is read as text, not markup. */
+function escapedText(text) {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+}
+
+/**
+ * Which voice reads a clip's element: "heading" (headings, callouts, learning objectives) or "body".
+ * @param {import("cheerio").CheerioAPI} $
+ * @param {import("domhandler").Element} el
+ */
+function narrationVoice($, el) {
+  if (NARRATION_HEADING_TAGS.has(el.name)) return "heading";
+  return NARRATION_HEADING_CLASSES.some((className) => $(el).hasClass(className)) ? "heading" : "body";
+}
+
+/**
+ * Every narrated element's clip in a chapter's finished HTML: what it says, in which voice, and whether it is
+ * one part of a long paragraph with another part after it (`mid`, which gets a shorter pause at its end).
+ * Lesson and act lines have no element; they aren't in the map.
+ * @param {string} html - The chapter's body, as built.
+ * @returns {Map<string, { say: string, voice: "heading" | "body", mid: boolean }>}
+ */
+function narrationClips(html) {
+  const $ = loadFragment(html);
+  const clips = new Map();
+  $("[data-audio-id]").each((_, el) => {
+    const id = $(el).attr("data-audio-id");
+    if (clips.has(id)) return;
+    const next = $(el).next();
+    clips.set(id, {
+      say: narrationText($, el),
+      voice: narrationVoice($, el),
+      mid: $(el).hasClass("audio-chunk") && next.length > 0 && next.hasClass("audio-chunk"),
+    });
+  });
+  return clips;
+}
+
 /**
  * A chapter fragment's top-level blocks in document order: each direct child
  * of the body, except that a top-level <ul>/<ol> contributes its own <li>s
@@ -1205,6 +1308,7 @@ export {
   makeAiConversation,
   runPreProcess,
   injectChapterAudio,
+  narrationClips,
   splitSentences,
   chunkSentences,
   injectBlockIds,

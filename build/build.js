@@ -34,6 +34,7 @@ import {
   collectFigureNumbers,
   rewriteFigureLinks,
   injectChapterAudio,
+  narrationClips,
   injectBlockIds,
   removeRetiredBlocks,
   injectTutorLessons,
@@ -96,10 +97,29 @@ function clipSnippet(text) {
 }
 
 /**
- * clip-order.json: every chapter's narration clips in reading order, with the
- * start of each clip's words. Author Tools lists a book's clips from the
- * staged copy's file. A clip in two versions is listed once, where it comes first.
- * @param {{ page: string, title: string, clips: { id: string, text: string }[] }[]} order
+ * One clip in clip-order.json: its id; `text`, the start of its words, to find it by; `say`, the whole of
+ * what is narrated (see narrationClips in html.js); `voice`, "heading" or "body"; and `mid: true` for a part
+ * of a long paragraph with another part after it. A lesson or act line has no element in the page, so it
+ * says its own words in the body voice.
+ * @param {string} id
+ * @param {string | undefined} words - The clip's words, as its id was made from.
+ * @param {{ say: string, voice: string, mid: boolean } | undefined} spoken
+ */
+function clipOrderEntry(id, words, spoken) {
+  const entry = {
+    id,
+    text: clipSnippet(words),
+    say: spoken ? spoken.say : String(words || "").replace(/\s+/g, " ").trim(),
+    voice: spoken ? spoken.voice : "body",
+  };
+  if (spoken && spoken.mid) entry.mid = true;
+  return entry;
+}
+
+/**
+ * clip-order.json: every chapter's narration clips in reading order (see clipOrderEntry). Author Tools
+ * lists a book's clips from it, and narrates them. A clip in two versions is listed once, where it comes first.
+ * @param {{ page: string, title: string, clips: { id: string, text: string, say: string, voice: string, mid?: boolean }[] }[]} order
  * @param {{ commit?: string }} source
  */
 function clipOrderJson(order, source) {
@@ -378,10 +398,11 @@ async function buildOneVersion(ctx) {
     entry.html = rewriteFigureLinks(entry.html, figureNumbers, versionChapters);
     clipIdsInHtml(entry.html, audio.clipIds);
     const ids = clipIdsInReadingOrder(entry.html);
+    const spoken = narrationClips(entry.html);
     audio.order.push({
       page: `${prefix}${entry.chapter.filename}`,
       title: entry.heading,
-      clips: ids.map((id) => ({ id, text: clipSnippet(audio.texts.get(id)) })),
+      clips: ids.map((id) => clipOrderEntry(id, audio.texts.get(id), spoken.get(id))),
     });
   }
 
