@@ -107,14 +107,17 @@
                 <li>
                   Make a
                   <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained token</a>.
-                  Set <b>Resource owner</b> to the account that owns your books, choose <b>All repositories</b> (so new books work) or
-                  just your book repositories, and give it these <b>Repository permissions</b>:
+                  Set <b>Resource owner</b> to the account that owns your books, choose <b>All repositories</b> (needed to start
+                  new books) or just your book repositories, and give it these <b>Repository permissions</b>:
                   <ul class="perms">
-                    <li><b>Contents: Read and write</b>: to read and edit your chapters and save builds and narration.</li>
-                    <li><b>Workflows: Read and write</b>: to install the workflow that puts your book online.</li>
+                    <li><b>Contents: Read and write</b>: to read and edit your chapters, and save your drafts, builds and narration.</li>
+                    <li><b>Workflows: Read and write</b>: to install the workflow that puts your review copy online.</li>
                     <li><b>Actions: Read and write</b>: to start that workflow and show how it went.</li>
-                    <li><b>Pages: Read and write</b>: to turn on GitHub Pages for your book.</li>
-                    <li><b>Administration: Read and write</b>: only to make new book repositories.</li>
+                    <li><b>Pages: Read and write</b>: to turn on GitHub Pages for your review copy.</li>
+                    <li><b>Pull requests: Read and write</b>: to ask for your draft to be reviewed, for books that need a review.</li>
+                    <li><b>Administration: Read and write</b>: to start new books, and to let your review copy go on GitHub Pages.</li>
+                  </ul>
+                  GitHub adds <b>Metadata: Read-only</b> by itself. Your AI's tools in your cloud use this same token.
                   </ul>
                 </li>
                 <li>Paste it here.</li>
