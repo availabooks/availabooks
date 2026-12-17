@@ -148,7 +148,7 @@ export function viewBody(jobId, view) {
  *   js/ai-presence.js). One listener serves all of them: each one resumes from a position kept per channel, so two
  *   listeners would lose each other's place.
  * @param {(msg: object) => void} [options.onOther] - called with each of those, without waiting for a build
- * @param {(ai?: string, ask?: { controls: boolean, html: boolean, htmlFrom: number }) => Promise<object> | object} [options.describe] - what
+ * @param {(ai?: string, ask?: { controls: boolean, html?: boolean, htmlFrom?: number, selector?: string }) => Promise<object> | object} [options.describe] - what
  *   this tab shows now, for the AI's current_view (with the controls on screen, or a part of the page's HTML, when it asks);
  *   without it, view requests go unanswered
  * @param {(ask: { jobId: string, control: string, action: string, text?: string }, ai?: string) => Promise<object>} [options.act] - uses a
@@ -188,7 +188,13 @@ export async function answerPreviewRequests({ channel, build, log = () => {}, ot
       const from = msg.body?.htmlFrom;
       const view = await describe(aiOf(msg), {
         controls: msg.body?.controls === true,
-        ...(msg.body?.html === true ? { html: true, htmlFrom: Number.isInteger(from) && from >= 0 ? from : 0 } : {}),
+        ...(msg.body?.html === true
+          ? {
+              html: true,
+              htmlFrom: Number.isInteger(from) && from >= 0 ? from : 0,
+              ...(typeof msg.body.selector === "string" && msg.body.selector ? { selector: msg.body.selector.slice(0, 200) } : {}),
+            }
+          : {}),
       });
       await channel.post(VIEW_RESULT, viewBody(jobId, view), { replyTo: msg.id, ttlSeconds: VIEW_TTL });
     } catch (err) {

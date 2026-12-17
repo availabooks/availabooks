@@ -790,6 +790,23 @@ test("current_view with html returns the page's HTML a part at a time, and asks 
   await assert.rejects(call("current_view", { html: true, htmlFrom: -1 }), /htmlFrom/);
 });
 
+test("current_view passes a selector on with html, and says when it matched nothing", async () => {
+  const asks = [];
+  const { call, open } = setupWithAuthorTools(async () => {}, {
+    describe: async (_ai, ask) => {
+      asks.push(ask);
+      return { screen: "book", html: "", htmlFrom: 0, htmlTotal: 0, htmlError: `Nothing on the page matches "${ask.selector}".` };
+    },
+  });
+  await open();
+  const result = await call("current_view", { html: true, selector: "#narration-helper-card" });
+  assert.equal(asks[0].selector, "#narration-helper-card");
+  assert.equal(result.htmlError, 'Nothing on the page matches "#narration-helper-card".');
+  await call("current_view", { selector: "#ignored-without-html" });
+  assert.equal(asks[1].selector, undefined);
+  await assert.rejects(call("current_view", { html: true, selector: "x".repeat(201) }), /selector/);
+});
+
 test("current_view says no_tab with no tab listening, and no_answer from a tab that doesn't answer views", async () => {
   const closed = setupWithAuthorTools(async () => {}, { describe: async () => ({ screen: "books" }) });
   assert.equal((await closed.call("current_view")).status, "no_tab");

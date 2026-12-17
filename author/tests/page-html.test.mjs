@@ -65,3 +65,23 @@ test("a part too big for a channel message, with its controls, is cut short and 
   assert.ok(body.html.length > 0);
   assert.equal(body.htmlNext, 1000 + body.html.length);
 });
+
+test("hidden parts are left out, and a selector picks just the parts asked for", () => {
+  const doc = page(`
+    <div data-panel="preview" hidden><p>Another tab</p></div>
+    <dialog id="closed"><p>A closed dialog</p></dialog><dialog open><p>An open dialog</p></dialog>
+    <div data-panel="narration"><details data-step="audio" open><div class="step-body">
+      <div id="narration-helper-card"><p data-part="providers">VoiceWave: Logged in · 42 voices.</p></div>
+      <ul>${"<li>A clip</li>".repeat(5000)}</ul>
+    </div></details></div>`);
+  const whole = pageHtml(doc);
+  assert.ok(!whole.html.includes("Another tab") && !whole.html.includes("A closed dialog"));
+  assert.match(whole.html, /An open dialog/);
+  const card = pageHtml(doc, { selector: "#narration-helper-card" });
+  assert.equal(card.html, '<div id="narration-helper-card"><p data-part="providers">VoiceWave: Logged in · 42 voices.</p></div>');
+  assert.equal(card.htmlNext, undefined);
+  // Each part picked comes on its own line, hidden or not: asking for it by name is asking to see it.
+  assert.equal(pageHtml(doc, { selector: "p" }).html.split("\n").length, 4);
+  assert.match(pageHtml(doc, { selector: "#nothing" }).htmlError, /Nothing on the page matches/);
+  assert.match(pageHtml(doc, { selector: "[[bad" }).htmlError, /isn't a CSS selector/);
+});
