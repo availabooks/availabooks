@@ -32,6 +32,7 @@
   <script type="importmap">{ "imports": { "availabooks-build/": "../../build/" } }</script>
   <script type="module">
     import { createPublishView } from "../../js/views/publish.js";
+    import { createDraftFlow } from "../../js/views/drafts.js";
 
     const which = new URLSearchParams(location.search).get("case") || "new";
     const listed = which === "listed" || which === "live" || which === "revoked";
@@ -89,6 +90,8 @@
 
     const logEl = document.getElementById("log");
     const view = createPublishView({
+      // The author's draft flow (js/views/drafts.js), signed in as alice.
+      drafts: createDraftFlow({ gh: () => gh, log: () => {}, login: () => "alice" }),
       gh: () => gh,
       vault: () => vault,
       log: (text, kind = "") => (logEl.textContent += `${kind ? `[${kind}] ` : ""}${text}\n`),

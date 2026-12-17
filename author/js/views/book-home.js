@@ -5,7 +5,7 @@
 
 import { MANUSCRIPT_BRANCH, PUBLISHED_BRANCH, SITE_BRANCH, AUDIO_BRANCH } from "../github.js";
 import { draftBranches } from "../book-status.js";
-import { changedChapters, chapterList, nameList, newestDraft, nextStep, savedAgo } from "../book-home.js";
+import { changedChapters, chapterList, nameList, nextStep, othersEditing, savedAgo, whoseWriting } from "../book-home.js";
 import { buildInfo } from "../publish.js";
 import { pagesUrl, publishTarget } from "../preview/host.js";
 import { ghost, ghostLines } from "../skeleton.js";
@@ -23,7 +23,7 @@ const DRAFTS_FRESH_MS = 15_000;
 /**
  * The book's branches, and each draft's writing that manuscript doesn't have and when it was last saved.
  * @returns {Promise<{ branches: { name: string, sha: string }[], manuscript: string | null,
- *   drafts: { name: string, aheadBy: number, files: string[], savedAt: string | null }[] }>}
+ *   drafts: { name: string, aheadBy: number, behindBy: number, files: string[], savedAt: string | null }[] }>}
  */
 export function loadDrafts(gh, repo, { fresh = false } = {}) {
   const cached = draftsCache.get(repo);
@@ -38,7 +38,13 @@ export function loadDrafts(gh, repo, { fresh = false } = {}) {
             .slice(0, MOST_DRAFTS)
             .map(async (b) => {
               const comparison = await gh.compare(repo, MANUSCRIPT_BRANCH, b.name);
-              return { name: b.name, aheadBy: comparison.aheadBy, files: comparison.files, savedAt: comparison.commits.at(-1)?.date || null };
+              return {
+                name: b.name,
+                aheadBy: comparison.aheadBy,
+                behindBy: comparison.behindBy,
+                files: comparison.files,
+                savedAt: comparison.commits.at(-1)?.date || null,
+              };
             }),
         )
       : [];
@@ -63,6 +69,9 @@ export function forgetDrafts(repo) {
  * @param {() => void} app.publish - Go to publishing.
  * @param {(path: string, branch: string, title: string) => void} app.editChapter - Opens a chapter in the editor dialog.
  * @param {(branch: string) => void} app.addChapter - Asks for a new chapter's title and adds it on that branch.
+ * @param {() => string | null} app.login - The signed-in GitHub account: whose draft is "yours".
+ * @param {ReturnType<import("./drafts.js").createDraftFlow>} app.drafts - The author's draft: ready to edit, and adding it.
+ * @param {(branch: string) => void} app.addDraft - "Add it to the manuscript", for the author's draft.
  * @param {(tab: string) => void} app.tab
  * @param {(facts: object) => void} [app.onFacts] - What the overview learned, such as the book's title.
  */
@@ -170,7 +179,9 @@ export function createBookHome(app) {
     }
 
     const chapters = chapterList(config, Object.keys(manuscriptFiles.files));
-    const draft = newestDraft(drafts);
+    // The author's own draft when it has new writing, else an older branch with some (from before drafts).
+    const writing = whoseWriting(drafts, app.login());
+    const draft = writing.own || writing.older;
     // Chapters a draft adds aren't in manuscript yet: list them too.
     const draftChapters = draft ? chapterList(config, draft.files) : [];
     for (const chapter of draftChapters) if (!chapters.some((c) => c.path === chapter.path)) chapters.push({ ...chapter, isNew: true });
@@ -181,6 +192,9 @@ export function createBookHome(app) {
       config,
       chapters,
       draft,
+      own: Boolean(writing.own),
+      coauthors: writing.coauthors,
+      drafts,
       changed: draft ? changedChapters(chapters, draft.files) : [],
       step: nextStep({ manuscript, draft, staged, published, listed, cloud }),
       listed,
@@ -249,12 +263,25 @@ export function createBookHome(app) {
         ),
       );
       actions.append(link("Open it on GitHub ↗", `https://github.com/${repo}/branches`));
+    } else if (step.kind === "new-writing" && facts.own) {
+      title.textContent = "Your draft has new writing";
+      const what = changed.length
+        ? [`It changed ${changed.length} chapter${changed.length === 1 ? "" : "s"}: `, bold(nameList(changed.map((c) => c.title))), ". "]
+        : ["It changed the book's files. "];
+      text.replaceChildren(
+        paragraph(`Saved ${savedAgo(draft.savedAt)}. `, ...what, "Co-authors and readers see it once you add it to the manuscript and publish."),
+      );
+      actions.append(
+        button("Preview your draft", () => app.preview(draft.name)),
+        button("Add it to the manuscript", () => app.addDraft(draft.name), "secondary"),
+        link("See exactly what changed ↗", `https://github.com/${repo}/compare/${MANUSCRIPT_BRANCH}...${encodeURIComponent(draft.name)}`),
+      );
     } else if (step.kind === "new-writing") {
       title.textContent = "Your AI has new writing for you";
       const what = changed.length
         ? [`It changed ${changed.length} chapter${changed.length === 1 ? "" : "s"}: `, bold(nameList(changed.map((c) => c.title))), ". "]
         : ["It changed the book's files. "];
-      text.replaceChildren(paragraph(`Saved ${savedAgo(draft.savedAt)}. `, ...what, "Readers won't see it until you publish."));
+      text.replaceChildren(paragraph(`Saved ${savedAgo(draft.savedAt)} on ${draft.name}. `, ...what, "Readers won't see it until you publish."));
       actions.append(
         button("Preview the new writing", () => app.preview(draft.name)),
         link("See exactly what changed ↗", `https://github.com/${repo}/compare/${MANUSCRIPT_BRANCH}...${encodeURIComponent(draft.name)}`),
@@ -277,7 +304,7 @@ export function createBookHome(app) {
     } else if (step.kind === "changed") {
       title.textContent = "Your book has changes that aren't online yet";
       text.replaceChildren(paragraph("New writing has been added to the book since it was last staged. Preview it, then stage a review copy and publish it."));
-      actions.append(button("Preview and publish", () => app.preview(MANUSCRIPT_BRANCH)));
+      actions.append(button("Edit and Preview", () => app.preview(MANUSCRIPT_BRANCH)));
     } else if (step.kind === "staged") {
       title.textContent = "Your review copy is ready";
       text.replaceChildren(
@@ -299,6 +326,43 @@ export function createBookHome(app) {
       const url = listed ? where.url : cloud?.url;
       if (url) actions.append(link("View your book ↗", url));
     }
+    if (facts.coauthors?.length) text.append(coauthorsNote(facts));
+  }
+
+  /** Co-authors' drafts with writing the manuscript doesn't have yet: theirs to add, the author's to preview. */
+  function coauthorsNote(facts) {
+    const box = document.createElement("div");
+    box.className = "coauthors";
+    box.append(paragraph(bold(facts.coauthors.length === 1 ? "A co-author's draft" : "Co-authors' drafts"), " (they add them to the manuscript):"));
+    const list = document.createElement("ul");
+    for (const d of facts.coauthors) {
+      const li = document.createElement("li");
+      const titles = changedChapters(facts.chapters, d.files).map((c) => c.title);
+      li.append(
+        `${app.drafts.label(d.name)}: new writing${titles.length ? ` in ${nameList(titles)}` : ""}, saved ${savedAgo(d.savedAt)}. `,
+        button("Preview", () => app.preview(d.name), "link-btn"),
+      );
+      list.appendChild(li);
+    }
+    box.appendChild(list);
+    return box;
+  }
+
+  /** Opens a chapter in the author's own draft (made, and caught up with the manuscript, first). */
+  async function editInDraft(repo, chapter, drafts) {
+    let branch;
+    try {
+      ({ branch } = await app.drafts.prepare(repo));
+    } catch (err) {
+      app.log(`Couldn't get your draft of ${repo} ready: ${err.message}`, "err");
+      return;
+    }
+    if (shown !== repo) return;
+    const others = othersEditing(chapter.path, drafts, app.login());
+    const note = others.length
+      ? `${nameList(others.map((b) => app.drafts.label(b)))} also changed this chapter. If you both change the same paragraphs, whoever adds their draft second chooses which to keep.`
+      : "";
+    app.editChapter(chapter.path, branch, chapter.title, { note });
   }
 
   function renderChapters(facts) {
@@ -306,10 +370,17 @@ export function createBookHome(app) {
     list.removeAttribute("aria-busy");
     list.replaceChildren();
     const changed = new Set(facts.changed.map((c) => c.path));
-    // A new chapter goes where the newest writing is: the draft, when there is one.
+    // The author's writing goes in their own draft.
     const add = $("chapter-add-open");
     add.hidden = facts.step.kind === "no-manuscript";
-    add.onclick = () => app.addChapter(facts.draft?.name || MANUSCRIPT_BRANCH);
+    add.onclick = async () => {
+      try {
+        const { branch } = await app.drafts.prepare(facts.repo);
+        if (shown === facts.repo) app.addChapter(branch);
+      } catch (err) {
+        app.log(`Couldn't get your draft of ${facts.repo} ready: ${err.message}`, "err");
+      }
+    };
     if (!facts.chapters.length) {
       const li = document.createElement("li");
       li.className = "muted";
@@ -326,12 +397,17 @@ export function createBookHome(app) {
       if (changed.has(chapter.path)) {
         const chip = document.createElement("span");
         chip.className = "chip chip-new";
-        chip.textContent = chapter.isNew ? "New chapter" : "New writing";
+        chip.textContent = chapter.isNew ? "New chapter" : facts.own ? "New in your draft" : "New writing";
         li.appendChild(chip);
       }
-      // Edits go where the newest writing is: the draft, for a chapter it changed.
-      const branch = changed.has(chapter.path) ? facts.draft.name : MANUSCRIPT_BRANCH;
-      const edit = button("Edit", () => app.editChapter(chapter.path, branch, chapter.title), "link-btn");
+      for (const branch of othersEditing(chapter.path, facts.drafts, app.login())) {
+        const chip = document.createElement("span");
+        chip.className = "chip chip-other";
+        chip.textContent = `In ${app.drafts.named(branch)}`;
+        li.appendChild(chip);
+      }
+      // Edits go in the author's own draft.
+      const edit = button("Edit", () => editInDraft(facts.repo, chapter, facts.drafts), "link-btn");
       edit.setAttribute("aria-label", `Edit ${chapter.title}`);
       li.appendChild(edit);
       list.appendChild(li);

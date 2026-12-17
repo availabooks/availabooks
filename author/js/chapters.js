@@ -41,11 +41,19 @@ export function createChapterDialog({ gh, log, onSaved = () => {} }) {
     return true;
   }
 
-  /** Opens a chapter of a book on a branch in the editor. */
-  function open(repo, branch, path, title = "") {
+  /**
+   * Opens a chapter of a book on a branch in the editor.
+   * @param {{ where?: string, note?: string }} [options] - where: the branch in words ("In your draft"); note: a
+   *   warning to show above the text, such as a co-author's draft changing the same chapter.
+   */
+  function open(repo, branch, path, title = "", { where = "", note = "" } = {}) {
     if (dialog.open && path === editor.path) return;
     if (dialog.open && !confirmDiscard()) return;
     $("cd-heading").textContent = title || CHAPTER.exec(path)?.[1] || path;
+    $("cd-where").textContent = where;
+    $("cd-where").hidden = !where;
+    $("cd-note").textContent = note;
+    $("cd-note").hidden = !note;
     // The editor's own bar names the file and branch.
     const loading = editor.load(repo, branch, path);
     if (!dialog.open) dialog.showModal();
@@ -68,9 +76,9 @@ export function createChapterDialog({ gh, log, onSaved = () => {} }) {
     $("ca-status").textContent = text;
   }
 
-  function startAdd(repo, branch) {
-    adding = { repo, branch };
-    $("ca-where").textContent = `In ${repo}, on ${branch}.`;
+  function startAdd(repo, branch, { where = "" } = {}) {
+    adding = { repo, branch, where };
+    $("ca-where").textContent = where ? `${where}.` : `In ${repo}, on ${branch}.`;
     $("ca-title").value = "";
     $("ca-submit").disabled = false;
     setAddStatus("");
@@ -88,7 +96,7 @@ export function createChapterDialog({ gh, log, onSaved = () => {} }) {
   $("chapter-add-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!adding) return;
-    const { repo, branch } = adding;
+    const { repo, branch, where } = adding;
     const title = $("ca-title").value;
     $("ca-submit").disabled = true;
     setAddStatus("Adding the chapter…");
@@ -112,7 +120,7 @@ export function createChapterDialog({ gh, log, onSaved = () => {} }) {
     log(`Added the chapter "${title.trim()}" (${added.path}) to ${repo} ${branch}.`, "ok");
     stopAdd();
     onSaved({ repo, branch, path: added.path });
-    open(repo, branch, added.path, title.trim());
+    open(repo, branch, added.path, title.trim(), { where });
   });
 
   return {

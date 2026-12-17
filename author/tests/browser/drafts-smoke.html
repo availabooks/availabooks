@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Drafts smoke test</title>
+    <link rel="stylesheet" href="../../css/app.css" />
+    <script type="importmap">{ "imports": { "availabooks-build/": "../../build/" } }</script>
+  </head>
+  <body>
+    <!-- "Add my changes to the manuscript" (js/views/drafts.js) against a stand-in GitHub: two authors changed the same chapter. -->
+    <p><button id="add" type="button" class="primary">Add your draft to the manuscript</button></p>
+    <pre id="result">loading</pre>
+    <script type="module">
+      import { createDraftFlow } from "../../js/views/drafts.js";
+      const out = document.getElementById("result");
+      const log = (text, kind = "") => (out.textContent += `\n${kind ? `[${kind}] ` : ""}${text}`);
+      // Files per branch; the manuscript and Alice's draft both changed chapters/01-intro.md.
+      const files = {
+        manuscript: { "chapters/01-intro.md": "# Introduction\n\nBob's opening paragraph, added to the manuscript first.\n" },
+        "draft-alice": { "chapters/01-intro.md": "# Introduction\n\nAlice's opening paragraph, still in her draft.\n" },
+      };
+      let added = null;
+      const gh = {
+        async fileAt(_repo, path, branch) {
+          const text = files[branch]?.[path];
+          return text === undefined ? null : { text, sha: "x" };
+        },
+      };
+      // addToManuscript, stood in: a conflict until chapters/01-intro.md has a choice.
+      const flow = createDraftFlow({ gh: () => gh, log, login: () => "alice", onChanged: () => log("overview refreshed") });
+      const real = await import("../../js/drafts.js");
+      window.__choices = null;
+      flow.__test = true;
+      // Patch addToManuscript's GitHub work by giving the flow a gh that answers what drafts.js asks.
+      Object.assign(gh, {
+        heads: { manuscript: "m2", "draft-alice": "a2" },
+        async headSha(_r, b) { return this.heads[b] || null; },
+        async compare(_r, base, head) {
+          if (base === "draft-alice" && head === "manuscript") return { aheadBy: 1, behindBy: 1, mergeBase: "m1", files: ["chapters/01-intro.md"] };
+          return { aheadBy: 1, behindBy: 0, mergeBase: "m2", files: ["chapters/01-intro.md"] };
+        },
+        async treeFiles(_r, sha) {
+          const blob = { m1: "b0", m2: "bM", a2: "bA", c3: "bA" }[sha];
+          return { commitSha: sha, treeSha: `t-${sha}`, files: { "chapters/01-intro.md": { sha: blob, mode: "100644" } } };
+        },
+        async createTree() { return "t-new"; },
+        async createCommit(_r, { parents }) { window.__choices = parents; return "c3"; },
+        async moveBranch(_r, branch, sha) { this.heads[branch] = sha; if (branch === "manuscript") added = sha; return true; },
+      });
+      document.getElementById("add").addEventListener("click", async () => {
+        const result = await flow.add("alice/book", "draft-alice", { onProgress: (t) => log(t) });
+        log(`result: ${JSON.stringify(result)}; manuscript now ${added}`);
+      });
+      out.textContent = `ready: ${flow.label("draft-alice")}, ${flow.label("draft-bob")}, ${flow.label("manuscript")}`;
+    </script>
+  </body>
+</html>

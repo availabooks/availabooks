@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Overview smoke test</title>
+    <link rel="stylesheet" href="../../css/app.css" />
+    <script type="importmap">{ "imports": { "availabooks-build/": "../../build/" } }</script>
+  </head>
+  <body>
+    <!-- The book's overview (js/views/book-home.js) signed in as alice, against a stand-in GitHub: alice's draft has
+         new writing in chapter 2, and bob's draft has new writing in chapter 1. ?me=bob signs in as bob instead. -->
+    <main id="home"></main>
+    <pre id="result">loading</pre>
+    <script type="module">
+      import { createBookHome } from "../../js/views/book-home.js";
+      import { createDraftFlow } from "../../js/views/drafts.js";
+      const out = document.getElementById("result");
+      const log = (text, kind = "") => (out.textContent += `\n${kind ? `[${kind}] ` : ""}${text}`);
+      const me = new URLSearchParams(location.search).get("me") || "alice";
+      const html = await (await fetch("../../index.html")).text();
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      document.getElementById("home").append(doc.querySelector(".book-home"));
+
+      const config = { availabooksVersion: 1, title: "Contracts", versions: { default: { chapters: [{ id: "intro", title: "Introduction" }, { id: "offer", title: "Offer and Acceptance" }] } } };
+      const files = { "config.json": { sha: "cfg" }, "chapters/01-intro.md": { sha: "c1" }, "chapters/02-offer.md": { sha: "c2" } };
+      const branches = [
+        { name: "manuscript", sha: "m1" },
+        { name: "draft-alice", sha: "a1" },
+        { name: "draft-bob", sha: "b1" },
+      ];
+      const changes = {
+        "draft-alice": { aheadBy: 2, behindBy: 0, files: ["chapters/02-offer.md"], date: new Date(Date.now() - 20 * 60000).toISOString() },
+        "draft-bob": { aheadBy: 1, behindBy: 0, files: ["chapters/01-intro.md"], date: new Date(Date.now() - 3 * 3600000).toISOString() },
+      };
+      const gh = {
+        async listBranches() { return branches; },
+        async headSha(_r, b) { return branches.find((x) => x.name === b)?.sha || null; },
+        async compare(_r, base, head) {
+          const c = changes[head] || { aheadBy: 0, behindBy: 0, files: [] };
+          return base === "manuscript"
+            ? { aheadBy: c.aheadBy, behindBy: c.behindBy, files: c.files, commits: [{ date: c.date }], mergeBase: "m1" }
+            : { aheadBy: 0, behindBy: c.aheadBy, files: [], commits: [], mergeBase: "m1" };
+        },
+        async branchFiles(_r, b) { return b === "manuscript" ? { commitSha: "m1", files } : { commitSha: null, files: {} }; },
+        async blobText() { return JSON.stringify(config); },
+        async setBranch() {},
+      };
+      const opened = [];
+      const drafts = createDraftFlow({ gh: () => gh, log, login: () => me });
+      const home = createBookHome({
+        gh: () => gh,
+        log,
+        login: () => me,
+        drafts,
+        addDraft: (b) => log(`addDraft ${b}`),
+        preview: (b) => log(`preview ${b}`),
+        publish: () => log("publish"),
+        editChapter: (path, branch, title, { note = "" } = {}) => {
+          opened.push({ path, branch, note });
+          log(`editChapter ${path} on ${branch}${note ? ` — note: ${note}` : ""}`);
+        },
+        addChapter: (b) => log(`addChapter on ${b}`),
+        tab: () => {},
+      });
+      window.opened = opened;
+      await home.show("alice/contracts");
+      out.textContent = `shown as ${me}`;
+    </script>
+  </body>
+</html>
