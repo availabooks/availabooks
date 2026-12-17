@@ -165,7 +165,7 @@
     if (provider.signedIn) {
       text = `Logged in${typeof provider.voices === "number" ? ` · ${provider.voices} voices` : ""}. Ready to make clips.`;
     } else if (provider.code === "no_tab") {
-      text = `No ${provider.name} tab is open. Open it and log in; clips are made through it.`;
+      text = provider.error || `No ${provider.name} tab is open. Open it and log in; clips are made through it.`;
     } else if (provider.code === "logged_out") {
       text = `Not logged in. Open ${provider.name} and log in, then check again.`;
     } else {

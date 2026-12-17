@@ -46,7 +46,37 @@ test("status asks nothing of VoiceWave while no tab of it is open", async () => 
     result: {
       version: 1,
       extension: "9.9.9",
-      providers: [{ id: "voicewave", name: "VoiceWave", tab: false, signedIn: null, voices: null, error: null, code: "no_tab" }],
+      providers: [
+        {
+          id: "voicewave",
+          name: "VoiceWave",
+          tab: false,
+          signedIn: null,
+          voices: null,
+          error: "No tab is open at https://space.voicewave.ai. Open VoiceWave and log in; clips are made through it.",
+          code: "no_tab",
+          origin: "https://space.voicewave.ai",
+        },
+      ],
     },
   });
+});
+
+test("a VoiceWave tab is found by its address, and one off the app's origin is named, not used", async () => {
+  const tabs = [
+    { id: 1, url: "https://author.availabooks.org/#/book/a/b/narration" },
+    { id: 2, url: "https://voicewave.ai/pricing" },
+  ];
+  globalThis.chrome.tabs.query = async () => tabs;
+  const passedOver = (await ask({ type: "status" })).result.providers[0];
+  assert.equal(passedOver.code, "no_tab");
+  assert.match(passedOver.error, /open at https:\/\/voicewave\.ai\/pricing, but clips are made from https:\/\/space\.voicewave\.ai/);
+
+  const { isVoicewaveUrl, isOnOrigin } = await import("../background/voicewave.js");
+  assert.equal(isVoicewaveUrl("https://space.voicewave.ai/tts"), true);
+  assert.equal(isVoicewaveUrl("https://voicewave.ai/"), true);
+  assert.equal(isVoicewaveUrl("https://notvoicewave.ai/"), false);
+  assert.equal(isVoicewaveUrl("chrome://newtab"), false);
+  assert.equal(isOnOrigin("https://space.voicewave.ai/voices?x=1", "https://space.voicewave.ai"), true);
+  assert.equal(isOnOrigin("https://voicewave.ai/", "https://space.voicewave.ai"), false);
 });
