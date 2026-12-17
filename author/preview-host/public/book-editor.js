@@ -1599,6 +1599,12 @@ function addStyle() {
     .abe-toolbar .abe-flash[hidden] { display: none; }
     html.abe-editing table.abe-active td, html.abe-editing table.abe-active th { outline: 1px dashed #c9d6f5; outline-offset: -1px; min-width: 3em; }
     html.abe-editing figure.abe-saving { opacity: .6; }
+    html.abe-editing [data-ab-key].abe-tool-waiting { position: relative; }
+    html.abe-editing [data-ab-key].abe-tool-waiting::after { content: "Getting your tool ready…"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      border-radius: 6px; font: 600 14px system-ui, sans-serif; color: #2357c6; pointer-events: none;
+      background: linear-gradient(90deg, rgba(255,255,255,.7), rgba(232,239,255,.95), rgba(255,255,255,.7)); background-size: 200% 100%; animation: abe-wait 1.4s linear infinite; }
+    @keyframes abe-wait { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+    @media (prefers-reduced-motion: reduce) { html.abe-editing [data-ab-key].abe-tool-waiting::after { animation: none; } }
     html.abe-editing [data-ab-key].abe-selected:not(.abe-active) { outline: 2px dashed #2357c6; }
     html.abe-editing .abe-placeholder { color: #5b6475; font-style: italic; }
     html.abe-editing [data-ab-key].abe-dragging { opacity: .35; }
@@ -1821,7 +1827,12 @@ addEventListener("message", (event) => {
       else askCaption(data.file, point, caretItem?.el === point.el ? caretItem.index : null);
     }
   } else if (data.type === "ab-inserted") inserted(data.key, String(data.html || ""));
-  else if (data.type === "ab-put-back") putBack(data.key, data.what);
+  else if (data.type === "ab-tool-waiting") {
+    // A tool just added: it works once the page is built again, which Author Tools is doing; this shows meanwhile.
+    const el = document.querySelector(`[data-ab-key="${CSS.escape(data.key)}"]`);
+    el?.classList.toggle("abe-tool-waiting", Boolean(data.on));
+    if (el) el.setAttribute("aria-busy", String(Boolean(data.on)));
+  } else if (data.type === "ab-put-back") putBack(data.key, data.what);
   else if (data.type === "ab-restore") {
     const el = document.querySelector(`[data-ab-key="${CSS.escape(data.key)}"]`);
     if (el) {

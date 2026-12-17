@@ -42,6 +42,7 @@ const $ = (id) => document.getElementById(id);
  *   onCommit: (sha: string, change?: { path: string, before: string, after: string }) => void,
  *   showNewWriting: () => void,
  *   tools?: () => Promise<object[]>,
+ *   rebuildInBackground?: () => Promise<void>,
  * }} app
  */
 export function createPreviewEdit(app) {
@@ -503,6 +504,15 @@ export function createPreviewEdit(app) {
           s.added.set(id, { path, block: { id, text: b.text, start: start + b.start, ...(b.id === "0" ? { inside } : {}) } });
         }
         tell({ type: "ab-inserted", key, html });
+        // A tool needs the page built again to work. The page stays as it is, editable, with a loading sign on the new
+        // block, and is replaced when the build is done.
+        if (tool && app.rebuildInBackground) {
+          tell({ type: "ab-tool-waiting", key, on: true });
+          app
+            .rebuildInBackground()
+            .catch((err) => fail(`Couldn't get the ${tool.title} ready to try: ${err.message}`))
+            .finally(() => tell({ type: "ab-tool-waiting", key, on: false }));
+        }
       },
       failed: putBack,
     });
