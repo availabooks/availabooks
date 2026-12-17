@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Version history smoke test</title>
+    <link rel="stylesheet" href="../../css/app.css" />
+    <script type="importmap">{ "imports": { "availabooks-build/": "../../build/" } }</script>
+  </head>
+  <body>
+    <!-- Version history (js/views/history.js) signed in as alice, against a stand-in GitHub with a few saves in her
+         draft, two published editions and the manuscript's history. Questions are answered yes (window.answer). -->
+    <main id="page"></main>
+    <pre id="result">loading</pre>
+    <script type="module">
+      import { createHistoryView } from "../../js/views/history.js";
+      const out = document.getElementById("result");
+      const log = (text, kind = "") => (out.textContent += `\n${kind ? `[${kind}] ` : ""}${text}`);
+      const html = await (await fetch("../../index.html")).text();
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      document.getElementById("page").append(doc.querySelector('[data-panel="history"]'));
+      document.querySelector('[data-panel="history"]').hidden = false;
+
+      const ago = (h) => new Date(Date.now() - h * 3600000).toISOString();
+      const sha = (n) => n.toString(16).padStart(40, "0");
+      // Commits, newest last: [sha, message, date, parents, tree]
+      const commits = new Map();
+      const add = (n, message, hours, parents, tree) => commits.set(sha(n), { sha: sha(n), message, date: ago(hours), author: "Alice", parents: parents.map(sha), tree: `t${tree}` });
+      add(1, "Add config.json", 80, [], 1);
+      add(2, "Update chapters/01-intro.md", 50, [1], 2);
+      add(3, "Merge draft-bob into manuscript", 30, [2, 2], 3);
+      add(4, "Update chapters/02-offer.md", 6, [3], 4);
+      add(5, "Add the chapter \"Remedies\" (Author Tools)", 2, [4], 5);
+      add(6, "Update chapters/02-offer.md", 0.3, [5], 6);
+      const heads = { manuscript: sha(3), "draft-alice": sha(6) };
+      let next = 7;
+      const history = (head) => {
+        const list = [];
+        for (let c = commits.get(head); c; c = commits.get(c.parents[0])) list.push(c);
+        return list;
+      };
+      const gh = {
+        async headSha(_r, b) { return heads[b] || null; },
+        async branchFiles() { return { commitSha: heads.manuscript, files: { "config.json": { sha: "cfg" }, "chapters/01-intro.md": { sha: "a" }, "chapters/02-offer.md": { sha: "b" } } }; },
+        async blobText() { return JSON.stringify({ title: "Contracts", versions: { default: { chapters: [{ id: "intro", title: "Introduction" }, { id: "offer", title: "Offer and Acceptance" }] } } }); },
+        async listCommits(_r, b, count) { return history(heads[b]).slice(0, count); },
+        async tagsStartingWith() { return [{ name: "edition-" + ago(30).slice(0, 10), sha: sha(3) }, { name: "edition-" + ago(80).slice(0, 10), sha: sha(1) }]; },
+        async commit(_r, s) { const c = commits.get(s); return { tree: { sha: c.tree }, committer: { date: c.date } }; },
+        async createCommit(_r, { message, tree, parents }) { const n = next++; commits.set(sha(n), { sha: sha(n), message, date: new Date().toISOString(), author: "Alice", parents, tree }); return sha(n); },
+        async moveBranch(_r, b, s) { heads[b] = s; return true; },
+        async ensureBranch() {},
+      };
+      window.asked = [];
+      const view = createHistoryView({
+        gh: () => gh,
+        log,
+        repo: () => "alice/contracts",
+        login: () => "alice",
+        preview: (b) => log(`preview ${b}`),
+        onChanged: () => log("draft changed"),
+        confirm: (q) => (window.asked.push(q), true),
+      });
+      await view.show();
+      out.textContent = "shown";
+    </script>
+  </body>
+</html>

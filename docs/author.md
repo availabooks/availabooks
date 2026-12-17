@@ -130,6 +130,13 @@ Tools keeps the guide current. Adding to the manuscript is the author's button, 
   manuscript, which is the one-click path for a solo author), both run `addToManuscript`. When both changed the same
   files, a dialog shows each file side by side ("Yours" and "In the manuscript") and adds once every file has a
   choice; closing it adds nothing. Only a draft's own author can add it: the site refuses a co-author's draft.
+- *Version history* (`js/views/history.js`, linked under the overview's chapters, `#/book/<repo>/history`) lists
+  your draft's saves by day, the published editions (the `edition-` tags), and the manuscript's history, each in
+  words ("Changed Offer and Acceptance", "Combined writing from a draft"). "Go back to this version" on your draft,
+  and "Bring this into your draft" on an edition or an earlier manuscript, put that version's files in your draft as
+  a new save on top (`restoreVersion`), after asking, so going back can be undone from the same page. The
+  manuscript is never changed from here: to make an old edition the book again, bring it into your draft and add
+  your draft. Co-authors' drafts aren't listed: each author's history is theirs.
 - Merge under Settings, Advanced still merges any branch, for older branches.
 
 ## Design choices
@@ -272,6 +279,7 @@ Tools keeps the guide current. Adding to the manuscript is the author's button, 
 | 16 Dec | **Drafts and the manuscript.** Each author of a book has one draft (`draft-<login>`), and the manuscript is the book as a whole: only drafts reach it, and only it is staged and published (publish.availabooks.org refuses a build not made from it). `js/drafts.js` brings the manuscript into a draft file by file (conflicts settled per file, mine or theirs), adds a draft to the manuscript (or opens a pull request when a book asks for review), lists and restores saved versions as new commits, and tags each published commit as an edition. The authoring package 0.7.0 writes only to its author's draft and gained `draft_status`, `sync_draft`, `draft_versions` and `restore_version`; `create_branch` is gone. The site's screens follow in a separate change |
 | 16 Dec | **Drafts on the site.** The overview, preview, chapter dialogs and Publish speak of "your draft", "bob's draft" and "the manuscript". The author's edits and new chapters go in their own draft, caught up with the manuscript first; a chapter a co-author's draft also changed says so. "Add it to the manuscript" (and Stage, for a draft) asks about files both changed in a side-by-side chooser. Co-authors' drafts are listed for preview; only their author adds them |
 | 16 Dec | **Publish has its own tab.** A book's tabs are Overview, Edit and Preview (was Preview and publish), Publish, Narration and Settings. The Publish screen used to be reached only from the preview's Publish button, under the Preview tab with a link back; now it is its own tab (the button still goes there). Addresses are unchanged: `#/book/<owner>/<repo>/preview` opens Edit and Preview and `/publish` opens Publish |
+| 16 Dec | **Version history.** A page under the overview lists your draft's saves, the published editions and the manuscript's history in plain words. Going back, or bringing an edition into your draft, adds a new save on top of your draft (so it can be undone there); the manuscript changes only when the draft is added |
 
 ## Open questions
 
@@ -280,8 +288,8 @@ Tools keeps the guide current. Adding to the manuscript is the author's button, 
   adds a solo author's draft in the same click. Decided against catching drafts up when a page opens (it would commit
   because a page was opened); they catch up when edited or added. Still open: co-authors' display names (GitHub's
   name rather than the login), a live "bob is editing this chapter" from the AI presence, a combined view in the
-  chooser for files where both versions should be kept, and a version history screen using `versions` and
-  `restoreVersion`.
+  chooser for files where both versions should be kept. The version history screen was built (16 Dec): restores go
+  through the author's draft, never straight to the manuscript.
 - **Where a book asks for review.** `addToManuscript` takes `review`, but nothing stores the book's choice yet. A
   setting in `config.json` (on the manuscript, so every author sees it) is the likely place. Review is a pull
   request today; making it binding needs branch protection on `manuscript`, which needs a token with
