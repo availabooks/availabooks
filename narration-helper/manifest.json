@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "AvailaBooks Narration Helper",
+  "version": "1.0.0",
+  "description": "Lets Author Tools' Narration tab make narration clips with VoiceWave, from your own logged-in VoiceWave tab.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "options_page": "options/options.html",
+  "background": {
+    "service_worker": "background/worker.js",
+    "type": "module"
+  },
+  "permissions": [
+    "storage",
+    "scripting",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://author.availabooks.org/*",
+    "http://localhost/*",
+    "https://voicewave.ai/*",
+    "https://*.voicewave.ai/*",
+    "https://*.linodeobjects.com/*"
+  ],
+  "optional_host_permissions": [
+    "*://*/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://author.availabooks.org/*",
+        "http://localhost/*"
+      ],
+      "js": [
+        "content/bridge.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

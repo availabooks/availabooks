@@ -981,7 +981,7 @@ async function requireAccess(repo) {
   }
 }
 
-/** Opens a book on its screen (from the shelf, the address, New book or the narration extensions). */
+/** Opens a book on its screen (from the shelf, the address or New book). */
 async function openRepo(repo, { tab, branch } = {}) {
   opening = repo;
   try {
@@ -1813,17 +1813,8 @@ $("new-book-form").addEventListener("submit", async (event) => {
 
 const audio = createAudioPanel({
   gh: () => state.gh,
-  user: () => state.user,
   repo: () => state.repo,
   requireAccess,
-  openRepo,
-  // The cloud's copy of the book, else availabooks.org's; null when the book isn't online.
-  bookUrl: async (repo) => {
-    const cloud = vault.connected ? await vault.loadBookSite(repo).catch(() => null) : null;
-    if (cloud?.url) return cloud.url;
-    const where = await publishTarget(repo, {});
-    return where.target === "availabooks" ? where.url : null;
-  },
   log,
 });
 

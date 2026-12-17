@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Narration tab: building the manuscript's clip list</title>
+    <link rel="stylesheet" href="../../css/app.css" />
+    <script type="importmap">{ "imports": { "availabooks-build/": "../../build/" } }</script>
+  </head>
+  <body>
+    <!-- When the staged clip list isn't the manuscript's as it is now, the Narration tab builds the manuscript in
+         the page (js/audio/clip-source.js) and lists its clips with their words and voices. A stand-in GitHub
+         serves the build's fixture book (build/tests/fixtures/book) as the manuscript. Needs the bundled worker:
+         npm run serve, then open /tests/browser/narration-build-smoke.html. -->
+    <pre id="result">loading</pre>
+    <script type="module">
+      const out = document.getElementById("result");
+      const say = (text) => (out.textContent += `\n${text}`);
+      const check = (ok, what) => {
+        if (!ok) throw new Error(`FAILED: ${what}`);
+        say(`ok  ${what}`);
+      };
+      try {
+        const { manuscriptOrder, stagedIsCurrent } = await import("../../js/audio/clip-source.js");
+        const paths = [
+          "assessments/ab12.json", "chapters/01-welcome.md", "chapters/02-figures.md", "chapters/03-extras.md",
+          "config.json", "images/a.png", "images/b.png", "skills.yaml",
+        ];
+        const files = Object.fromEntries(paths.map((path) => [path, { sha: `fixture:${path}`, size: 1, mode: "100644" }]));
+        const gh = {
+          async headSha(_repo, branch) { return branch === "manuscript" ? "m9" : null; },
+          async branchFiles(_repo, branch) {
+            return branch === "manuscript" ? { commitSha: "m9", savedAt: null, files } : { commitSha: null, files: {} };
+          },
+          async blobBytes(_repo, sha) {
+            const response = await fetch(`../../build/tests/fixtures/book/${sha.slice("fixture:".length)}`);
+            return new Uint8Array(await response.arrayBuffer());
+          },
+        };
+        // Staged from an older manuscript: not used.
+        const staged = { commit: "m1", chapters: [{ page: "1.html", clips: [{ id: "aaaa11", text: "old", say: "old", voice: "body" }] }] };
+        check(!stagedIsCurrent(staged, "m9"), "a list staged from an older manuscript isn't current");
+        const steps = [];
+        const { order, from } = await manuscriptOrder({ gh, repo: "alice/fixture", staged, progress: (text) => steps.push(text) });
+        check(from === "built", "the manuscript was built here");
+        check(order.commit === "m9", `the list is of the manuscript's head (${order.commit})`);
+        const clips = order.chapters.flatMap((chapter) => chapter.clips);
+        check(clips.length > 10, `it lists the book's clips (${clips.length})`);
+        check(clips.every((clip) => typeof clip.say === "string" && clip.say && ["heading", "body"].includes(clip.voice)), "every clip has its words and voice");
+        check(order.chapters[0].clips[0].voice === "heading", "the chapter heading comes first, in the heading voice");
+        check(steps.some((text) => /Building the manuscript/.test(text)), "progress was told");
+        // A second call for the same commit doesn't build again.
+        const again = await manuscriptOrder({ gh: { ...gh, branchFiles: () => { throw new Error("built twice"); } }, repo: "alice/fixture", staged });
+        check(again.order === order, "the same commit is built once");
+        say("ALL PASSED");
+        out.dataset.done = "passed";
+      } catch (err) {
+        say(err.message);
+        say(err.stack || "");
+        out.dataset.done = "failed";
+      }
+    </script>
+  </body>
+</html>

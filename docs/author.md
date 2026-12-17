@@ -34,7 +34,7 @@ what is still open. Status as of December 2026.
 | `js/publish.js`, `js/github.js`, `js/live-watch.js` | Merge into `manuscript`; Stage (build, save it to the `site` branch in one commit, put that on the book's GitHub Pages as the review copy); Publish the staged build: to availabooks.org for a book an AvailaBooks admin authorized (publish.availabooks.org approves the `site` commit, then `published` points at it; watch for it going live), otherwise to a website in the author's useMyCloud hub |
 | `instructions/` | What AI assistants follow: the house writing guide (`skill/`, installed in each book as `.claude/skills/availabooks/`), the managed block of each book's `AGENTS.md`, and a new book's starter files |
 | `instructions/workflows/` | `pages.yml`, which Stage installs in each book's `manuscript` to put the `site` branch on the book's GitHub Pages (the review copy) |
-| `js/audio/`, `extension/`, `page-narration/` | Narration: the book's clips in reading order (from the staged build's `clip-order.json`), each with its words and an Upload button; the commit queue for the book's `audio` branch; and two Chrome extensions that make clips with VoiceWave and send them to the Audio step: VoiceWave Narration (a side panel that narrates the whole book) and Page Narration (on the staged book's own pages, marking which paragraphs have audio, in the voices `config.json` names) |
+| `js/audio/`, `narration-helper/` | Narration: the manuscript's clips in reading order, chapter by chapter, each with its words, its part and an Upload button; choosing clips, uploading many and the script to record from; the pronunciation list; unused clips; the commit queue for the book's `audio` branch. With the Narration Helper Chrome extension installed, also the book's voices and **Make**, which makes the chosen clips with a voice service (VoiceWave; Revoicer next) through the author's own logged-in tab |
 | `js/vault.js` | Optionally keeps the author's GitHub token in their own useMyCloud hub (below) |
 | `js/deep-link.js` | Links that open one book on one branch, and can start its preview build: `?repo=owner/book&branch=…&step=preview&build=1`. The page reads the link once, at sign-in, and takes it out of the address bar |
 | `js/assistant-channel.js` | Builds previews the authoring package asks for over a useMyCloud channel, and replies with the check's results (see Live preview below) |
@@ -193,20 +193,25 @@ Tools keeps the guide current. Adding to the manuscript is the author's button, 
   MessagePort, and the tab drops its link to Author Tools before the book loads.
 - **A book says it's a book.** A repository is listed when its `config.json` has a numeric top-level
   `"availabooksVersion"` (now `1`), not merely a `config.json`. The number leaves room to change the format later.
-- **The clip list comes from the build.** Clip ids are hashes of the words, so only the build knows which clips a
-  book has and in what order. It writes `clip-order.json` (each chapter's clips in reading order, with the start of
-  their words) into the site, and the Narration tab reads the staged copy's. Nothing extra is committed to the `audio`
-  branch, and the list always matches the book as staged; stage again after changing the book.
-- **The voices travel with the book.** The VoiceWave voices a book is narrated with are in its `config.json`
-  (`"narration"`), not in the browser that made the clips, so anyone narrating the book uses the same ones. Page
-  Narration reads and saves them on `manuscript` (what Stage builds) through Author Tools, so a change applies at once
-  without staging again; the build's check and Configure check the field. A voice change applies to clips made from
-  then on; existing clips keep their voice until they are made again.
-- **Narration happens on the book.** Page Narration works on the staged copy itself, so the author sees which
-  paragraphs have audio where they read them, and makes missing clips from there. Like the side panel extension, it
-  makes clips through the author's own logged-in VoiceWave tab and hands them to Author Tools to commit, so neither
-  extension holds a VoiceWave password or a GitHub token. The two are separate extensions: Page Narration copies the
-  shared VoiceWave and Author Tools modules from `extension/`, and a test fails when a copy drifts.
+- **The clip list comes from the build, and only the manuscript is narrated.** Clip ids are hashes of the words, so
+  only the build knows which clips a book has and in what order. It writes `clip-order.json` (each chapter's clips in
+  reading order, each with the start of its words, all it says (`say`), its voice part (`voice`: heading or body) and
+  `mid` for a part of a long paragraph) into the site. The Narration tab lists the manuscript's clips: the staged copy's
+  list when it was built from the manuscript as it is now, otherwise a build of the manuscript made in the page, so
+  narrating never waits for Stage. Drafts aren't narrated: clips are made for writing once it is in the manuscript.
+  Nothing extra is committed to the `audio` branch.
+- **The voices travel with the book.** The voices a book is narrated with are in its `config.json` (`"narration"`),
+  not in the browser that made the clips, so anyone narrating the book uses the same ones. Each names its provider
+  (`"voicewave:<id>"`; a bare id means VoiceWave), so the heading and body voices may come from different services.
+  The Narration tab reads and saves them on `manuscript`, so a change applies at once without staging again; the
+  build's check and Configure check the field. A voice change applies to clips made from then on; existing clips
+  keep their voice until they are made again.
+- **Recording is the author's; making clips is an add-on.** The Narration tab works with nothing installed: the
+  author records however she likes and uploads the files. The Narration Helper extension only adds **Make**. All the
+  logic (what to make, the words as spoken, checking and padding each MP3, the queue, committing) is in Author Tools
+  and tested in Node; the extension is a stateless relay that sends one request at a time from the author's own
+  logged-in tab on the voice service's site, so it rarely needs reinstalling and holds no password or GitHub token.
+  One extension serves every provider.
 - **GitHub is the backend.** Books, their built sites and their narration are branches of the book repo (`manuscript`,
   `site`, `published`, `audio`). The app has no server and no database of its own.
 - **The token stays with the author.** It is kept encrypted in the author's own useMyCloud hub, never on an AvailaBooks
@@ -280,6 +285,8 @@ Tools keeps the guide current. Adding to the manuscript is the author's button, 
 | 16 Dec | **Drafts on the site.** The overview, preview, chapter dialogs and Publish speak of "your draft", "bob's draft" and "the manuscript". The author's edits and new chapters go in their own draft, caught up with the manuscript first; a chapter a co-author's draft also changed says so. "Add it to the manuscript" (and Stage, for a draft) asks about files both changed in a side-by-side chooser. Co-authors' drafts are listed for preview; only their author adds them |
 | 16 Dec | **Publish has its own tab.** A book's tabs are Overview, Edit and Preview (was Preview and publish), Publish, Narration and Settings. The Publish screen used to be reached only from the preview's Publish button, under the Preview tab with a link back; now it is its own tab (the button still goes there). Addresses are unchanged: `#/book/<owner>/<repo>/preview` opens Edit and Preview and `/publish` opens Publish |
 | 16 Dec | **Version history.** A page under the overview lists your draft's saves, the published editions and the manuscript's history in plain words. Going back, or bringing an edition into your draft, adds a new save on top of your draft (so it can be undone there); the manuscript changes only when the draft is added |
+| 17 Dec | **Narration moved into the Narration tab.** With the Narration Helper extension (`narration-helper/`, Page Narration cut down to a relay) installed, the tab shows **Voices** (the book's heading and body voices with samples, saved in `config.json` on manuscript and named with their provider, and the speed) and **Make**, for the chosen clips or one line: made one at a time, newest request first, stopping with the reason when every clip would fail (logged out, no tab), padded with silence and committed like uploads. Without it, none of that shows. The side panel extension (`extension/`), the page marks on the staged book, the old `availabooks-audio` bridge and Open the book are retired. Callout labels ("Note:") and the objectives' lead-in are now read |
+| 17 Dec | **The Narration tab narrates the manuscript, and recording stays the author's.** The tab lists the manuscript's clips chapter by chapter (folding, with counts), each with its words and part (heading or body); the staged list serves when it is current, otherwise the manuscript is built in the page. **Choose clips** (the whole book or a chapter; missing or all; headings, body or both) drives the list, **Upload recordings** (many files at once, or dropped, each going to the clip its name gives, `<id>.mp3`) and the **script** to record from (copy, .txt or .csv, as written or as spoken). The **pronunciation list** (`pronunciations.json`) is edited here, with Find. **Unused clips** lists recordings neither the manuscript nor the published edition uses, with Delete all; ones only the published edition still plays wait for the next publish. The build's `clip-order.json` now says what each clip narrates and in which voice, so a narration helper can make clips without the book's pages |
 
 ## Open questions
 
@@ -298,11 +305,15 @@ Tools keeps the guide current. Adding to the manuscript is the author's button, 
   be previewed and merged under Settings, but the AI can no longer write to them. Should the site offer to fold one
   into the author's draft?
 
-- **Narration on the author's cloud.** The narration extensions run on availabooks.org and `*.github.io` pages; a
-  book on the author's cloud (`*.workers.dev`) isn't one of them yet. An unlisted narrated book's clips are sent to
-  the cloud with it, and each publish downloads them all (once per browser, then cached) to work out which are new.
+- **Narration on the author's cloud.** Settled (17 Dec): narration no longer runs on the book's pages, only in
+  Author Tools' Narration tab, so where the book is hosted doesn't matter to it. Still true: an unlisted narrated
+  book's clips are sent to the cloud with it, and each publish downloads them all (once per browser, then cached) to
+  work out which are new.
 
 - **Retiring the old paths.** When do the VS Code extension in book-tools and the audio manager stop being supported?
-- **One place for the voices.** Page Narration uses `config.json`'s voices (falling back to `narration.json` on the
-  `audio` branch for a voice it leaves out), but the side panel extension still reads and saves only `narration.json`.
-  Should the side panel move to `config.json` too, and `narration.json` be retired?
+- **One place for the voices.** Settled (17 Dec): `config.json` is the place. The side panel extension, the only
+  thing that saved `narration.json`, is retired; the Narration tab still reads `narration.json` for a voice
+  `config.json` leaves out, so older books keep their voices until one is chosen again.
+- **Revoicer.** The Narration Helper is built for more than one provider, and Revoicer's voices are preferred, but
+  its requests haven't been captured yet (VoiceWave's came from DevTools the same way). It will also need a `quota`
+  stop for its monthly limit.

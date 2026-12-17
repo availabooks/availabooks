@@ -3,8 +3,6 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <!-- The VoiceWave Narration extension finds this page by this tag. -->
-    <meta name="availabooks-audio-manager" content="1" />
     <title>Availabooks Author Tools</title>
     <link rel="stylesheet" href="css/app.css" />
   </head>
@@ -611,10 +609,8 @@
                   <h3>Narration</h3>
                   <p id="repo-summary" class="muted"></p>
                   <p id="narration-voices" class="muted"></p>
-                  <p id="open-book-status" class="hint"></p>
                 </div>
                 <div class="repo-links">
-                  <button id="open-book" class="primary" title="Open the published book in another tab">Open the book</button>
                   <a id="repo-branch-link" target="_blank" rel="noopener">audio branch</a>
                 </div>
               </div>
@@ -632,12 +628,99 @@
               <ul id="pending-list" class="clip-list"></ul>
             </div>
 
+            <!-- The book's voices (config.json's "narration" on manuscript), shown while a narration helper is
+                 installed: they are what made clips are spoken in. -->
+            <div class="sub-card" id="voices-card" hidden>
+              <div class="row-between">
+                <h3>Voices</h3>
+                <label class="small">Speed
+                  <input id="voice-speed" type="number" min="0.5" max="2" step="0.05" placeholder="1" />
+                </label>
+              </div>
+              <div class="voice-tiles">
+                <div class="voice-tile" data-part="heading">
+                  <span class="voice-part">Headings, callouts, objectives</span>
+                  <img class="voice-avatar" alt="" hidden />
+                  <b class="voice-name"></b>
+                  <button class="icon-btn voice-play" title="Play a sample" hidden>▶</button>
+                </div>
+                <div class="voice-tile" data-part="body">
+                  <span class="voice-part">Body text</span>
+                  <img class="voice-avatar" alt="" hidden />
+                  <b class="voice-name"></b>
+                  <button class="icon-btn voice-play" title="Play a sample" hidden>▶</button>
+                </div>
+              </div>
+              <details id="voice-chooser">
+                <summary>Choose voices</summary>
+                <div class="clip-tools voice-filters">
+                  <select id="voice-provider" aria-label="Voice service"></select>
+                  <input id="voice-find" type="search" placeholder="Find a voice" />
+                  <label class="check small"><input id="voice-male" type="checkbox" checked /> Male</label>
+                  <label class="check small"><input id="voice-female" type="checkbox" checked /> Female</label>
+                </div>
+                <p id="voice-status" class="hint"></p>
+                <ul id="voice-list" class="voice-list"></ul>
+              </details>
+              <p class="hint">
+                Saving a voice commits it to <code>config.json</code> in the manuscript. Clips made from then on use it;
+                clips made before keep theirs until they are made again.
+              </p>
+            </div>
+
+            <!-- Which clips: the selection drives the list below, uploading several, the script, and (with a
+                 narration helper) making clips. js/audio/selection.js has its rules. -->
+            <div class="sub-card" id="clip-choose">
+              <h3>Choose clips</h3>
+              <div class="clip-selection">
+                <label>From
+                  <select id="sel-chapter"><option value="">The whole book</option></select>
+                </label>
+                <span class="seg" role="radiogroup" aria-label="Which clips">
+                  <label class="check small"><input type="radio" name="sel-which" value="missing" checked /> Missing audio</label>
+                  <label class="check small"><input type="radio" name="sel-which" value="all" /> All</label>
+                </span>
+                <span class="seg" aria-label="Which parts">
+                  <label class="check small"><input id="sel-heading" type="checkbox" checked /> Headings</label>
+                  <label class="check small"><input id="sel-body" type="checkbox" checked /> Body text</label>
+                </span>
+              </div>
+              <p id="sel-summary" class="sel-summary"></p>
+              <div class="button-row">
+                <button id="upload-several">Upload recordings…</button>
+                <button id="script-copy">Copy script</button>
+                <button id="script-txt">Download script (.txt)</button>
+                <button id="script-csv">Download script (.csv)</button>
+                <label class="check small"><input id="script-spoken" type="checkbox" /> As spoken (pronunciations, years as words)</label>
+              </div>
+              <p class="hint">
+                Record the chosen clips however you like, save each as its file name (<code>id.mp3</code>, as the script
+                lists them), then <b>Upload recordings</b> or drop the files here. Each goes to its clip and is committed
+                to the <code>audio</code> branch a moment later.
+              </p>
+              <p id="upload-report" class="hint" hidden></p>
+              <!-- Making clips: shown while a narration helper offers a voice service (js/audio/providers.js). -->
+              <div id="generate-slot" class="generate-bar" hidden>
+                <button id="gen-go" class="primary">Make clips</button>
+                <button id="gen-pause" hidden>Pause</button>
+                <button id="gen-resume" hidden>Resume</button>
+                <button id="gen-clear" hidden>Clear queue</button>
+                <button id="gen-retry" hidden>Try failed again</button>
+                <span id="gen-status" class="hint"></span>
+              </div>
+              <p id="generate-offer" class="hint">
+                Want clips made for you? With the
+                <a href="https://github.com/availabooks/availabooks/tree/main/narration-helper#readme" target="_blank" rel="noopener">Narration Helper</a>
+                installed, the chosen clips can be made with VoiceWave or Revoicer in the book's voices.
+              </p>
+              <input id="upload-files" type="file" accept=".mp3,audio/mpeg" multiple hidden />
+            </div>
+
             <div class="sub-card">
               <div class="row-between">
                 <h3>Clips <span id="clip-count" class="muted"></span></h3>
                 <div class="clip-tools">
-                  <input id="clip-filter" type="search" placeholder="Filter by words, id or voice" />
-                  <label class="check small"><input id="clip-missing-only" type="checkbox" /> Only clips without audio</label>
+                  <input id="clip-filter" type="search" placeholder="Find by words or id" />
                   <button id="delete-selected" class="danger" disabled>Delete selected</button>
                 </div>
               </div>
@@ -649,6 +732,36 @@
               <ul id="clip-list" class="clip-list"></ul>
               <button id="clip-more" hidden>Show more</button>
               <input id="clip-file" type="file" accept=".mp3,audio/mpeg" hidden />
+            </div>
+
+            <div class="sub-card" id="pron-card">
+              <div class="row-between">
+                <h3>Pronunciations <span id="pron-count" class="muted"></span></h3>
+                <div class="clip-tools">
+                  <button id="pron-add">Add a word</button>
+                  <button id="pron-save" class="primary" disabled>Save</button>
+                </div>
+              </div>
+              <p class="hint">
+                How to say words a narrator gets wrong: <b>&amp;c</b> as <i>et cetera</i>. The script's "as spoken" and
+                clips made for you use this list; it doesn't change which clip is which. <b>Find</b> shows the clips with
+                that word, to record them again.
+              </p>
+              <p id="pron-status" class="hint"></p>
+              <ul id="pron-list" class="pron-list"></ul>
+            </div>
+
+            <div class="sub-card" id="unused-card" hidden>
+              <div class="row-between">
+                <h3>Unused clips <span id="unused-count" class="muted"></span></h3>
+                <button id="unused-delete" class="danger">Delete all unused</button>
+              </div>
+              <p class="hint">
+                Recordings on the <code>audio</code> branch whose words are no longer in the manuscript, because the
+                text was changed or removed. Deleting them keeps the branch small; they stay in its history.
+              </p>
+              <ul id="unused-list" class="clip-list"></ul>
+              <p id="published-only" class="hint" hidden></p>
             </div>
           </div>
         </details>

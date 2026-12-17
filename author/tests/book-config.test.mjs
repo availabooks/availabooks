@@ -3,7 +3,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkConfigText, isBookConfig, withNarrationVoice } from "../js/book-config.js";
+import { checkConfigText, isBookConfig, withNarrationSpeed, withNarrationVoice } from "../js/book-config.js";
 import { chapterPaths } from "../js/chapters.js";
 
 const good = { availabooksVersion: 1, title: "A Book", authors: ["Ada"], appSlug: "a-book", versions: {} };
@@ -74,6 +74,16 @@ test("Set as heading / body voice changes only that voice, keeping the file's la
   assert.throws(() => withNarrationVoice(text, "narrator", "x"), /heading or body/);
   assert.throws(() => withNarrationVoice(text, "body", "bad voice!"), /voice id/);
   assert.throws(() => withNarrationVoice("{ oops", "body", "x"), /valid JSON/);
+  // A voice named with its provider.
+  assert.equal(JSON.parse(withNarrationVoice(once, "body", "revoicer:ab-12")).narration.voices.body, "revoicer:ab-12");
+  assert.throws(() => withNarrationVoice(text, "body", "Bad:x"), /voice id/);
+});
+
+test("the narration speed is set or taken out, keeping the voices", () => {
+  const text = JSON.stringify({ narration: { voices: { body: "voicewave:1" } } }, null, 2);
+  assert.deepEqual(JSON.parse(withNarrationSpeed(text, 1.2)).narration, { voices: { body: "voicewave:1" }, speed: 1.2 });
+  assert.deepEqual(JSON.parse(withNarrationSpeed(withNarrationSpeed(text, 1.2), null)).narration, { voices: { body: "voicewave:1" } });
+  assert.throws(() => withNarrationSpeed(text, 3), /0.5 to 2/);
 });
 
 test("a chapter's title changes in every version, and nothing else does", async () => {

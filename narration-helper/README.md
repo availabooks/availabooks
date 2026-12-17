@@ -1,0 +1,91 @@
+# AvailaBooks Narration Helper (Chrome extension)
+
+Makes narration clips for **Author Tools'** Narration tab (`https://author.availabooks.org/`, or a local copy on
+`localhost`). Without it, the tab still lists every clip, uploads MP3s you made however you like, and gives you the
+words to record. With it, the tab also shows **Voices** and **Make**: a chapter's or the whole book's missing clips,
+only the headings or only the body, or one clip again.
+
+The extension is a thin relay. It keeps no state and makes no decisions. The tab works out what to make, prepares
+the words, checks and pads each MP3, and commits it to the book's `audio` branch. The extension makes one request
+at a time to a voice provider, from your own logged-in tab on that provider's site. It offers
+[VoiceWave](https://voicewave.ai) today; Revoicer is next.
+
+## Install (unpacked)
+
+1. `chrome://extensions` → **Developer mode** → **Load unpacked** → select this folder.
+2. Reload Author Tools. The Narration tab now shows **Voices**, and **Make** on the selection bar and on each clip.
+3. Log in to VoiceWave. When a clip or the voice list is asked for and no VoiceWave tab is open, one is opened in the
+   background; log in there the first time.
+
+## How the tab talks to it
+
+`content/bridge.js` runs on Author Tools' pages and relays `window.postMessage` messages on the
+`availabooks-narration-helper` channel to the service worker (`background/worker.js`).
+`author/js/audio/helper.js` is the page's side.
+
+| Message | Answer |
+| --- | --- |
+| `hello` (sent on load, and when the page pings) | `{ version, providers: [{ id, name, signedIn }] }` |
+| `listVoices { provider }` | `[{ id, name, gender, avatar, sample }]` |
+| `synthesize { provider, voice, text, speed }` | `{ mp3Base64 }` |
+
+An error carries a `code` the tab acts on. `logged_out`, `no_tab`, `provider_changed`, `not_set_up` and `quota` stop
+a run and keep the clip queued; anything else marks that clip failed.
+
+The book's voices are in its `config.json` on `manuscript`, saved by the tab's Voices section. Each voice id names
+its provider (`"voicewave:relaxed_fisherman_storyteller"`); a bare id means VoiceWave.
+
+## How clips are made
+
+VoiceWave's generate request was captured on 2026-11-14 and is the default (`background/settings.js`):
+`POST https://space.voicewave.ai/tts` with a JSON body, and the `X-XSRF-TOKEN` header read from the `XSRF-TOKEN`
+cookie (VoiceWave is a Laravel app). The response is the clip itself, except for long text. Then it is
+`{"async":true,"job_uuid":"…"}`, and the extension polls `/tts/history` (as VoiceWave's page does) until the entry
+with that uuid has a `public_url`, and downloads the clip from there (`*.linodeobjects.com`). VoiceWave names its
+files `.wav`, but they are MP3, so they are sent on unchanged. `background/voicewave.js` stops with
+`provider_changed` if that ever changes, and with `logged_out` when VoiceWave answers with a web page (its login
+page) instead.
+
+What the tab does to every clip (`author/js/audio/generate.js` and `speech.js`):
+
+- Text without closing punctuation, such as a heading, gets a period, because voices tend to swallow the last word
+  otherwise. The clip id still comes from the page's text.
+- The book's pronunciation list (`pronunciations.json` on `audio`, edited in the tab) is applied first.
+- Years are sent as words ("1776" → "seventeen seventy-six"), because VoiceWave stumbles on them.
+- Half a second of silence is added to the end of every clip; a part of a long paragraph with another part after it
+  gets a quarter of a second.
+- A clip with more than 5 words a second is missing words. It is made once more, then marked failed.
+
+The voice list is `GET https://space.voicewave.ai/voices`. `background/voiceLibrary.js` finds the list and the id
+field by itself. If that fails, the error shows the start of the response, and the path and fields can be set on the
+Options page.
+
+## Capturing VoiceWave's requests
+
+If VoiceWave changes its requests:
+
+1. Log in to VoiceWave and open DevTools → **Network**. Tick **Preserve log** and filter to **Fetch/XHR**.
+2. Generate one short clip.
+3. Find the request that starts the generation, which is usually a POST containing your text. Right-click it →
+   **Copy → Copy as fetch**. Also copy any request that then repeats while the clip is being made (polling), the
+   request that downloads the audio, and the request that lists voices.
+4. Fill those in on the extension's **Options** page, or give them to Claude to update the defaults in
+   `background/settings.js`.
+
+**The copies contain your session cookies or token.** Keep them out of the repo, and delete them once the settings
+are filled in. The extension itself never stores them: it sends requests from your open VoiceWave tab, so your
+existing login goes along. If the page sends a token from `localStorage`, or a CSRF token from a `<meta>` tag, in a
+header, use a `{{localStorage.KEY}}` or `{{meta.NAME}}` placeholder instead of pasting the value.
+
+## Files
+
+| Path | What it does |
+| --- | --- |
+| `manifest.json` | Manifest V3; host access to Author Tools, localhost, VoiceWave and its file host. |
+| `background/worker.js` | Answers `hello`, `listVoices` and `synthesize`; keeps itself alive during long calls. |
+| `background/voicewave.js` | The VoiceWave provider: sends its requests from the VoiceWave tab, polls, downloads. |
+| `background/voiceLibrary.js` | VoiceWave's voice list, read into names, avatars, samples and genders. |
+| `background/settings.js` | The captured request templates, editable on the Options page. |
+| `content/bridge.js` | On Author Tools' pages: relays the tab's messages to the worker. |
+| `options/` | The Options page (request templates, speed, timeout, access to another host). |
+| `tests/` | `npm test`: the voice list parsing, and the worker's answers. |
