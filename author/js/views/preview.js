@@ -33,6 +33,7 @@ const WATCH_MS = 10_000;
  * @param {(text: string, kind?: string) => void} app.log
  * @param {() => string | null} app.repo
  * @param {() => string | null} app.branch
+ * @param {() => Promise<object[]>} [app.tools] - The tools an author can insert (the Tools tab's).
  * @param {() => boolean} app.branchChosen - The author chose the branch for this book (else Preview picks the newest draft).
  * @param {(branch: string, options?: { chosen?: boolean }) => boolean} app.useBranch
  * @param {() => boolean} app.isBusy
@@ -152,6 +153,7 @@ export function createPreviewView(app) {
     log: app.log,
     frame: () => $("preview-frame"),
     previewOrigin: previewOriginFor(location),
+    tools: app.tools,
     built: () => (showingNow() ? built : null),
     // A save of ours is what the preview shows (near enough): watching for new writing skips it.
     onCommit(sha, change) {
@@ -161,6 +163,8 @@ export function createPreviewView(app) {
       if (change && built.texts[change.path] === change.before) built.texts[change.path] = change.after;
       built.sha = sha;
     },
+    /** Builds again in the background, from what's saved, and swaps the page in when it's ready (a tool just added). */
+    rebuildInBackground,
     showNewWriting: () => refresh({ force: true }).catch((err) => app.log(`Couldn't show the new writing: ${err.message}`, "err")),
     /** Builds again from what's saved, and opens on the page the author was on. */
     rebuild(page) {
@@ -411,7 +415,7 @@ export function createPreviewView(app) {
    * something the author asked for, so nothing is wiped. The AI card says "Building the preview…" meanwhile.
    * @returns {Promise<{ repo, branch, commit, report, buildError, chapterCount?, missingClips? } | undefined>}
    */
-  async function build({ rethrow = false, quiet = false } = {}) {
+  async function build({ rethrow = false, quiet = false, own = false, settle = false, local = null } = {}) {
     const repo = app.repo();
     const branch = app.branch();
     if (!repo || !branch || app.isBusy()) return;
@@ -434,11 +438,16 @@ export function createPreviewView(app) {
       renderHead();
       setBuilding(true);
       showProblemsLoading();
-    } else ai.building(true);
+    } else if (!own) ai.building(true);
     app.busy(true);
     const started = performance.now();
     try {
-      const source = await loadBookSource(app.gh(), repo, branch, { progress });
+      // From what's already here, when the author's own change is being saved at the same time: the chapters the
+      // preview was built from, with that change in, so the build doesn't wait for the save.
+      const have = local && built && built.source && built.repo === repo && built.branch === branch ? built : null;
+      const source = have
+        ? { ...have.source, texts: { ...have.source.texts, [local.path]: local.text }, commitSha: have.sha }
+        : await loadBookSource(app.gh(), repo, branch, { progress });
       const config = JSON.parse(source.texts["config.json"]);
       const where = await publishTarget(repo, config);
       progress("Loading the page template and narration…");
@@ -465,12 +474,25 @@ export function createPreviewView(app) {
       }
       outcome.chapterCount = result.site.chapterCount;
       outcome.missingClips = config.audioEnabled ? result.site.missingClips.length : 0;
+      // The author's own rebuild (a tool they added): the page isn't swapped from under their typing, and isn't
+      // swapped for a build that's out of date: if the author saved again meanwhile (deleted the tool they just
+      // added, say), what was built would bring it back, so the build is dropped and made again.
+      if (settle) {
+        await idle();
+        if (have) {
+          // Shown only once the change is saved (the preview's record of the chapter is then what was built).
+          if (!built || built.texts[local.path] !== local.text) return { stale: true };
+          source.commitSha = built.sha;
+        }
+        const head = await app.gh().headSha(repo, branch);
+        if (head && head !== source.commitSha) return { stale: true };
+      }
       progress("Showing the preview…");
       const open = reopen;
       reopen = null;
       const url = await showPreview({ iframe: $("preview-frame"), gh: app.gh(), source, site: result.site, audio: narration, open });
       if (app.repo() !== repo) return outcome;
-      built = { repo, branch, sha: source.commitSha, savedAt: source.savedAt, texts: source.texts };
+      built = { repo, branch, sha: source.commitSha, savedAt: source.savedAt, texts: source.texts, source };
       edit.reset();
       ai.ready(/#p=([\w-]+)/.exec(url)?.[1]);
       $("preview-open").href = url;
@@ -494,8 +516,9 @@ export function createPreviewView(app) {
       if (rethrow) throw err;
     } finally {
       app.busy(false);
-      if (quietly) ai.building(false);
-      else if (app.repo() === repo) setBuilding(false);
+      if (quietly) {
+        if (!own) ai.building(false);
+      } else if (app.repo() === repo) setBuilding(false);
     }
   }
 
@@ -527,6 +550,44 @@ export function createPreviewView(app) {
     } finally {
       app.busy(false);
     }
+  }
+
+  /** Resolves when the author isn't typing or saving, or after a while anyway. */
+  async function idle(limitMs = 20_000) {
+    const until = Date.now() + limitMs;
+    while ((ai.typing || edit.busy() || edit.conflicted) && Date.now() < until) await new Promise((r) => setTimeout(r, 300));
+  }
+
+  let background = null;
+  let backgroundAgain = false;
+
+  /**
+   * Builds the branch again without wiping the preview: it stays as it is, editable, while the build runs, and is
+   * replaced when it's ready (and the author has stopped typing). Asked again meanwhile, it builds once more after.
+   */
+  function rebuildInBackground({ local = null } = {}) {
+    if (!showingNow()) return Promise.resolve();
+    if (background) {
+      backgroundAgain = true;
+      return background;
+    }
+    background = (async () => {
+      try {
+        let now = local;
+        for (let round = 0; round < 5; round++) {
+          backgroundAgain = false;
+          if (!now) await idle();
+          reopen = edit.keepPlace();
+          const result = await build({ quiet: true, own: true, settle: true, local: now });
+          now = null;
+          if (result?.stale) backgroundAgain = true;
+          if (!backgroundAgain) break;
+        }
+      } finally {
+        background = null;
+      }
+    })();
+    return background;
   }
 
   /** Builds the branch unless the preview already shows what's saved on it (or force). */

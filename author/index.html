@@ -248,6 +248,20 @@
         <p id="ca-status" class="hint" role="status"></p>
       </dialog>
 
+      <!-- A tool's demo, large (js/views/tools.js): the same demo as in the Tools tab, so the author stays on the page. -->
+      <dialog id="tools-large" class="dialog tools-large" aria-labelledby="tools-large-title">
+        <div class="dialog-head">
+          <h2 id="tools-large-title" class="display"></h2>
+          <button type="button" id="tools-large-close" class="icon-btn close-btn" aria-label="Close">×</button>
+        </div>
+        <iframe
+          id="tools-large-frame"
+          title="Tool demo, large"
+          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
+          allow="clipboard-write; fullscreen; autoplay"
+        ></iframe>
+      </dialog>
+
       <dialog id="ai-connect" class="dialog" aria-labelledby="aic-heading">
         <div class="dialog-head">
           <div>
@@ -332,6 +346,7 @@
             <a data-tab="preview">Edit and Preview</a>
             <a data-tab="publish">Publish</a>
             <a data-tab="narration">Narration</a>
+            <a data-tab="tools">Tools</a>
             <a data-tab="settings">Settings</a>
           </nav>
         </header>
@@ -454,6 +469,12 @@
                   </select>
                 </label>
                 <button type="button" data-insert="quote" title="A quotation">“ Quote</button>
+                <label id="edit-tool-label" class="edit-bar-select" title="An interactive tool, such as a quiz or a code editor (see the Tools tab)" hidden>
+                  <span class="sr-only">Tool</span>
+                  <select id="edit-tool">
+                    <option value="">✦ Tool…</option>
+                  </select>
+                </label>
                 <span class="edit-bar-gap" aria-hidden="true"></span>
                 <label class="edit-bar-select" title="Change the selected callout to another kind">
                   <span class="sr-only">Kind of callout</span>
@@ -884,6 +905,71 @@
                 </div>
               </details>
             </details>
+          </div>
+        </div>
+
+        <div class="tab-panel" data-panel="tools" hidden>
+          <!-- Tools (js/views/tools.js): the interactive pieces a chapter can use, each to read about, edit and try. -->
+          <div class="tools-view">
+            <header class="details-head">
+              <h2 class="display">Tools</h2>
+              <p class="muted">The interactive pieces you can put in a chapter. Try one here, then ask your AI to add it to your book, or copy it in yourself.</p>
+            </header>
+            <p id="tools-status" class="sr-only" role="status"></p>
+            <div id="tools-list" class="tools-grid" aria-busy="true"></div>
+            <section id="tools-detail" class="card tools-detail" hidden aria-labelledby="tools-detail-title">
+              <div class="card-title-row">
+                <div>
+                  <a id="tools-back" class="back-link" href="#" role="button">← All tools</a>
+                  <h3 id="tools-detail-title" class="display"></h3>
+                </div>
+              </div>
+              <p id="tools-when"></p>
+              <p id="tools-needs" class="muted small"></p>
+              <div class="tools-work">
+                <div id="tools-editor" class="tools-editor"></div>
+                <div class="tools-demo">
+                  <div class="tools-demo-head">
+                    <p id="tools-demo-status" class="muted small" role="status"></p>
+                    <button id="tools-expand" type="button" class="link-btn small" disabled>Make it bigger ⤢</button>
+                  </div>
+                  <iframe
+                    id="tools-frame"
+                    title="Tool demo"
+                    sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
+                    allow="clipboard-write; fullscreen; autoplay"
+                  ></iframe>
+                </div>
+              </div>
+              <section class="tools-embed" aria-labelledby="tools-embed-title">
+                <h4 id="tools-embed-title">Add it to your book</h4>
+                <div class="tools-step">
+                  <p><strong>Ask your AI.</strong> Copy this and give it to your AI assistant, along with the chapter you want it in. It reads how the tool works and adds it for you. It updates as you change things above.</p>
+                  <div class="copy-box">
+                    <pre id="tools-prompt" class="copy-text"></pre>
+                    <button id="tools-copy-prompt" type="button" class="copy-btn primary">Copy</button>
+                  </div>
+                </div>
+                <h5 class="tools-diy">Or do it yourself</h5>
+                <p class="muted">Each chapter is a markdown file in your book's <code>chapters</code> folder. Open the one you want, then:</p>
+                <div class="tools-step">
+                  <p><strong>1. Turn the tool on.</strong> <span id="tools-import-help"></span></p>
+                  <div id="tools-import-box" class="copy-box">
+                    <pre id="tools-import" class="copy-text"></pre>
+                    <button id="tools-copy-import" type="button" class="copy-btn">Copy</button>
+                  </div>
+                </div>
+                <div class="tools-step">
+                  <p><strong id="tools-block-step">2. Paste the block</strong> where you want it in the chapter.</p>
+                  <div class="copy-box">
+                    <pre id="tools-block" class="copy-text"></pre>
+                    <button id="tools-copy-block" type="button" class="copy-btn">Copy</button>
+                  </div>
+                </div>
+                <p class="muted small"><button id="tools-reset" type="button" class="link-btn">Start over with the example</button></p>
+              </section>
+              <p id="tools-guide" class="muted small"></p>
+            </section>
           </div>
         </div>
 

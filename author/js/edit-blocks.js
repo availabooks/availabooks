@@ -227,6 +227,31 @@ export function insertAfter(latest, block, addition) {
   return replaceBlock(latest, block, `${block.text}\n\n${extra}`);
 }
 
+/**
+ * The chapter with modules named in its front matter's `_$_import` line (`_$_import: a, b`), which turns a tool on for the
+ * chapter: ones already there stay, missing ones are added, and a chapter with no front matter (or no such line) gets it.
+ * @param {string} latest
+ * @param {string[]} modules
+ */
+export function withImports(latest, modules) {
+  const wanted = modules.filter(Boolean);
+  if (!wanted.length) return { text: latest };
+  const newline = /\r\n/.test(latest) ? "\r\n" : "\n";
+  const lines = String(latest).split(/\r\n|\n|\r/);
+  const end = frontMatterEnd(lines);
+  if (end) {
+    const at = lines.findIndex((line, i) => i > 0 && i < end - 1 && /^_\$_import\s*:/.test(line));
+    if (at >= 0) {
+      const have = lines[at].replace(/^_\$_import\s*:\s*/, "").split(",").map((x) => x.trim()).filter(Boolean);
+      const missing = wanted.filter((m) => !have.includes(m));
+      if (!missing.length) return { text: latest };
+      lines[at] = `_$_import: ${[...have, ...missing].join(", ")}`;
+    } else lines.splice(end - 1, 0, `_$_import: ${wanted.join(", ")}`);
+    return { text: lines.join(newline) };
+  }
+  return { text: `---${newline}_$_import: ${wanted.join(", ")}${newline}---${newline}${newline}${String(latest).replace(/^\s*\n/, "")}` };
+}
+
 function isMark(line) {
   return line.trim().startsWith(`<!--${MARK}:`);
 }

@@ -11,6 +11,7 @@ import {
   comparableHtml,
   insertAfter,
   insertBefore,
+  withImports,
   moveBlocks,
   removeBlocks,
   retarget,
@@ -27,6 +28,7 @@ import {
 import { convertText } from "../preview/host.js";
 import { savedAgo } from "./settings.js";
 import { withChapterTitle } from "../book-config.js";
+import { importModules, toolForBlock } from "../tools.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -39,6 +41,8 @@ const $ = (id) => document.getElementById(id);
  *   built: () => ({ repo: string, branch: string, sha: string, texts: Record<string, string> } | null),
  *   onCommit: (sha: string, change?: { path: string, before: string, after: string }) => void,
  *   showNewWriting: () => void,
+ *   tools?: () => Promise<object[]>,
+ *   rebuildInBackground?: (opts?: { local?: { path: string, text: string } }) => Promise<void>,
  * }} app
  */
 export function createPreviewEdit(app) {
@@ -465,13 +469,16 @@ export function createPreviewEdit(app) {
   /** A block from the bar, after another: saved at once, then shown in the page ready to type in. */
   async function insertBlock({ afterKey, key, kind }) {
     const after = blockFor(afterKey);
-    const starter = STARTERS[kind];
+    // A tool from the Tools tab ("tool:a-quiz"): its example block, and the chapter's _$_import line to turn it on.
+    const tool = typeof kind === "string" && kind.startsWith("tool:") ? (await toolList()).find((t) => t.id === kind.slice(5)) : null;
+    const starter = tool ? tool.example.trim() : STARTERS[kind];
     const putBack = () => tell({ type: "ab-put-back", key, what: "insert" });
     if (!after || !starter || typeof key !== "string") return putBack();
     const anchor = placeAfter(after);
     if (!anchor) return putBack();
     const { path } = after;
-    const words = KIND_WORDS[kind] || `a ${kind} box`;
+    const words = tool ? `the ${tool.title}` : KIND_WORDS[kind] || `a ${kind} box`;
+    const imports = tool ? importModules(tool) : [];
     let html;
     try {
       // The page's marks for it: the new block is 0, a box's blocks 0.0, 0.1...
@@ -480,11 +487,15 @@ export function createPreviewEdit(app) {
       fail(`Couldn't add ${words}: ${err.message}`);
       return putBack();
     }
+    const edit = (latest) => {
+      const out = insertAfter(latest, anchor, starter);
+      return out.conflict ? out : withImports(out.text, imports);
+    };
     saveChange({
       path,
       what: `add ${words}`,
       message: `Add ${words} to ${chapterOf(path)} in the preview (Author Tools)`,
-      edit: (latest) => insertAfter(latest, anchor, starter),
+      edit,
       done: () => {
         const start = anchor.start + anchor.text.split("\n").length + 1;
         const inside = ancestorsOf(path, anchor);
@@ -494,9 +505,53 @@ export function createPreviewEdit(app) {
           s.added.set(id, { path, block: { id, text: b.text, start: start + b.start, ...(b.id === "0" ? { inside } : {}) } });
         }
         tell({ type: "ab-inserted", key, html });
+        // A tool needs the page built again to work. The page stays as it is, editable, with a loading sign on the new
+        // block, and is replaced when the build is done.
+        if (building) building.show(key);
       },
       failed: putBack,
     });
+    // The build starts now, from the chapter as the preview has it with this change in, while the change saves.
+    const building = tool ? buildInBackground(tool.title, { path, edit }) : null;
+  }
+
+  /**
+   * The page built again without wiping it, starting now: from the chapter as the preview has it with `change` in (while
+   * the change saves), and the new page is swapped in once it's saved. `show(key)` puts a loading sign on the block
+   * meanwhile.
+   */
+  function buildInBackground(title, change = null) {
+    if (!app.rebuildInBackground) return null;
+    const built = app.built();
+    const was = change && built?.texts[change.path];
+    const out = typeof was === "string" ? change.edit(was) : null;
+    const local = out && !out.conflict ? { path: change.path, text: out.text } : null;
+    const done = app.rebuildInBackground({ local }).catch((err) => fail(`Couldn't get the ${title} ready to try: ${err.message}`));
+    return {
+      show(key) {
+        tell({ type: "ab-tool-waiting", key, on: true });
+        done.finally(() => tell({ type: "ab-tool-waiting", key, on: false }));
+      },
+    };
+  }
+
+  let tools = null;
+
+  /** The tools an author can insert (the public ones in the Tools tab), once read; none if they can't be. */
+  async function toolList() {
+    tools ??= Promise.resolve(app.tools?.() ?? []).catch(() => []);
+    return tools;
+  }
+
+  let toolMenu = false;
+
+  /** Fills the bar's Tool menu, the first time Edit is turned on. */
+  async function fillToolMenu() {
+    if (toolMenu) return;
+    toolMenu = true;
+    const list = await toolList();
+    for (const tool of list) $("edit-tool").append(Object.assign(document.createElement("option"), { value: `tool:${tool.id}`, textContent: tool.title }));
+    $("edit-tool-label").hidden = list.length === 0;
   }
 
   /** Delete: the blocks go from the chapter (Undo puts them back, with the bar's Undo or ⌘Z). */
@@ -726,6 +781,11 @@ export function createPreviewEdit(app) {
     const kind = event.target.value;
     if (kind && s.on) tell({ type: "ab-command", command: "callout-type", kind });
   });
+  $("edit-tool").addEventListener("change", (event) => {
+    const kind = event.target.value;
+    event.target.value = "";
+    if (kind && s.on) tell({ type: "ab-command", command: "insert", kind });
+  });
   $("edit-callout").addEventListener("change", (event) => {
     const kind = event.target.value;
     event.target.value = "";
@@ -783,14 +843,41 @@ export function createPreviewEdit(app) {
     if (!allowed) return;
     const { key } = s.text;
     const next = $("edit-text").value.replace(/\s+$/, "");
+    const before = allowed.block.text;
     closeText();
-    await save(key, allowed.path, allowed.block, next);
-    if (!s.conflict && !s.error && allowed.block.text === next) {
-      // Show it on the page roughly as it'll be; Read builds it exactly.
+    // The page shows the change at once, roughly as it'll be (Read builds it exactly), while the save goes out; if the
+    // save fails the page goes back to what it was. A part emptied out is removed only once it's saved.
+    const tool = next && next !== before && app.rebuildInBackground ? toolForBlock(await toolList(), next) : null;
+    const block = allowed.block;
+    const saving = save(key, allowed.path, block, next);
+    const building = tool
+      ? buildInBackground(tool.title, block.pending ? null : { path: allowed.path, edit: (latest) => replaceBlock(latest, block, next) })
+      : null;
+    let shown = false;
+    if (next) {
       try {
-        tell({ type: "ab-replace", key, html: next ? await convertText("html", next) : "" });
+        tell({ type: "ab-replace", key, html: await convertText("html", next) });
+        shown = true;
+        // A tool works only once the page is built again: the page says so on it until the new page is swapped in.
+        if (building) building.show(key);
       } catch (err) {
         app.log(`Couldn't show the edit on the page: ${err.message}`, "err");
+      }
+    }
+    await saving;
+    const saved = !s.conflict && !s.error && allowed.block.text === next;
+    if (saved && !next) {
+      try {
+        tell({ type: "ab-replace", key, html: "" });
+      } catch (err) {
+        app.log(`Couldn't show the edit on the page: ${err.message}`, "err");
+      }
+    } else if (!saved && shown) {
+      // Not saved: the page shows what's in the chapter again.
+      try {
+        tell({ type: "ab-replace", key, html: await convertText("html", before) });
+      } catch (err) {
+        app.log(`Couldn't put the page back: ${err.message}`, "err");
       }
     }
   });
@@ -864,6 +951,7 @@ export function createPreviewEdit(app) {
     /** Turns Edit on or off in the page (and in book pages that load later). */
     set(on) {
       s.on = on;
+      if (on) fillToolMenu();
       if (!on) {
         closeText();
         s.conflict = null;

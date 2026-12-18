@@ -46,4 +46,22 @@ describe("components.json", () => {
       if (component.replacedBy) assert.ok(components.some((entry) => entry.id === component.replacedBy), `${component.id}: replacedBy`);
     }
   });
+
+  it("gives each public component what the Tools tab and the connector use", () => {
+    for (const component of components.filter((entry) => entry.status === "public")) {
+      const id = component.id;
+      assert.ok(component.whenToUse, `${id}: no whenToUse`);
+      assert.ok(component.example, `${id}: no example`);
+      assert.ok(["fence", "div"].includes(component.block?.kind), `${id}: block.kind`);
+      assert.ok(Array.isArray(component.fields), `${id}: fields`);
+      const names = new Set();
+      for (const field of component.fields) {
+        assert.ok(field.name && field.label, `${id}: a field needs a name and label`);
+        assert.ok(["text", "number", "boolean", "choice"].includes(field.type), `${id}.${field.name}: type`);
+        if (field.type === "choice") assert.ok(field.options?.length, `${id}.${field.name}: choices`);
+        assert.ok(!names.has(field.name), `${id}: ${field.name} twice`);
+        names.add(field.name);
+      }
+    }
+  });
 });

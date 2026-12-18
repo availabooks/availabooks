@@ -3360,3 +3360,40 @@ label.button.small-button {
 }
 .ai-page-note[hidden] { display: none; }
 .ai-page-note button { flex: none; }
+
+/* Tools tab (js/views/tools.js). Forms use the app's own .field, .text-field and .check. */
+.tools-view { max-width: 72rem; margin: 0 auto; padding: 0 1rem 3rem; display: flex; flex-direction: column; gap: 1rem; }
+.tools-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
+.tools-grid .tool-card { text-align: left; display: flex; flex-direction: column; gap: 0.35rem; padding: 1rem 1.1rem; border-radius: 12px; }
+.tools-grid .tool-card:hover { border-color: var(--accent); }
+.tools-grid .tool-card h3 { margin: 0; font-family: var(--serif); font-size: 1.15rem; font-weight: 600; }
+.tools-grid .tool-card p { margin: 0; }
+.tools-detail { display: flex; flex-direction: column; gap: 0.75rem; }
+.tools-detail h3.display { font-size: 1.7rem; margin: 0.2rem 0 0; }
+.tools-detail p { margin: 0; max-width: 46rem; }
+.tools-work { display: grid; gap: 1.25rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); align-items: start; }
+.tools-editor { display: flex; flex-direction: column; gap: 0.9rem; }
+.tools-editor .tool-editor { display: flex; flex-direction: column; gap: 0.9rem; }
+.tools-editor .field-help { margin-top: -0.2rem; }
+.tools-editor .tool-check { font-weight: 500; font-size: 0.93rem; }
+.tools-editor .tool-check input { width: 1.05rem; height: 1.05rem; accent-color: var(--accent); }
+.tools-editor textarea.text-field { width: 100%; }
+.code-editor-host { height: 14rem; border: 1px solid #c9cfdb; border-radius: 8px; overflow: hidden; }
+.tools-demo { display: flex; flex-direction: column; gap: 0.4rem; }
+.tools-demo-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; }
+.tools-demo-head p { margin: 0; }
+.tools-demo-head button { flex: none; }
+.tools-demo iframe { width: 100%; height: 28rem; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.tools-embed { border-top: 1px solid var(--line); padding-top: 1rem; display: flex; flex-direction: column; gap: 0.6rem; }
+.tools-embed h4 { margin: 0; font-family: var(--serif); font-size: 1.2rem; }
+.tools-step p { margin: 0 0 0.35rem; }
+.copy-box { display: flex; gap: 0.6rem; align-items: flex-start; }
+.copy-text { flex: 1; min-width: 0; margin: 0; padding: 0.6rem 0.75rem; background: #fff; border: 1px solid #c9cfdb; border-radius: 8px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.88rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16rem; overflow: auto; }
+.copy-btn { flex: none; }
+@media (max-width: 52rem) { .tools-work { grid-template-columns: minmax(0, 1fr); } }
+.tools-large { width: min(80rem, calc(100vw - 2rem)); height: calc(100vh - 2rem); max-height: none; padding: 1.25rem 1.5rem 1.5rem; }
+.tools-large[open] { display: flex; flex-direction: column; }
+.tools-large .dialog-head { margin-bottom: 0.75rem; }
+.tools-large .dialog-head h2.display { font-size: 1.5rem; }
+.tools-large iframe { flex: 1; width: 100%; min-height: 0; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.tools-diy { margin: 0.6rem 0 0; font-family: var(--serif); font-size: 1.1rem; font-weight: 600; border-top: 1px solid var(--line); padding-top: 1rem; }

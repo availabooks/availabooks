@@ -1,5 +1,5 @@
 {
-  "$comment": "The reader-facing components a chapter can use, for AI authors (the authoring connector's list_components/get_component and `availabooks components`). Only developers add entries. Every file in system-files/dev/ must be listed, and 'file' is relative to system-files/ (tests/author/components.test.mjs checks): status public = an author puts it in a chapter on purpose; automatic = loaded for them (config may switch it); internal = not for chapters; deprecated = still works, use replacedBy. Full formats stay in authoring-chapters.md; 'guide' names the section.",
+  "$comment": "The reader-facing components a chapter can use, for AI authors (the authoring connector's list_components/get_component and `availabooks components`). Only developers add entries. Every file in system-files/dev/ must be listed, and 'file' is relative to system-files/ (tests/author/components.test.mjs checks): status public = an author puts it in a chapter on purpose; automatic = loaded for them (config may switch it); internal = not for chapters; deprecated = still works, use replacedBy. Full formats stay in authoring-chapters.md; 'guide' names the section. Public entries also carry what Author Tools' Tools tab and the authoring connector use: 'whenToUse' (plain words for authors), 'block' (how it looks in a chapter: kind fence or div, with 'name'), 'fields' (the attributes the default editor offers: name, label, type text|number|boolean|choice, options, help, required; name \"#id\" is the block's id), 'demoImports' (everything the example needs in _$_import), and optionally 'editor' (a file in author/js/tool-editors/ that replaces the default editor for this tool).",
   "components": [
     {
       "id": "a-quiz",
@@ -7,6 +7,7 @@
       "title": "Inline quiz",
       "file": "a-quiz.js",
       "summary": "A multiple-choice quiz in the chapter that checks each answer as the reader goes.",
+      "whenToUse": "Use it to let readers check what they just read with a few multiple-choice questions. Nothing is graded or saved.",
       "import": "a-quiz",
       "usage": "A fenced code block with the info string a-quiz. One question per '1. ...' line; choices 'a) ...', with '*' before the correct one; an optional '> ...' line is the explanation shown after answering.",
       "example": "```a-quiz {randomize=\"true\"}\n1. What score do you need to pass?\na) 60%\n*b) 75%\n> You need 75% to pass.\n```",
@@ -16,7 +17,18 @@
       "notes": [
         "Practice only: answers are checked as the reader goes, and nothing is graded or saved. The old submit, assessment-id and origin attributes are ignored."
       ],
-      "source": "books/andylabs/chapters/01-becoming-an-electrician.md"
+      "source": "books/andylabs/chapters/01-becoming-an-electrician.md",
+      "block": {
+        "kind": "fence",
+        "name": "a-quiz"
+      },
+      "fields": [
+        {
+          "name": "randomize",
+          "label": "Mix up the question order",
+          "type": "boolean"
+        }
+      ]
     },
     {
       "id": "andy",
@@ -24,6 +36,7 @@
       "title": "Circuit lab (Andy Labs)",
       "file": "andy.js",
       "summary": "Interactive electrical wiring labs, in a chapter or as a graded assignment.",
+      "whenToUse": "Use it when readers should practice wiring an electrical circuit instead of only reading about it.",
       "import": "andy",
       "usage": "In a chapter: a Pandoc div with class circuit-lab whose body is the lab's YAML. As an assignment: assessments JSON with assessmentType \"andy\" and either lab (inline YAML) or schema (a lab catalog id), plus text and tasks (one task gives the points).",
       "example": "::: {.circuit-lab height=\"800\"}\ntitle: Doorbell Demo Lab\npassMessage: Pass\nwires:\n  - { from: buttonFront.sig, to: chime.front, color: red }\n:::",
@@ -35,7 +48,18 @@
         "The Andy library at andy.cotc.workers.dev.",
         "Assignments: a signed-in reader in a course."
       ],
-      "source": "books/andylabs/chapters/01-becoming-an-electrician.md; assessments/andy/single-pole-lamp.json"
+      "source": "books/andylabs/chapters/01-becoming-an-electrician.md; assessments/andy/single-pole-lamp.json",
+      "block": {
+        "kind": "div",
+        "name": "circuit-lab"
+      },
+      "fields": [
+        {
+          "name": "height",
+          "label": "Height (pixels)",
+          "type": "number"
+        }
+      ]
     },
     {
       "id": "appsscript",
@@ -43,6 +67,7 @@
       "title": "Spreadsheets for Apps Script examples",
       "file": "appsscript.js",
       "summary": "Editable Google Sheets look-alike tables, so Apps Script examples in code editors can read and change cells on the page.",
+      "whenToUse": "Use it with code editors when an Apps Script example should read and change cells in a spreadsheet on the page.",
       "import": "appsscript",
       "usage": "A fenced code block with class spreadsheet whose body is JSON describing the sheet. Code in monaco code blocks with environment appsscript or appsscriptsheets runs against the nearest sheet above it. Import it together with monaco.",
       "example": "```{.spreadsheet}\n{\"sheetName\": \"Members\", \"rows\": 16, \"columns\": 8, \"data\": [{\"range\": \"A1:B2\", \"values\": [[\"First Name\", \"Hours\"], [\"Maya\", 24]]}], \"formats\": [{\"range\": \"A1:B1\", \"fontWeight\": \"bold\"}]}\n```",
@@ -55,7 +80,16 @@
       "requires": [
         "monaco, in the same _$_import line: _$_import: monaco, appsscript"
       ],
-      "source": "books/js/chapters/custom-functions.md"
+      "source": "books/js/chapters/custom-functions.md",
+      "block": {
+        "kind": "fence",
+        "name": "spreadsheet"
+      },
+      "fields": [],
+      "demoImports": [
+        "monaco",
+        "appsscript"
+      ]
     },
     {
       "id": "conversation",
@@ -63,6 +97,7 @@
       "title": "Conversation practice",
       "file": "conversation.js",
       "summary": "A spoken role-play the reader runs with their own AI assistant, then pastes back a scored results card.",
+      "whenToUse": "Use it when readers should practice a spoken conversation with their own AI playing a character.",
       "import": "conversation",
       "usage": "A Pandoc div with class conversation and a unique id, with optional child divs scene, speech, evaluate and notes. The guide section has the full format.",
       "example": "::: {.conversation #minutemen place=\"A farm in rural Connecticut\" date=\"May 30, 1775\" ai-role=\"Josiah, a neighbor\" learner-role=\"A young man not yet decided\"}\n::: scene\nTwo neighbors argue over enlisting.\n:::\n::: evaluate\n- **Historical argument**: what to look for.\n:::\n:::",
@@ -78,7 +113,50 @@
         "The guide says new scenarios are better on conversations.availabooks.org; the in-book block still works."
       ],
       "guide": "Conversation practice",
-      "source": "tools/system-files/authoring-chapters.md"
+      "source": "tools/system-files/authoring-chapters.md",
+      "block": {
+        "kind": "div",
+        "name": "conversation"
+      },
+      "fields": [
+        {
+          "name": "#id",
+          "label": "Name (id)",
+          "type": "text",
+          "help": "Names this block. Keep it unique in the book, and don't rename it after publishing.",
+          "required": true
+        },
+        {
+          "name": "place",
+          "label": "Place",
+          "type": "text"
+        },
+        {
+          "name": "date",
+          "label": "Date",
+          "type": "text"
+        },
+        {
+          "name": "ai-role",
+          "label": "The AI plays",
+          "type": "text"
+        },
+        {
+          "name": "learner-role",
+          "label": "The reader plays",
+          "type": "text"
+        },
+        {
+          "name": "language",
+          "label": "Language",
+          "type": "text"
+        },
+        {
+          "name": "ends",
+          "label": "What the reader says to end",
+          "type": "text"
+        }
+      ]
     },
     {
       "id": "interview",
@@ -86,6 +164,7 @@
       "title": "Interview practice",
       "file": "interview.js",
       "summary": "The reader interviews a character their own AI assistant plays, then pastes back a debrief card scoring their interviewing.",
+      "whenToUse": "Use it when readers should practice interviewing a character their own AI plays. The character's details go in their own file.",
       "import": "interview",
       "usage": "In the chapter, an empty Pandoc div with class interview and the interview's id. The full block (situation, interviewee, reveal, record, ...) goes in interviews/<id>.md, which is published to EPIC with the book. The guide section has the full format.",
       "example": "::: {.interview #napkin-deal}\n:::",
@@ -98,7 +177,20 @@
         "The reader's own AI assistant."
       ],
       "guide": "Interview practice",
-      "source": "books/blaw/chapters/06-contract-formation.md; books/blaw/interviews/napkin-deal.md"
+      "source": "books/blaw/chapters/06-contract-formation.md; books/blaw/interviews/napkin-deal.md",
+      "block": {
+        "kind": "div",
+        "name": "interview"
+      },
+      "fields": [
+        {
+          "name": "#id",
+          "label": "Name (id)",
+          "type": "text",
+          "help": "Names this block. Keep it unique in the book, and don't rename it after publishing.",
+          "required": true
+        }
+      ]
     },
     {
       "id": "monaco",
@@ -106,6 +198,7 @@
       "title": "Code editor",
       "file": "monaco.js",
       "summary": "Turns code blocks into editable code editors, most with a Run button and the output below.",
+      "whenToUse": "Use it when readers should read, change and run code right in the chapter.",
       "import": "monaco",
       "usage": "A fenced code block with class code and an optional environment. Environments: browser (default, runs in the page), javascript, nodejs, html, appsscript, appsscriptsheets, officescriptexcel, officescriptword, jade, none (no Run button), message (plain text). Give it an #id when a tutor lesson should drive it.",
       "example": "```{.code environment=\"nodejs\"}\nconsole.log(\"hi\")\n```",
@@ -117,7 +210,38 @@
         "Monaco from cdn.jsdelivr.net."
       ],
       "guide": "Tutor lessons",
-      "source": "books/js/chapters/first-code.md"
+      "source": "books/js/chapters/first-code.md",
+      "block": {
+        "kind": "fence",
+        "name": "code"
+      },
+      "fields": [
+        {
+          "name": "environment",
+          "label": "Where the code runs",
+          "type": "choice",
+          "help": "Browser is the default.",
+          "options": [
+            "browser",
+            "javascript",
+            "nodejs",
+            "html",
+            "appsscript",
+            "appsscriptsheets",
+            "officescriptexcel",
+            "officescriptword",
+            "jade",
+            "none",
+            "message"
+          ]
+        },
+        {
+          "name": "#id",
+          "label": "Name (id)",
+          "type": "text",
+          "help": "Only needed when a tutor lesson should drive this editor."
+        }
+      ]
     },
     {
       "id": "muse-simulator",
@@ -125,6 +249,7 @@
       "title": "Muse simulator",
       "file": "muse-simulator.js",
       "summary": "A practice Muse phone in the chapter that readers can tap around in, which a tutor lesson can drive step by step.",
+      "whenToUse": "Use it when readers should practice tapping around a phone-app simulator that a tutor lesson can walk them through.",
       "import": "muse-simulator",
       "usage": "A Pandoc div with class simulator, an id and a setup, holding an italic fallback line; usually followed by a tutor lesson targeting it. The guide section has the setups and actions.",
       "example": "::: {.simulator #simulator-data-controls setup=\"data-controls\"}\n*The interactive simulator appears here.*\n:::",
@@ -137,7 +262,27 @@
         "Tutor lessons are added by the build when the chapter has a ::: {.tutor} block."
       ],
       "guide": "Muse simulator",
-      "source": "books/muse/chapters/01-getting-started-with-muse.md"
+      "source": "books/muse/chapters/01-getting-started-with-muse.md",
+      "block": {
+        "kind": "div",
+        "name": "simulator"
+      },
+      "fields": [
+        {
+          "name": "#id",
+          "label": "Name (id)",
+          "type": "text",
+          "help": "How a tutor lesson finds the phone.",
+          "required": true
+        },
+        {
+          "name": "setup",
+          "label": "Scenario",
+          "type": "text",
+          "help": "A scenario name from the guide.",
+          "required": true
+        }
+      ]
     },
     {
       "id": "recap",
@@ -145,6 +290,7 @@
       "title": "RECAP spoken review",
       "file": "recap.js",
       "summary": "A spoken end-of-section review (Reflect, Explain, Check, Apply, Progress) the reader runs with their own AI, with a saved results card.",
+      "whenToUse": "Use it at the end of a section so readers can review out loud with their own AI and get a results card.",
       "import": "recap",
       "usage": "A Pandoc div with class recap and a unique id, with an optional (recommended) child div focus that only the AI sees.",
       "example": "::: {.recap #offer-and-acceptance-recap scope=\"section\" questions=\"5\"}\n::: focus\nMake sure they can tell an offer from an invitation to negotiate.\n:::\n:::",
@@ -160,6 +306,35 @@
       "source": "tools/system-files/authoring-chapters.md",
       "notes": [
         "knowledge-check is its old name: _$_import: knowledge-check and ::: {.knowledge-check} still work."
+      ],
+      "block": {
+        "kind": "div",
+        "name": "recap"
+      },
+      "fields": [
+        {
+          "name": "#id",
+          "label": "Name (id)",
+          "type": "text",
+          "help": "Names this block. Keep it unique in the book, and don't rename it after publishing.",
+          "required": true
+        },
+        {
+          "name": "scope",
+          "label": "Covers",
+          "type": "choice",
+          "help": "Leave empty for the whole chapter.",
+          "options": [
+            "section",
+            "subsection"
+          ]
+        },
+        {
+          "name": "questions",
+          "label": "Number of Check questions",
+          "type": "number",
+          "help": "Default 6, at most 12."
+        }
       ]
     },
     {
@@ -168,6 +343,7 @@
       "title": "Excel simulator (Simmy)",
       "file": "simmy.js",
       "summary": "An embedded Excel practice simulator that grades tasks and gives a copyable AI prompt for the ones the reader missed.",
+      "whenToUse": "Use it when readers should practice Excel tasks in a simulator that checks their work.",
       "import": "simmy",
       "usage": "A Pandoc div with class simmy, an id and a src pointing at a published Simmy module, holding an italic fallback line.",
       "example": "::: {.simmy #ch02-practice src=\"https://simmy-modules.cotc.workers.dev/ch02-managing-workbooks/config.yaml\"}\n*The interactive Excel simulator appears here.*\n:::",
@@ -181,7 +357,50 @@
         "A Simmy module already published (modules are made in the simmy repository, not in the book)."
       ],
       "guide": "Excel simulator (Simmy)",
-      "source": "books/excelcert/chapters/02-managing-workbooks-and-worksheets.md"
+      "source": "books/excelcert/chapters/02-managing-workbooks-and-worksheets.md",
+      "block": {
+        "kind": "div",
+        "name": "simmy"
+      },
+      "fields": [
+        {
+          "name": "#id",
+          "label": "Name (id)",
+          "type": "text",
+          "help": "Names this block. Keep it unique in the book, and don't rename it after publishing.",
+          "required": true
+        },
+        {
+          "name": "src",
+          "label": "Module address",
+          "type": "text",
+          "help": "A published Simmy module's config.yaml address.",
+          "required": true
+        },
+        {
+          "name": "mode",
+          "label": "Mode",
+          "type": "choice",
+          "options": [
+            "movie",
+            "kiosk"
+          ]
+        },
+        {
+          "name": "ribbon",
+          "label": "Ribbon",
+          "type": "choice",
+          "options": [
+            "open",
+            "collapsed"
+          ]
+        },
+        {
+          "name": "fit-screen",
+          "label": "Fit to the screen",
+          "type": "boolean"
+        }
+      ]
     },
     {
       "id": "tutor",
@@ -189,6 +408,7 @@
       "title": "Tutor lesson",
       "file": "tutor.js",
       "summary": "A narrated, hands-on lesson where a cursor drives a tool on the page (a code editor, the Muse simulator) while a voice explains.",
+      "whenToUse": "Use it right after a code editor or simulator to walk readers through it step by step, with a voice and a moving cursor.",
       "import": null,
       "usage": "A Pandoc div with class tutor whose body is a YAML list of steps, each with a say and/or one action, right after the tool it drives (or with target=\"#id\"). Don't list tutor in _$_import: the build adds it. The guide section lists every action.",
       "example": "::: {.tutor}\n- type: { text: \"console.log(\\\"Hello from JavaScript\\\")\" }\n  say: \"Let's start with one statement.\"\n- run: {}\n  say: \"Press Run. The greeting appears under the editor.\"\n:::",
@@ -201,7 +421,23 @@
         "Narration is made when the book is published."
       ],
       "guide": "Tutor lessons",
-      "source": "books/js/chapters/first-code.md"
+      "source": "books/js/chapters/first-code.md",
+      "block": {
+        "kind": "div",
+        "name": "tutor"
+      },
+      "fields": [
+        {
+          "name": "target",
+          "label": "Tool it drives",
+          "type": "text",
+          "help": "Like #first-editor. Leave empty to drive the block just before."
+        }
+      ],
+      "demoImports": [
+        "monaco"
+      ],
+      "demoBefore": "```{.code #first-editor environment=\"nodejs\"}\nconsole.log(\"Hello\")\n```"
     },
     {
       "id": "websql",
@@ -209,6 +445,7 @@
       "title": "SQL query box",
       "file": "websql.js",
       "summary": "Runnable SQL query boxes backed by a PostgreSQL database in the reader's browser.",
+      "whenToUse": "Use it when readers should run SQL queries against a sample database in the page.",
       "import": "websql",
       "usage": "A fenced code block with the language sql and class websql.",
       "example": "```sql {.websql .data-art}\nSELECT name\nFROM   museum;\n```",
@@ -221,7 +458,12 @@
       "notes": [
         "The engine's code isn't in this repository, so options beyond what existing chapters use are unknown."
       ],
-      "source": "books/sql/chapters/04-retrieving-data.md"
+      "source": "books/sql/chapters/04-retrieving-data.md",
+      "block": {
+        "kind": "fence",
+        "name": "websql"
+      },
+      "fields": []
     },
     {
       "id": "learner-profile",
