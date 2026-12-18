@@ -92,6 +92,19 @@ export function setField(block, field, value) {
   return { ...block, tokens };
 }
 
+/**
+ * The tool a block's text is one of (a quiz, a circuit lab...), judged by how it opens: its info word or class for a fenced
+ * code block, its class for a div. Null for anything else, such as a callout or an ordinary code block.
+ * @param {Tool[]} tools
+ */
+export function toolForBlock(tools, text) {
+  const block = parseBlock(text);
+  if (!block) return null;
+  const names = new Set(block.tokens.filter((t) => t.kind === "class").map((t) => t.key.slice(1)));
+  if (block.kind === "fence" && block.word) names.add(block.word);
+  return tools.find((tool) => tool.block?.kind === block.kind && names.has(tool.block.name)) || null;
+}
+
 /** The block with a new body. */
 export function setBody(block, body) {
   return { ...block, body: String(body).replace(/\r\n?/g, "\n").replace(/\n+$/, "") };

@@ -28,7 +28,7 @@ import {
 import { convertText } from "../preview/host.js";
 import { savedAgo } from "./settings.js";
 import { withChapterTitle } from "../book-config.js";
-import { importModules } from "../tools.js";
+import { importModules, toolForBlock } from "../tools.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -506,16 +506,20 @@ export function createPreviewEdit(app) {
         tell({ type: "ab-inserted", key, html });
         // A tool needs the page built again to work. The page stays as it is, editable, with a loading sign on the new
         // block, and is replaced when the build is done.
-        if (tool && app.rebuildInBackground) {
-          tell({ type: "ab-tool-waiting", key, on: true });
-          app
-            .rebuildInBackground()
-            .catch((err) => fail(`Couldn't get the ${tool.title} ready to try: ${err.message}`))
-            .finally(() => tell({ type: "ab-tool-waiting", key, on: false }));
-        }
+        if (tool) buildInBackground(key, tool.title);
       },
       failed: putBack,
     });
+  }
+
+  /** The page built again without wiping it: a loading sign on the block meanwhile, and the new page swapped in when ready. */
+  function buildInBackground(key, title = "tool") {
+    if (!app.rebuildInBackground) return;
+    tell({ type: "ab-tool-waiting", key, on: true });
+    app
+      .rebuildInBackground()
+      .catch((err) => fail(`Couldn't get the ${title} ready to try: ${err.message}`))
+      .finally(() => tell({ type: "ab-tool-waiting", key, on: false }));
   }
 
   let tools = null;
@@ -835,6 +839,8 @@ export function createPreviewEdit(app) {
       } catch (err) {
         app.log(`Couldn't show the edit on the page: ${err.message}`, "err");
       }
+      // A tool works only once the page is built again: it's built in the background and swapped in (as for a tool just added).
+      if (next && app.rebuildInBackground && toolForBlock(await toolList(), next)) buildInBackground(key);
     }
   });
   $("edit-text-cancel").addEventListener("click", closeText);

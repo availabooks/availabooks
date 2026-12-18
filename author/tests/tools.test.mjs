@@ -140,3 +140,13 @@ test("a tool inserted after a block is its own block, and the chapter still spli
   assert.deepEqual(blocks.map((b) => b.text), ["First paragraph.", byId("a-quiz").example.trim(), "Second paragraph."]);
   assert.match(out.text, /^---\ntitle: One\n_\$_import: a-quiz\n---\n/);
 });
+
+test("a block is recognised as a tool by how it opens", async () => {
+  const { toolForBlock } = await import("../js/tools.js");
+  const tools = publicTools(registry);
+  for (const tool of tools) assert.equal(toolForBlock(tools, tool.example)?.id, tool.id, tool.id);
+  assert.equal(toolForBlock(tools, "```js\nconsole.log(1)\n```"), null); // an ordinary code block
+  assert.equal(toolForBlock(tools, "```sql\nSELECT 1;\n```"), null); // ordinary SQL, not a query box
+  assert.equal(toolForBlock(tools, "::: {.note}\n> A note.\n:::"), null);
+  assert.equal(toolForBlock(tools, "Just words."), null);
+});

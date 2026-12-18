@@ -461,7 +461,7 @@
       "source": "books/sql/chapters/04-retrieving-data.md",
       "block": {
         "kind": "fence",
-        "name": "sql"
+        "name": "websql"
       },
       "fields": []
     },
