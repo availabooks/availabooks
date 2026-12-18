@@ -130,7 +130,7 @@ export function createDraftPreviewCard(app) {
     } else if (!record) {
       text =
         `Put ${label} online at its own address in your cloud, so your co-authors can read it before it goes into the manuscript. ` +
-        "Only people you send the link to will know where it is. Your live preview here stays yours alone.";
+        "Only people you send the link to will know where it is. It has the writing and pictures, without narration. Your live preview here stays yours alone.";
       action = "Share a draft preview";
     } else if (standing.state === "added") {
       text =
@@ -196,7 +196,7 @@ export function createDraftPreviewCard(app) {
       $("share-steps").hidden = true;
       app.log(`Shared a draft preview of ${label}: ${result.url}`, "ok");
       if (result.missing.length) {
-        $("share-note").textContent = `${result.missing.length} picture(s) or narration clip(s) weren't found, so the draft preview is without them: ${result.missing.slice(0, 3).join(", ")}${result.missing.length > 3 ? "…" : ""}`;
+        $("share-note").textContent = `${result.missing.length} picture(s) weren't found, so the draft preview is without them: ${result.missing.slice(0, 3).join(", ")}${result.missing.length > 3 ? "…" : ""}`;
       }
     } catch (err) {
       steps.fail(err.message);
