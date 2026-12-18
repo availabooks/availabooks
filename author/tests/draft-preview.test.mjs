@@ -10,6 +10,7 @@ import {
   draftPreviewState,
   shareDraftPreview,
   stopDraftPreview,
+  withoutNarration,
 } from "../js/draft-preview.js";
 import { PublishError } from "../js/publish.js";
 import { draftPreviewKey } from "../js/vault.js";
@@ -29,19 +30,23 @@ test("draftPreviewKey: one record per book and branch, in the characters a key c
   assert.equal(draftPreviewKey("alice/demo", "draft/ch 3"), "draft-preview.alice~demo~draft_ch_3");
 });
 
-test("draftPreviewFiles: the build's files, images and clips by blob, and a robots.txt", () => {
+test("draftPreviewFiles: the build's files, images by blob, a robots.txt, and never narration", () => {
   const site = {
     files: [["index.html", "<p>hi</p>"], ["chapter-1.html", "<p>one</p>"]],
     copies: [["images/a.png", "images/a.png"], ["images/gone.png", "images/gone.png"]],
     clips: [["audio/k3f9.mp3", "k3f9"], ["audio/zzzz.mp3", "zzzz"]],
   };
   const source = { images: { "images/a.png": "imgsha" }, files: { "images/a.png": { size: 100 } } };
-  const audio = { files: { "k3f9.mp3": { sha: "clipsha", size: 50 } } };
-  const { data, blobs, missing } = draftPreviewFiles(site, source, audio);
+  const { data, blobs, missing } = draftPreviewFiles(site, source);
   assert.deepEqual([...data.keys()], ["index.html", "chapter-1.html", "robots.txt"]);
   assert.equal(data.get("robots.txt"), DRAFT_PREVIEW_ROBOTS);
-  assert.deepEqual([...blobs], [["images/a.png", { sha: "imgsha", size: 100 }], ["audio/k3f9.mp3", { sha: "clipsha", size: 50 }]]);
-  assert.deepEqual(missing, ["images/gone.png", "audio/zzzz.mp3"]);
+  assert.deepEqual([...blobs], [["images/a.png", { sha: "imgsha", size: 100 }]]);
+  assert.deepEqual(missing, ["images/gone.png"]);
+});
+
+test("withoutNarration turns narration off and keeps the rest of config.json", () => {
+  const config = JSON.parse(withoutNarration(JSON.stringify({ title: "Demo", audioEnabled: true, narration: { speed: 1 } })));
+  assert.deepEqual(config, { title: "Demo", audioEnabled: false, narration: { speed: 1 } });
 });
 
 function fakeBuild({ buildError = null } = {}) {
@@ -54,10 +59,9 @@ function fakeBuild({ buildError = null } = {}) {
     },
     config: { title: "A Demo Book" },
     slug: "demo",
-    audio: { files: { "k3f9.mp3": { sha: "clipsha", size: 50 } } },
     result: {
       buildError,
-      site: { files: [["index.html", "<p>hi</p>"]], copies: [["images/a.png", "images/a.png"]], clips: [["audio/k3f9.mp3", "k3f9"]] },
+      site: { files: [["index.html", "<p>hi</p>"]], copies: [["images/a.png", "images/a.png"]], clips: [] },
     },
   });
 }
@@ -89,7 +93,7 @@ test("shareDraftPreview puts the draft on a public website in the author's cloud
   assert.equal(call.name, "demo-draft-alice");
   assert.equal(call.options.access, "public");
   assert.equal(call.options.title, "A Demo Book (draft preview)");
-  assert.deepEqual([...call.files.keys()].sort(), ["audio/k3f9.mp3", "images/a.png", "index.html", "robots.txt"]);
+  assert.deepEqual([...call.files.keys()].sort(), ["images/a.png", "index.html", "robots.txt"]);
   assert.equal(new TextDecoder().decode(call.files.get("images/a.png")), "imgsha");
   assert.equal(record.url, "https://site-demo-draft-alice.alice.workers.dev");
   assert.equal(record.commit, "draft-alice-head");

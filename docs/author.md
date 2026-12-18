@@ -94,7 +94,9 @@ merges, only these words:
   before the draft is added to the manuscript, with no GitHub account and no availabooks.org address. Each branch
   keeps its own website, so sharing again ("Update the draft preview", offered once the draft has new saves)
   keeps the link; the hub takes only the files it doesn't have. It's built like the live preview but without its
-  editing marks, the check's problems don't stop it, and its `robots.txt` asks search engines to stay out. Once
+  editing marks and without narration (built with `audioEnabled` off, so there's no player and no clips to send:
+  it's for reading the writing), the check's problems don't stop it, and its `robots.txt` asks search engines to
+  stay out. Once
   the draft is added, the card says so and offers Stop sharing, which deletes the website. Where it is is kept in
   Author Tools' store in the author's cloud (`draft-preview.<owner>~<repo>~<branch>`). A review's pull request
   (`addToManuscript` with `review`) links it (`previewUrl`).
@@ -324,6 +326,7 @@ Tools keeps the guide current. Adding to the manuscript is the author's button, 
 | 17 Dec | **Revoicer and HyperVoice.** The Narration Helper (1.2.0) makes clips with Revoicer (revoicer.app) and HyperVoice (taskagi.net's HyperVoice Studio) as well as VoiceWave, each from the author's own logged-in tab on its site (`narration-helper/background/revoicer.js`, `hypervoice.js`, on `site.js`). The voice chooser's provider switch shows them; voices are saved as `revoicer:<id>` and `hypervoice:<id>`. Neither has a public API: their requests were captured from DevTools |
 | 17 Dec | **Choose voices: service first.** The voice chooser starts with a "Voice service" switch, one button per service the helper reaches (with its voice count once listed), opening on the service of the voice in use. The list below is that service's. A language filter appears when the service gives each voice's language (Revoicer, HyperVoice), set to English when there is one. It replaces a small unlabeled dropdown that was easy to miss |
 | 17 Dec | **Draft previews.** Share a draft preview (Edit and Preview, and the overview's draft step) puts the draft, as saved now, on a public website in the author's own cloud for co-authors to read before it's added to the manuscript. One website per branch, so the link stays the same; the card says when the draft has new saves (Update the draft preview) or has been added (Stop sharing). The live preview stays on preview.availabooks.org |
+| 17 Dec | Draft previews leave narration out: they're built with narration off, so they have no player and send no clips to the author's cloud |
 
 ## Open questions
 

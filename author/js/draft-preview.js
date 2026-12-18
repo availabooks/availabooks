@@ -8,13 +8,14 @@
 // an availabooks.org address, and nobody needs a GitHub account to read it. Each branch keeps its own
 // website, so the link a co-author was sent stays the same when the author shares again.
 //
-// It's built like the preview (target "pages", narration served from the book's own audio/ folder), but
-// without the preview's editing marks, and the check's problems don't stop it: it's for reading, not readers.
+// It's built like the preview (target "pages"), but without the preview's editing marks and without narration
+// (the build's "audioEnabled" off, so no players and no clips to send), and the check's problems don't stop it:
+// it's for reading the writing, not for readers.
 
 import { MANUSCRIPT_BRANCH } from "./github.js";
 import { loadBookSource } from "./book-source.js";
 import { cachedBlobs } from "./blob-cache.js";
-import { fetchTemplate, loadAudio, publishTarget, runBuild } from "./preview/host.js";
+import { fetchTemplate, publishTarget, runBuild } from "./preview/host.js";
 import { cloudPublishMessage, PublishError, tooBigFiles, tooBigMessage, websiteName } from "./publish.js";
 
 const encoder = new TextEncoder();
@@ -37,15 +38,14 @@ export function draftPreviewName(slug, branch, suffix = "") {
 }
 
 /**
- * What a draft preview's website holds: the build's own files as they are, images from the branch's blobs,
- * narration clips from the audio branch's blobs, and a robots.txt asking not to be listed.
- * @param {{ files: Iterable<[string, string | Uint8Array]>, copies: Iterable<[string, string]>, clips: Iterable<[string, string]> }} site
+ * What a draft preview's website holds: the build's own files as they are, images from the branch's blobs, and
+ * a robots.txt asking not to be listed. Never narration: draft previews leave it out.
+ * @param {{ files: Iterable<[string, string | Uint8Array]>, copies: Iterable<[string, string]> }} site
  * @param {{ images: Record<string, string>, files: Record<string, { size?: number }> }} source
- * @param {{ files: Record<string, { sha: string, size?: number }> } | null} audio
  * @returns {{ data: Map<string, string | Uint8Array>, blobs: Map<string, { sha: string, size: number }>, missing: string[] }}
- *   data: files the build made; blobs: files to download by blob sha; missing: images or clips not found.
+ *   data: files the build made; blobs: files to download by blob sha; missing: images not found.
  */
-export function draftPreviewFiles(site, source, audio) {
+export function draftPreviewFiles(site, source) {
   const data = new Map();
   const blobs = new Map();
   const missing = [];
@@ -55,29 +55,30 @@ export function draftPreviewFiles(site, source, audio) {
     if (sha) blobs.set(path, { sha, size: source.files[from]?.size || 0 });
     else missing.push(path);
   }
-  for (const [path, id] of site.clips) {
-    const file = audio?.files?.[`${id}.mp3`];
-    if (file) blobs.set(path, { sha: file.sha, size: file.size || 0 });
-    else missing.push(path);
-  }
   data.set("robots.txt", DRAFT_PREVIEW_ROBOTS);
   return { data, blobs, missing };
 }
 
 const byteLength = (content) => (typeof content === "string" ? encoder.encode(content).length : content.length);
 
-/** Builds a branch as the preview does (no editing marks), for a draft preview. */
+/** config.json's text with narration off, so the build makes no players and lists no clips. */
+export function withoutNarration(text) {
+  return `${JSON.stringify({ ...JSON.parse(text), audioEnabled: false }, null, 2)}\n`;
+}
+
+/** Builds a branch as the preview does, but with no editing marks and no narration, for a draft preview. */
 async function buildBranch({ gh, repo, branch, progress }) {
   const source = await loadBookSource(gh, repo, branch, { progress });
   const config = JSON.parse(source.texts["config.json"]);
   const where = await publishTarget(repo, config);
-  progress("Loading the page template and narration…");
-  const [template, audio] = await Promise.all([fetchTemplate(config), loadAudio(gh, repo)]);
+  progress("Loading the page template…");
+  const template = await fetchTemplate(config);
   progress("Building the book…");
-  const result = await runBuild({ source, template, slug: where.slug, target: "pages", clips: audio.clips }, (text) =>
+  const quiet = { ...source, texts: { ...source.texts, "config.json": withoutNarration(source.texts["config.json"]) } };
+  const result = await runBuild({ source: quiet, template, slug: where.slug, target: "pages", clips: {} }, (text) =>
     progress(text, { detail: true }),
   );
-  return { source, config, slug: where.slug, audio, result };
+  return { source, config, slug: where.slug, result };
 }
 
 /**
@@ -99,9 +100,9 @@ export async function shareDraftPreview({ gh, vault, repo, branch, progress = ()
   if (branch === MANUSCRIPT_BRANCH) {
     throw new PublishError("A draft preview is of a draft. To let others read the manuscript, stage it: that makes the review copy.");
   }
-  const { source, config, slug, audio, result } = await build({ gh, repo, branch, progress });
+  const { source, config, slug, result } = await build({ gh, repo, branch, progress });
   if (result.buildError) throw new PublishError(`The book didn't build: ${result.buildError}`);
-  const { data, blobs: wanted, missing } = draftPreviewFiles(result.site, source, audio);
+  const { data, blobs: wanted, missing } = draftPreviewFiles(result.site, source);
 
   // Before sending anything: a file the cloud can't take would stop the upload part way.
   const limits = await vault.websiteLimits?.();
@@ -109,7 +110,7 @@ export async function shareDraftPreview({ gh, vault, repo, branch, progress = ()
   const big = tooBigFiles(sizes, limits?.maxFileBytes);
   if (big.length) throw new PublishError(tooBigMessage(big, limits), { cloud: "file_too_large", tooBig: big });
 
-  progress("Gathering the pictures and narration…");
+  progress("Gathering the pictures…");
   const shas = [...new Set([...wanted.values()].map((file) => file.sha))];
   const bytes = shas.length
     ? await (blobs || ((list, onProgress) => cachedBlobs(list, (sha) => gh.blobBytes(repo, sha), onProgress)))(shas, (done, total) =>
