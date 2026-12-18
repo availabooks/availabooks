@@ -472,6 +472,9 @@ describe("reader store: what differs between providers", () => {
     assert.equal(server.connectedWith, undefined);
     assert.equal(page.store.provider, "usemycloud");
     assert.equal(page.storage.get("reader-store:provider"), "usemycloud");
+    // the account menu's "Manage my cloud" link
+    assert.equal(page.store.user.hub, page.cloud().hub);
+    assert.match(page.store.user.hub, /^https:\/\//);
 
     const closed = hubServer();
     closed.setupFails = "setup_cancelled";

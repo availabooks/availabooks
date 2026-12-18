@@ -10,7 +10,8 @@
 // their data in localStorage (synced-storage.js does that for state).
 //
 //     readerStore.provider              "teather" | "usemycloud" | null
-//     readerStore.user                  { id, provider, label, email?, picture? } or null
+//     readerStore.user                  { id, provider, label, email?, picture?, hub? } or null; hub is a
+//                                               useMyCloud reader's cloud address (its dashboard)
 //     readerStore.ready                 resolves once a remembered provider is back (at once when none)
 //     readerStore.onAuthChange(fn)      fn(user or null); returns an unsubscribe function
 //     readerStore.prepare(provider)     loads a provider's script ahead of a click (open the menu → prepare)
@@ -365,7 +366,7 @@
             name: "usemycloud",
             user() {
                 if (!cloud.connected) return null
-                return { id: `usemycloud:${cloud.hub}`, provider: "usemycloud", label: hubLabel(cloud.hub), picture: null }
+                return { id: `usemycloud:${cloud.hub}`, provider: "usemycloud", label: hubLabel(cloud.hub), picture: null, hub: cloud.hub }
             },
             ready: () => Promise.resolve(),
             watchAuth(fn) {

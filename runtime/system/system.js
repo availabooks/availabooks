@@ -1536,7 +1536,8 @@ function makePrompt(evt, props) {
  * Signed out: "Save your progress", by signing in with Google (Teather keeps
  * it in the reader's Google Drive), connecting their own useMyCloud, or
  * setting one up without leaving the book (showCloudSetup).
- * Signed in: where their progress is saved, and Sign out.
+ * Signed in: where their progress is saved, a link to manage their
+ * useMyCloud (its dashboard, named for the cloud), and Sign out.
  */
 function handleLogin() {
     if (closeAccountMenu()) {
@@ -1569,7 +1570,12 @@ function handleLogin() {
     menu.append(header)
 
     const items = user
-        ? [{ label: "Sign out", icon: "logout", onclick: signOutReader, divided: true }]
+        ? [
+            ...(user.provider === "usemycloud" && /^https:\/\//.test(user.hub || "")
+                ? [{ label: "Manage my cloud (" + user.label + ")", icon: "settings", href: user.hub, newTab: true }]
+                : []),
+            { label: "Sign out", icon: "logout", onclick: signOutReader, divided: true },
+        ]
         : [
             { label: "Sign in with Google", icon: "login", onclick: () => signInReader("teather") },
             { label: "Sign in with useMyCloud", icon: "cloud", keepOpen: true, onclick: () => showCloudForm(menu) },
@@ -1580,6 +1586,10 @@ function handleLogin() {
         const link = document.createElement("a")
         link.className = "account-menu-item" + (item.divided ? " account-menu-divided" : "")
         link.href = item.href || "#"
+        if (item.newTab) {
+            link.target = "_blank"
+            link.rel = "noopener"
+        }
         if (item.onclick) {
             link.setAttribute("role", "button")
         }
