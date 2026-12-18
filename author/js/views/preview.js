@@ -255,17 +255,20 @@ export function createPreviewView(app) {
       $("edit-start-go").focus();
       return;
     }
-    if (on) {
-      // Catch the draft up with the manuscript before writing in it, and show what that brought in.
-      const repo = app.repo();
-      const { caughtUp } = await app.drafts.prepare(repo).catch((err) => {
-        app.log(`Couldn't get your draft of ${repo} ready: ${err.message}`, "err");
-        return {};
-      });
-      if (caughtUp && app.repo() === repo) await refresh({ force: true });
-    }
     edit.set(on);
     renderMode();
+    if (on) {
+      // The draft is caught up with the manuscript meanwhile (a few requests to GitHub, so Edit doesn't wait for
+      // them), and what that brought in is shown by building the page again in the background. An edit saved
+      // meanwhile is safe: the catching up is made on top of whatever the draft has by then.
+      const repo = app.repo();
+      app.drafts
+        .prepare(repo)
+        .then(({ caughtUp }) => {
+          if (caughtUp && app.repo() === repo) return rebuildInBackground();
+        })
+        .catch((err) => app.log(`Couldn't get your draft of ${repo} ready: ${err.message}`, "err"));
+    }
     if (!on && edit.edits) {
       // Back to Read: build what was saved, to show it exactly as readers will see it.
       await edit.settle();

@@ -735,6 +735,9 @@ export function createPreviewEdit(app) {
       if (h.done.length > 100) h.done.shift();
     }
     h.undone = [];
+    // The note about a delete is about the last change: another change replaces it (a delete sets it again after).
+    s.undo = null;
+    renderUndo();
     renderBar();
   }
 
@@ -1066,7 +1069,8 @@ export function createPreviewEdit(app) {
       s.savedAt = null;
       s.conflict = null;
       s.target = null;
-      s.undo = null;
+      // A delete can still be undone once the page is built again (after a tool is deleted, it always is): the
+      // "Deleted … Undo" note stays while the change is still the last one to undo, here.
       renderUndo();
       renderConflict();
       render();
