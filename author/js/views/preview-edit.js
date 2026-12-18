@@ -66,6 +66,7 @@ export function createPreviewEdit(app) {
     changing: Promise.resolve(), // the typed change being worked out
     history: { where: "", done: [], undone: [] }, // changes saved, for undo and redo: { path, before, after, group, at }
     undoing: false,
+    updating: 0, // undos and redos saved whose page is still being built
     flushes: new Map(), // id -> resolve, for pages asked to finish what's being typed
   };
 
@@ -504,15 +505,17 @@ export function createPreviewEdit(app) {
           const id = key + b.id.slice(1);
           s.added.set(id, { path, block: { id, text: b.text, start: start + b.start, ...(b.id === "0" ? { inside } : {}) } });
         }
-        tell({ type: "ab-inserted", key, html });
-        // A tool needs the page built again to work. The page stays as it is, editable, with a loading sign on the new
-        // block, and is replaced when the build is done.
-        if (building) building.show(key);
+        if (!tool) tell({ type: "ab-inserted", key, html });
       },
       failed: putBack,
     });
-    // The build starts now, from the chapter as the preview has it with this change in, while the change saves.
-    const building = tool ? buildInBackground(tool.title, { path, edit }) : null;
+    if (!tool) return;
+    // A tool shows in the page at once, while it saves; it works once the page is built again, so the page stays as it
+    // is, editable, with a loading sign on the new block, and is replaced when the build is done. The build starts now,
+    // from the chapter as the preview has it with this change in.
+    const building = buildInBackground(tool.title, { path, edit });
+    tell({ type: "ab-inserted", key, html });
+    building?.show(key);
   }
 
   /**
@@ -520,13 +523,25 @@ export function createPreviewEdit(app) {
    * the change saves), and the new page is swapped in once it's saved. `show(key)` puts a loading sign on the block
    * meanwhile.
    */
-  function buildInBackground(title, change = null) {
+  function buildInBackground(title, change = null, { updating = false } = {}) {
     if (!app.rebuildInBackground) return null;
     const built = app.built();
     const was = change && built?.texts[change.path];
     const out = typeof was === "string" ? change.edit(was) : null;
     const local = out && !out.conflict ? { path: change.path, text: out.text } : null;
-    const done = app.rebuildInBackground({ local }).catch((err) => fail(`Couldn't get the ${title} ready to try: ${err.message}`));
+    // With `updating`, the bar says the page is being updated meanwhile (an undo, which shows nothing until then).
+    if (updating) {
+      s.updating++;
+      render();
+    }
+    const done = app
+      .rebuildInBackground({ local })
+      .catch((err) => fail(updating ? `Couldn't show the ${title}: ${err.message}` : `Couldn't get the ${title} ready to try: ${err.message}`))
+      .finally(() => {
+        if (!updating) return;
+        s.updating--;
+        render();
+      });
     return {
       show(key) {
         tell({ type: "ab-tool-waiting", key, on: true });
@@ -714,11 +729,15 @@ export function createPreviewEdit(app) {
       if (!entry) return;
       const [from, to] = redo ? [entry.before, entry.after] : [entry.after, entry.before];
       let ok = false;
+      const edit = (latest) => retarget(latest, from, to);
+      // The page is built again in the background, starting now from the chapter as the preview has it with the
+      // undo in, and swapped in (where the author was) once the undo is saved.
+      const building = app.rebuildInBackground ? buildInBackground(redo ? "redo" : "undo", { path: entry.path, edit }, { updating: true }) : null;
       await saveChange({
         path: entry.path,
         what: redo ? "redo that" : "undo that",
         message: `${redo ? "Redo" : "Undo"} a change to ${chapterOf(entry.path)} in the preview (Author Tools)`,
-        edit: (latest) => retarget(latest, from, to),
+        edit,
         history: false,
         done: () => {
           ok = true;
@@ -731,9 +750,11 @@ export function createPreviewEdit(app) {
       (redo ? h.done : h.undone).push(entry);
       s.undo = null;
       renderUndo();
-      // The page is built again from what's saved, and opens where the author was.
-      s.restore = true;
-      await app.rebuild(s.page.replace(/^\/p\/[^/]+\//, "") || null);
+      if (!building) {
+        // The page is built again from what's saved, and opens where the author was.
+        s.restore = true;
+        await app.rebuild(s.page.replace(/^\/p\/[^/]+\//, "") || null);
+      }
     } catch (err) {
       fail(`Couldn't ${redo ? "redo" : "undo"} that: ${err.message}`);
     } finally {
@@ -937,6 +958,7 @@ export function createPreviewEdit(app) {
     status.className = "save-state";
     status.replaceChildren();
     if (s.saving) status.textContent = "Saving…";
+    else if (s.updating) status.textContent = "Saved · updating the page…";
     else if (s.error) {
       status.classList.add("err");
       status.textContent = s.error;

@@ -1463,6 +1463,8 @@ function putBack(key, what) {
     if (el) el.hidden = false;
   } else if (what === "insert") {
     document.querySelector(`[data-abe-placeholder="${CSS.escape(key)}"]`)?.remove();
+    // A tool is shown before it's saved: it goes again.
+    el?.remove();
   } else if (what === "move") {
     const was = undoing.get(key);
     if (el && was?.parent.isConnected) was.parent.insertBefore(el, was.next?.parentNode === was.parent ? was.next : null);
@@ -1561,6 +1563,8 @@ function addStyle() {
     html.abe-editing [data-ab-key].abe-asking { outline-color: #c9d6f5; }
     html.abe-editing [data-ab-key].abe-active { outline-color: #2357c6; }
     html.abe-editing [data-ab-key].abe-aside { outline: 2px dashed #7c4ddc; }
+    /* Deleted, until it's saved: a tool's own styles (a-quiz's :host { display: block }) beat the browser's [hidden]. */
+    html.abe-editing [data-ab-key][hidden] { display: none !important; }
     html.abe-editing [contenteditable="true"] { caret-color: #2357c6; }
     html.abe-editing [contenteditable="true"]:not(.abe-active) { outline: none; }
     html.abe-editing .abe-active .header-section-number { user-select: none; cursor: default; opacity: .55; }
