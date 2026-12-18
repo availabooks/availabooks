@@ -1565,6 +1565,8 @@ function addStyle() {
     html.abe-editing [data-ab-key].abe-aside { outline: 2px dashed #7c4ddc; }
     /* Deleted, until it's saved: a tool's own styles (a-quiz's :host { display: block }) beat the browser's [hidden]. */
     html.abe-editing [data-ab-key][hidden] { display: none !important; }
+    /* A tool's own controls (and anything in a frame) don't take clicks while editing: a click picks the tool's block. */
+    html.abe-editing [data-ab-key]:not(:has([data-ab-key])) :is(iframe, canvas, svg, button, input, select, textarea, label) { pointer-events: none; }
     html.abe-editing [contenteditable="true"] { caret-color: #2357c6; }
     html.abe-editing [contenteditable="true"]:not(.abe-active) { outline: none; }
     html.abe-editing .abe-active .header-section-number { user-select: none; cursor: default; opacity: .55; }
@@ -1637,6 +1639,7 @@ function setMode(next) {
   if (on) {
     addStyle();
     markBlocks();
+    watchForSwaps();
   } else {
     finish();
     endTitle();
@@ -1644,6 +1647,46 @@ function setMode(next) {
     document.querySelectorAll(".abe-aside, .abe-asking").forEach((x) => x.classList.remove("abe-aside", "abe-asking"));
   }
   renderGrips();
+}
+
+// ----- A tool that puts its own element in place of the block's ---------------------------------------------
+
+// Some tools mount by replacing the block's element with their own (Andy Labs' circuit lab loads its library from
+// another site, so it does that well after the page is marked): the new element takes the block's key, so it can
+// still be selected, moved and deleted.
+let swapWatch = null;
+
+function watchForSwaps() {
+  if (swapWatch || typeof MutationObserver !== "function") return;
+  swapWatch = new MutationObserver((records) => {
+    const lost = [];
+    for (const record of records) {
+      for (const node of record.removedNodes) {
+        if (node.nodeType !== Node.ELEMENT_NODE) continue;
+        for (const el of [node, ...node.querySelectorAll("[data-ab-key]")]) {
+          // Only a tool's block (a fence's <pre>, a div, a custom element): words and lists are the editor's own.
+          if (el.dataset.abKey && /^(PRE|DIV)$|-/.test(el.tagName)) lost.push({ key: el.dataset.abKey, record, top: el === node });
+        }
+      }
+    }
+    for (const { key, record, top } of lost) {
+      if (!top || document.querySelector(`[data-ab-key="${CSS.escape(key)}"]`)) continue;
+      const added = [...record.addedNodes].find((n) => n.nodeType === Node.ELEMENT_NODE && n.isConnected && !n.dataset.abKey && !n.closest(".abe-toolbar"));
+      const near = added || followingElement(record.previousSibling, record.target);
+      if (near && !near.dataset.abKey && !/^(SCRIPT|STYLE|SECTION)$/.test(near.tagName) && !String(near.className).startsWith("abe-")) {
+        near.dataset.abKey = key;
+      }
+    }
+    if (lost.length) renderGrips();
+  });
+  swapWatch.observe(document.body, { childList: true, subtree: true });
+}
+
+/** The first element after a node (or first in the parent, when there's none before it). */
+function followingElement(before, parent) {
+  let el = before ? before.nextSibling : parent?.firstChild;
+  while (el && el.nodeType !== Node.ELEMENT_NODE) el = el.nextSibling;
+  return el && el.isConnected ? el : null;
 }
 
 // ----- Events ----------------------------------------------------------------------------------------

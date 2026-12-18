@@ -67,6 +67,7 @@ export function createPreviewEdit(app) {
     history: { where: "", done: [], undone: [] }, // changes saved, for undo and redo: { path, before, after, group, at }
     undoing: false,
     updating: 0, // undos and redos saved whose page is still being built
+    addingTool: false, // a tool added and not yet saved and built: another waits until it is
     flushes: new Map(), // id -> resolve, for pages asked to finish what's being typed
   };
 
@@ -473,7 +474,19 @@ export function createPreviewEdit(app) {
     // A tool from the Tools tab ("tool:a-quiz"): its example block, and the chapter's _$_import line to turn it on.
     const tool = typeof kind === "string" && kind.startsWith("tool:") ? (await toolList()).find((t) => t.id === kind.slice(5)) : null;
     const starter = tool ? tool.example.trim() : STARTERS[kind];
-    const putBack = () => tell({ type: "ab-put-back", key, what: "insert" });
+    const putBack = () => {
+      tell({ type: "ab-put-back", key, what: "insert" });
+      if (tool) toolDone();
+    };
+    // One tool at a time: the next waits until this one is saved and built (the Tool menu is off meanwhile).
+    if (tool && s.addingTool) {
+      tell({ type: "ab-put-back", key, what: "insert" });
+      return fail("Wait a moment: the tool you just added is still getting ready.");
+    }
+    if (tool) {
+      s.addingTool = true;
+      renderBar();
+    }
     if (!after || !starter || typeof key !== "string") return putBack();
     const anchor = placeAfter(after);
     if (!anchor) return putBack();
@@ -515,7 +528,14 @@ export function createPreviewEdit(app) {
     // from the chapter as the preview has it with this change in.
     const building = buildInBackground(tool.title, { path, edit });
     tell({ type: "ab-inserted", key, html });
-    building?.show(key);
+    if (!building) return toolDone();
+    building.show(key);
+    building.done.finally(toolDone);
+  }
+
+  function toolDone() {
+    s.addingTool = false;
+    renderBar();
   }
 
   /**
@@ -543,6 +563,7 @@ export function createPreviewEdit(app) {
         render();
       });
     return {
+      done,
       show(key) {
         tell({ type: "ab-tool-waiting", key, on: true });
         done.finally(() => tell({ type: "ab-tool-waiting", key, on: false }));
@@ -824,6 +845,10 @@ export function createPreviewEdit(app) {
     bar.querySelector('[data-command="redo"]').disabled = !ready || !s.history.undone.length;
     const type = $("edit-callout-type");
     type.disabled = !t?.callout;
+    $("edit-tool").disabled = s.addingTool;
+    $("edit-tool-label").title = s.addingTool
+      ? "Getting the tool you just added ready: you can add another when it's done"
+      : "An interactive tool, such as a quiz or a code editor (see the Tools tab)";
     type.value = t?.callout || "";
     bar.title = t?.title
       ? "New things go under the chapter's title"
