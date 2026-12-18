@@ -95,6 +95,8 @@ export function createPreviewEdit(app) {
       s.page = String(data.page || "");
       tell({ type: "ab-mode", on: s.on, restore: s.restore });
       s.restore = false;
+      // Which blocks are tools, so the page treats each as one block (a click anywhere in it picks the whole tool).
+      toolList().then((list) => tell({ type: "ab-tools", selector: toolSelector(list) }));
     }
     if (data.type === "ab-flushed") s.flushes.get(data.id)?.();
     if (data.type === "ab-copy-image" && data.blob instanceof Blob && data.blob.type === "image/png") {
@@ -577,6 +579,12 @@ export function createPreviewEdit(app) {
   async function toolList() {
     tools ??= Promise.resolve(app.tools?.() ?? []).catch(() => []);
     return tools;
+  }
+
+  /** A CSS selector for the page's tool blocks: a fence's <pre> (or the div around it), or a div, by its class. */
+  function toolSelector(list) {
+    const names = list.map((t) => t.block?.name).filter((n) => typeof n === "string" && /^[\w-]+$/.test(n));
+    return names.flatMap((n) => [`.${n}`, `:has(> pre.${n})`]).join(", ");
   }
 
   let toolMenu = false;
