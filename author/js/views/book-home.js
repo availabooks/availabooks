@@ -72,6 +72,7 @@ export function forgetDrafts(repo) {
  * @param {() => string | null} app.login - The signed-in GitHub account: whose draft is "yours".
  * @param {ReturnType<import("./drafts.js").createDraftFlow>} app.drafts - The author's draft: ready to edit, and adding it.
  * @param {(branch: string) => void} app.addDraft - "Add it to the manuscript", for the author's draft.
+ * @param {(branch: string) => void} [app.shareDraft] - "Share a draft preview": the draft on the author's cloud, for co-authors.
  * @param {(tab: string) => void} app.tab
  * @param {(facts: object) => void} [app.onFacts] - What the overview learned, such as the book's title.
  */
@@ -274,6 +275,7 @@ export function createBookHome(app) {
       actions.append(
         button("Preview your draft", () => app.preview(draft.name)),
         button("Add it to the manuscript", () => app.addDraft(draft.name), "secondary"),
+        ...(app.shareDraft ? [button("Share a draft preview", () => app.shareDraft(draft.name), "secondary")] : []),
         link("See exactly what changed ↗", `https://github.com/${repo}/compare/${MANUSCRIPT_BRANCH}...${encodeURIComponent(draft.name)}`),
       );
     } else if (step.kind === "new-writing") {

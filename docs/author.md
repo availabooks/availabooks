@@ -87,6 +87,17 @@ merges, only these words:
   "Your draft" or "Alice's draft" (`branchLabel`); a branch that isn't a draft still shows by its own name. The
   author's AI writes only to its author's draft: the authoring package refuses every other branch.
 - **Any branch can be previewed.** Preview isn't limited to drafts or the manuscript.
+- **A draft preview** is a draft shared for review: **Share a draft preview** (in Edit and Preview, and on the
+  overview's "Your draft has new writing") builds the branch as it's saved now and puts it on a public website in
+  the author's own useMyCloud hub, at `https://site-<book>-<branch>.<their-subdomain>.workers.dev`
+  (`js/draft-preview.js`, `js/views/draft-preview-card.js`). The author sends the link to co-authors, who read it
+  before the draft is added to the manuscript, with no GitHub account and no availabooks.org address. Each branch
+  keeps its own website, so sharing again ("Update the draft preview", offered once the draft has new saves)
+  keeps the link; the hub takes only the files it doesn't have. It's built like the live preview but without its
+  editing marks, the check's problems don't stop it, and its `robots.txt` asks search engines to stay out. Once
+  the draft is added, the card says so and offers Stop sharing, which deletes the website. Where it is is kept in
+  Author Tools' store in the author's cloud (`draft-preview.<owner>~<repo>~<branch>`). A review's pull request
+  (`addToManuscript` with `review`) links it (`previewUrl`).
 - **Add my changes to the manuscript** (`addToManuscript`) first brings the manuscript into the draft, then moves
   the manuscript forward to the draft's head. Afterwards the draft and the manuscript are the same commit, so
   "one draft per author" holds forever with no branch to reset. A book can ask for review instead: the same step
@@ -191,6 +202,12 @@ Tools keeps the guide current. Adding to the manuscript is the author's button, 
   first-party and its service worker and storage work in the frame, Safari included. Browsers keep a frame's storage
   apart from a tab's (Safari even on the same site), so "Open in a new tab" sends the tab its own copy, with a
   MessagePort, and the tab drops its link to Author Tools before the book loads.
+- **The live preview is the author's; a draft preview is for others (decided 17 Dec 2026).** The preview frame
+  stays on preview.availabooks.org: it is built in the author's browser and handed over with no upload, so it's
+  fast, but nobody else can open it. When co-authors should read a draft, the author shares it as a draft preview
+  on their own cloud. Many books written with Author Tools will never be AvailaBooks titles, so what others read
+  of them isn't at an availabooks.org address; the cloud is the author's, as for books they publish themselves.
+  The review copy on GitHub Pages stays what it was: the manuscript, after Stage.
 - **A book says it's a book.** A repository is listed when its `config.json` has a numeric top-level
   `"availabooksVersion"` (now `1`), not merely a `config.json`. The number leaves room to change the format later.
 - **The clip list comes from the build, and only the manuscript is narrated.** Clip ids are hashes of the words, so
@@ -306,6 +323,7 @@ Tools keeps the guide current. Adding to the manuscript is the author's button, 
 | 17 Dec | **The AI can read the page itself.** `current_view` with `html: true` (package 0.10.0) returns Author Tools' page as HTML as the author sees it (hidden tabs and closed dialogs left out), 30,000 characters at a time, or with `selector` (0.11.0) just the parts a CSS selector picks (`js/page-html.js`), so the AI can read what `current_view`'s summary leaves out, such as the Narration Helper's card that the extension adds to the Narration tab. Scripts, styles, SVG drawings, data: URLs and private fields' values are left out; the book preview's frame isn't included |
 | 17 Dec | **Revoicer and HyperVoice.** The Narration Helper (1.2.0) makes clips with Revoicer (revoicer.app) and HyperVoice (taskagi.net's HyperVoice Studio) as well as VoiceWave, each from the author's own logged-in tab on its site (`narration-helper/background/revoicer.js`, `hypervoice.js`, on `site.js`). The voice chooser's provider switch shows them; voices are saved as `revoicer:<id>` and `hypervoice:<id>`. Neither has a public API: their requests were captured from DevTools |
 | 17 Dec | **Choose voices: service first.** The voice chooser starts with a "Voice service" switch, one button per service the helper reaches (with its voice count once listed), opening on the service of the voice in use. The list below is that service's. A language filter appears when the service gives each voice's language (Revoicer, HyperVoice), set to English when there is one. It replaces a small unlabeled dropdown that was easy to miss |
+| 17 Dec | **Draft previews.** Share a draft preview (Edit and Preview, and the overview's draft step) puts the draft, as saved now, on a public website in the author's own cloud for co-authors to read before it's added to the manuscript. One website per branch, so the link stays the same; the card says when the draft has new saves (Update the draft preview) or has been added (Stop sharing). The live preview stays on preview.availabooks.org |
 
 ## Open questions
 

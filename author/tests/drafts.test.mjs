@@ -141,10 +141,10 @@ export function fakeRepo() {
     async tagsStartingWith(_repo, prefix) {
       return [...refs].filter(([k]) => k.startsWith(`tags/${prefix}`)).map(([k, sha]) => ({ name: k.slice(5), sha }));
     },
-    async openPull(_repo, { head, base, title }) {
+    async openPull(_repo, { head, base, title, body }) {
       const open = pulls.find((p) => p.head === head && p.base === base);
       if (open) return { number: open.number, url: open.url, created: false };
-      const pull = { number: pulls.length + 1, head, base, title, url: `https://github.com/alice/book/pull/${pulls.length + 1}` };
+      const pull = { number: pulls.length + 1, head, base, title, body, url: `https://github.com/alice/book/pull/${pulls.length + 1}` };
       pulls.push(pull);
       return { number: pull.number, url: pull.url, created: true };
     },
@@ -310,10 +310,12 @@ test("a book that asks for review opens one pull request per draft instead of ad
   await ensureDraft(gh, "alice/book", "bob");
   save("draft-bob", { "chapters/02.md": "# Two (Bob)" });
   const manuscript = refs.get("heads/manuscript");
-  const first = await addToManuscript(gh, "alice/book", "draft-bob", { review: true, label: "Bob’s draft" });
+  const previewUrl = "https://site-book-draft-bob.bob.workers.dev/";
+  const first = await addToManuscript(gh, "alice/book", "draft-bob", { review: true, label: "Bob’s draft", previewUrl });
   assert.equal(first.status, "review");
   assert.equal(first.pull.created, true);
   assert.equal(pulls[0].title, "Add Bob’s draft to the manuscript");
+  assert.ok(pulls[0].body.includes(previewUrl), "the draft preview is linked for the reviewer");
   assert.equal(refs.get("heads/manuscript"), manuscript, "the manuscript waits for the owner");
   const again = await addToManuscript(gh, "alice/book", "draft-bob", { review: true });
   assert.equal(again.pull.created, false);

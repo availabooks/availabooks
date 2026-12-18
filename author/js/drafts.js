@@ -192,11 +192,12 @@ export async function syncDraft(gh, repo, branch, { choices = {}, label = branch
  * Adds a draft's writing to the manuscript: brings the manuscript into the draft (stopping at conflicts), then moves
  * the manuscript up to the draft. With review, opens (or finds) a pull request instead, for the book's owner to
  * approve on GitHub.
- * @param {{ review?: boolean, choices?: Record<string, "mine" | "theirs">, label?: string, title?: string }} [options]
+ * @param {{ review?: boolean, choices?: Record<string, "mine" | "theirs">, label?: string, title?: string, previewUrl?: string }} [options]
+ *   previewUrl: the draft's draft preview (js/draft-preview.js), linked in a review's pull request.
  * @returns {Promise<{ status: "nothing-new" | "added" | "review" | "conflict", commit?: string, files?: string[],
  *   conflicts?: string[], pull?: { number: number, url: string, created: boolean } }>}
  */
-export async function addToManuscript(gh, repo, branch, { review = false, choices = {}, label = branch, title } = {}) {
+export async function addToManuscript(gh, repo, branch, { review = false, choices = {}, label = branch, title, previewUrl } = {}) {
   if (branch === MANUSCRIPT_BRANCH) throw new DraftError("That's the manuscript already.");
   for (let attempt = 1; ; attempt++) {
     const synced = await syncDraft(gh, repo, branch, { choices, label });
@@ -209,7 +210,9 @@ export async function addToManuscript(gh, repo, branch, { review = false, choice
         head: branch,
         base: MANUSCRIPT_BRANCH,
         title: title || `Add ${label} to the manuscript`,
-        body: "Opened by Author Tools. Merging it adds this draft's writing to the manuscript.",
+        body:
+          "Opened by Author Tools. Merging it adds this draft's writing to the manuscript." +
+          (previewUrl ? `\n\nRead the draft as readers will see it: ${previewUrl}` : ""),
       });
       return { status: "review", pull, files };
     }

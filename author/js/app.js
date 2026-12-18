@@ -241,6 +241,12 @@ const home = createBookHome({
     if (!useBranch(branch)) return;
     goTab("preview");
   },
+  // A draft preview: the draft on a website in the author's cloud, for co-authors. Opens the card beside its preview.
+  shareDraft(branch) {
+    if (!useBranch(branch)) return;
+    goTab("preview");
+    preview.openShare();
+  },
   publish() {
     if (!useBranch(MANUSCRIPT_BRANCH)) return;
     goTab("publish");
@@ -288,6 +294,10 @@ const preview = createPreviewView({
   publish: () => goTab("publish"),
   login: () => state.user?.login || null,
   drafts: draftFlow,
+  vault: () => vault,
+  // Connects the cloud again with the "websites" scope (keeping the others); the hub's window opens from the click.
+  allowWebsites: () => vault.connect(vault.lastHub, { websites: true }),
+  hubUrl: () => vault.mcpUrl.replace(/\/mcp$/, ""),
 });
 
 const publishView = createPublishView({
