@@ -1534,7 +1534,8 @@ function makePrompt(evt, props) {
 /**
  * Opens or closes the account menu under the avatar in the page header.
  * Signed out: "Save your progress", by signing in with Google (Teather keeps
- * it in the reader's Google Drive) or connecting their own useMyCloud.
+ * it in the reader's Google Drive), connecting their own useMyCloud, or
+ * setting one up without leaving the book (showCloudSetup).
  * Signed in: where their progress is saved, and Sign out.
  */
 function handleLogin() {
@@ -1572,6 +1573,7 @@ function handleLogin() {
         : [
             { label: "Sign in with Google", icon: "login", onclick: () => signInReader("teather") },
             { label: "Sign in with useMyCloud", icon: "cloud", keepOpen: true, onclick: () => showCloudForm(menu) },
+            { label: "Set up a free cloud", icon: "add_circle", onclick: showCloudSetup },
             { label: "About AvailaBooks", icon: "public", href: "https://availabooks.org/", divided: true },
         ]
     for (const item of items) {
@@ -1673,10 +1675,56 @@ function showCloudForm(menu) {
 }
 
 /**
+ * Sets up a useMyCloud cloud for a reader who has none, in a dialog over the
+ * book: useMyCloud's setup runs in a frame inside it (only Cloudflare's
+ * permission opens a window), then the reader makes their Cloud Key and the
+ * book is connected. Closing the dialog stops it.
+ */
+function showCloudSetup() {
+    closeAccountMenu()
+    if (!window.readerStore) { return }
+    const dialog = document.createElement("dialog")
+    dialog.className = "cloud-setup-dialog"
+    dialog.setAttribute("aria-labelledby", "cloud-setup-title")
+    const close = document.createElement("button")
+    close.type = "button"
+    close.className = "cloud-setup-close"
+    close.setAttribute("aria-label", "Close")
+    const closeIcon = document.createElement("span")
+    closeIcon.className = "material-symbols-outlined"
+    closeIcon.setAttribute("aria-hidden", "true")
+    closeIcon.textContent = "close"
+    close.append(closeIcon)
+    close.addEventListener("click", () => dialog.close())
+    const title = document.createElement("h2")
+    title.id = "cloud-setup-title"
+    title.className = "cloud-setup-title"
+    title.textContent = "Set up your free cloud"
+    const intro = document.createElement("p")
+    intro.className = "cloud-setup-intro"
+    intro.textContent = "Your progress will be saved in a cloud of your own, on a free Cloudflare account, and you can use it on all your devices. AvailaBooks never sees it. It takes about five minutes."
+    const note = document.createElement("p")
+    note.className = "cloud-setup-note"
+    note.textContent = "Cloudflare will ask you to approve UseMyCloud, the free service that sets up your cloud. AvailaBooks never sees your Cloudflare account."
+    const slot = document.createElement("div")
+    slot.className = "cloud-setup-frame"
+    dialog.append(close, title, intro, note, slot)
+    // Taking the dialog off the page takes the setup with it, which stops it.
+    dialog.addEventListener("close", () => dialog.remove())
+    document.body.append(dialog)
+    dialog.showModal()
+    void signInReader("usemycloud", { setupInto: slot }).then(() => {
+        if (dialog.open) { dialog.close() }
+    })
+}
+
+/**
  * Signs in to the reader store. Call it from a click or submit: it opens the
  * provider's window.
  * @param {"teather" | "usemycloud"} provider - Where the reader's data goes.
- * @param {{ hub?: string }} [options] - For useMyCloud, the cloud's name or address.
+ * @param {{ hub?: string, setupInto?: HTMLElement }} [options] - For useMyCloud, the
+ *   cloud's name or address, or an element to set up a new cloud in.
+ * @returns {Promise<boolean>} Whether the reader is now signed in.
  */
 async function signInReader(provider, options) {
     try {
@@ -1685,12 +1733,14 @@ async function signInReader(provider, options) {
         showToast(provider === "usemycloud"
             ? "Connected. Your progress now saves in your cloud."
             : "Signed in. Your progress now saves in your Google Drive.", "success")
+        return true
     } catch (error) {
-        if (error && error.code === "cancelled") {
-            return
+        if (error && (error.code === "cancelled" || error.code === "setup_cancelled")) {
+            return false
         }
         console.warn("signInReader:", error)
         showToast((error && error.message) || "Couldn't sign in. Please try again.", "error")
+        return false
     }
 }
 
