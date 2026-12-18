@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clipsInTree, planSync, syncedClips } from "../scripts/audio.mjs";
+import { batches, clipsInTree, clipUrls, planSync, replacedClips, syncedClips } from "../scripts/audio.mjs";
 
 const map = (entries) => new Map(Object.entries(entries));
 
@@ -35,4 +35,16 @@ test("clipsInTree finds clip files and ignores everything else", () => {
     "",
   ].join("\n");
   assert.deepEqual(clipsInTree(tree), map({ d7doh2: "aaa111", "8oiidb-2": "bbb222" }));
+});
+
+test("replacedClips: re-recordings the cache may hold, not new clips", () => {
+  const copied = new Map([["aaaa", "1"], ["bbbb", null]]);
+  assert.deepEqual(replacedClips(copied, ["aaaa", "bbbb", "cccc"]), ["aaaa", "bbbb"]);
+  assert.deepEqual(replacedClips(new Map(), ["cccc"]), []);
+});
+
+test("clipUrls are the addresses readers load, and batches keep purges to 30 URLs", () => {
+  assert.deepEqual(clipUrls("interpretation", ["pdq5g4"]), ["https://audio.availabooks.org/audio/interpretation/pdq5g4.mp3"]);
+  const runs = batches(Array.from({ length: 65 }, (_, i) => i), 30);
+  assert.deepEqual(runs.map((run) => run.length), [30, 30, 5]);
 });

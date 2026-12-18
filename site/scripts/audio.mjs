@@ -6,7 +6,13 @@
 // blob sha), so no bucket listing is needed.
 // A book with no audio branch is left alone.
 //
+// Cloudflare's cache in front of audio.availabooks.org keeps a clip it has served, so a re-recorded clip is
+// also cleared from it (purge by URL), or readers keep hearing the old recording from the cache. Clearing
+// needs the token to have Zone > Cache Purge on availabooks.org; without it the run says which clips to clear
+// by hand, and doesn't fail.
+//
 //   node scripts/audio.mjs [--only <slug>]
+//   node scripts/audio.mjs --purge <slug>/<id> | <slug> ...   (clear clips, or all of a book's, from the cache)
 //
 // CLOUDFLARE_API_TOKEN  a token with Workers R2 Storage: Edit on the account
 // CLOUDFLARE_ACCOUNT_ID the account that owns the bucket
@@ -23,6 +29,10 @@ const SITE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 const API = "https://api.cloudflare.com/client/v4";
 const CLIP_NAME = /^([0-9a-z]{4,12}(?:-[0-9]+)?)\.mp3$/;
 const CONCURRENCY = 8;
+const CLIP_ORIGIN = "https://audio.availabooks.org";
+const ZONE = "availabooks.org";
+// Cloudflare takes up to 30 URLs in one purge request on every plan.
+const PURGE_BATCH = 30;
 // A clip id hashes the paragraph's text, not the recording, so re-recording a paragraph replaces
 // the file under the same name. An hour's cache keeps the player's preload useful and lets a new
 // recording reach readers within the hour.
@@ -70,6 +80,28 @@ export function clipsInTree(text) {
     if (name) clips.set(name[1], match[1]);
   }
   return clips;
+}
+
+/**
+ * The clips an upload replaces: ones the bucket already had (so Cloudflare's cache may hold the old
+ * recording), as opposed to new ones.
+ * @param {Map<string, string|null>} copied - What the bucket had before the upload.
+ * @param {string[]} upload
+ */
+export function replacedClips(copied, upload) {
+  return upload.filter((id) => copied.has(id));
+}
+
+/** The addresses readers load clips from. */
+export function clipUrls(slug, ids) {
+  return ids.map((id) => `${CLIP_ORIGIN}/audio/${slug}/${id}.mp3`);
+}
+
+/** Splits a list into runs of at most size. */
+export function batches(items, size) {
+  const out = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
 }
 
 /** Clip ids and blob shas in a checked-out audio branch. */
@@ -136,6 +168,40 @@ function bucketClient({ token, accountId, bucket }) {
   };
 }
 
+/** Clears URLs from Cloudflare's cache for the availabooks.org zone. */
+function cacheClient({ token }) {
+  let zoneId = null;
+  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+
+  async function zone() {
+    if (zoneId) return zoneId;
+    const response = await fetch(`${API}/zones?name=${ZONE}`, { headers });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok || !body.result?.[0]?.id) {
+      throw new Error(`Couldn't find the ${ZONE} zone (HTTP ${response.status}${body.errors?.[0] ? `: ${body.errors[0].message}` : ""})`);
+    }
+    zoneId = body.result[0].id;
+    return zoneId;
+  }
+
+  return {
+    async purge(urls) {
+      for (const files of batches(urls, PURGE_BATCH)) {
+        for (let attempt = 1; ; attempt++) {
+          const response = await fetch(`${API}/zones/${await zone()}/purge_cache`, { method: "POST", headers, body: JSON.stringify({ files }) });
+          if (response.ok) break;
+          const retry = response.status === 429 || response.status >= 500;
+          if (!retry || attempt >= 4) {
+            const text = (await response.text()).slice(0, 500);
+            throw new Error(`Purging the cache: HTTP ${response.status} ${text}`);
+          }
+          await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
+        }
+      }
+    },
+  };
+}
+
 async function eachLimited(items, limit, fn) {
   let next = 0;
   async function worker() {
@@ -148,7 +214,7 @@ async function eachLimited(items, limit, fn) {
 }
 
 /** Brings one book's clips in the bucket in line with its audio branch. */
-async function syncBook(book, bucket, workDir) {
+async function syncBook(book, bucket, cache, workDir) {
   const dir = path.join(workDir, book.slug);
   if (!checkOutAudio(book.repository, dir)) {
     log(`${book.slug}: no audio branch, nothing to copy`);
@@ -159,7 +225,8 @@ async function syncBook(book, bucket, workDir) {
   const copied = syncedClips(await bucket.getJson(listKey));
   const wanted = clipsIn(dir);
   const { upload, remove } = planSync(copied, wanted);
-  log(`${book.slug}: ${copied.size} clip(s) in R2, ${upload.length} to upload, ${remove.length} to delete`);
+  const replaced = replacedClips(copied, upload);
+  log(`${book.slug}: ${copied.size} clip(s) in R2, ${upload.length} to upload (${replaced.length} re-recorded), ${remove.length} to delete`);
 
   // The list is saved even when an upload fails, so the next run picks up where this one stopped.
   const save = () => {
@@ -182,6 +249,37 @@ async function syncBook(book, bucket, workDir) {
     if (upload.length || remove.length) await save();
   }
   log(`${book.slug}: ${copied.size} clip(s) in R2`);
+  // Readers would keep hearing the old recording from Cloudflare's cache until it expires.
+  if (replaced.length) await clearFromCache(cache, book.slug, replaced);
+}
+
+/** Clears re-recorded clips from the cache; a failure is a warning naming what to clear by hand. */
+async function clearFromCache(cache, slug, ids) {
+  try {
+    await cache.purge(clipUrls(slug, ids));
+    log(`${slug}: cleared ${ids.length} re-recorded clip(s) from Cloudflare's cache`);
+  } catch (error) {
+    log(`::warning::${slug}: couldn't clear ${ids.length} re-recorded clip(s) from Cloudflare's cache (${error.message}). ` +
+      `Readers may hear the old recordings until it expires. Clear them with: node scripts/audio.mjs --purge ${ids.map((id) => `${slug}/${id}`).join(" ")}`);
+  }
+}
+
+/** --purge: clears the named clips (<slug>/<id>), or every clip of a book (<slug>), from the cache. */
+async function purge(targets, bucket, cache) {
+  const urls = [];
+  for (const target of targets) {
+    const [slug, id] = target.split("/");
+    if (!/^[a-z0-9-]+$/i.test(slug || "")) throw new Error(`Not a book or clip: ${target}`);
+    if (id) {
+      if (!CLIP_NAME.test(`${id}.mp3`)) throw new Error(`Not a clip id: ${target}`);
+      urls.push(...clipUrls(slug, [id]));
+    } else {
+      const copied = syncedClips(await bucket.getJson(`audio/${slug}/_synced.json`));
+      urls.push(...clipUrls(slug, [...copied.keys()]));
+    }
+  }
+  await cache.purge(urls);
+  log(`Cleared ${urls.length} clip(s) from Cloudflare's cache.`);
 }
 
 async function main(argv) {
@@ -190,6 +288,8 @@ async function main(argv) {
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
   if (!token || !accountId) throw new Error("Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.");
   const bucket = bucketClient({ token, accountId, bucket: process.env.R2_AUDIO_BUCKET || "availabooks-audio" });
+  const cache = cacheClient({ token });
+  if (argv[0] === "--purge") return purge(argv.slice(1).filter(Boolean), bucket, cache);
   const workDir = path.join(SITE_ROOT, ".work", "audio");
   fs.mkdirSync(workDir, { recursive: true });
   let failed = 0;
@@ -198,7 +298,7 @@ async function main(argv) {
   for (const book of books) {
     if (only && book.slug !== only) continue;
     try {
-      await syncBook(book, bucket, workDir);
+      await syncBook(book, bucket, cache, workDir);
     } catch (error) {
       failed += 1;
       log(`${book.slug}: ${error.message}`);
