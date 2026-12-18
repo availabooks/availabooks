@@ -1,20 +1,38 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { test } from "node:test";
-import { clipIdsIn, planSync } from "../scripts/audio.mjs";
+import { clipsInTree, planSync, syncedClips } from "../scripts/audio.mjs";
+
+const map = (entries) => new Map(Object.entries(entries));
 
 test("planSync uploads what's new and deletes what the branch dropped", () => {
-  assert.deepEqual(planSync(["aaaa", "bbbb"], ["bbbb", "cccc", "dddd"]), { upload: ["cccc", "dddd"], remove: ["aaaa"] });
-  assert.deepEqual(planSync([], ["d7doh2"]), { upload: ["d7doh2"], remove: [] });
-  assert.deepEqual(planSync(["d7doh2"], ["d7doh2"]), { upload: [], remove: [] });
+  assert.deepEqual(planSync(map({ aaaa: "1", bbbb: "2" }), map({ bbbb: "2", cccc: "3", dddd: "4" })), {
+    upload: ["cccc", "dddd"],
+    remove: ["aaaa"],
+  });
+  assert.deepEqual(planSync(new Map(), map({ d7doh2: "1" })), { upload: ["d7doh2"], remove: [] });
+  assert.deepEqual(planSync(map({ d7doh2: "1" }), map({ d7doh2: "1" })), { upload: [], remove: [] });
 });
 
-test("clipIdsIn finds clip files and ignores everything else", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "site-audio-"));
-  for (const name of ["d7doh2.mp3", "8oiidb-2.mp3", "clips.json", "README.md", "Bad.mp3", "x.mp3"]) {
-    fs.writeFileSync(path.join(dir, name), "");
-  }
-  assert.deepEqual(clipIdsIn(dir).sort(), ["8oiidb-2", "d7doh2"]);
+test("planSync uploads a re-recorded clip, whose id stays the same", () => {
+  assert.deepEqual(planSync(map({ d7doh2: "old" }), map({ d7doh2: "new" })), { upload: ["d7doh2"], remove: [] });
+});
+
+test("syncedClips reads both list formats; the old one uploads every clip again", () => {
+  assert.deepEqual(syncedClips({ clips: ["aaaa"] }), new Map([["aaaa", null]]));
+  assert.deepEqual(syncedClips({ clips: { aaaa: "1" } }), map({ aaaa: "1" }));
+  assert.deepEqual(syncedClips(null), new Map());
+  assert.deepEqual(planSync(syncedClips({ clips: ["aaaa"] }), map({ aaaa: "1" })).upload, ["aaaa"]);
+});
+
+test("clipsInTree finds clip files and ignores everything else", () => {
+  const tree = [
+    "100644 blob aaa111\td7doh2.mp3",
+    "100644 blob bbb222\t8oiidb-2.mp3",
+    "100644 blob ccc333\tclips.json",
+    "100644 blob ddd444\tBad.mp3",
+    "100644 blob eee555\tx.mp3",
+    "040000 tree fff666\tsub.mp3",
+    "",
+  ].join("\n");
+  assert.deepEqual(clipsInTree(tree), map({ d7doh2: "aaa111", "8oiidb-2": "bbb222" }));
 });

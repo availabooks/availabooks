@@ -175,7 +175,7 @@
     }
 
     // Fetches the clip after i ahead of time, so the next part of a long
-    // paragraph starts without a pause. Clips are served as immutable, so
+    // paragraph starts without a pause. Clips are cached for an hour, so
     // the browser keeps this copy for when the player asks for it.
     const preloader = new Audio()
     preloader.preload = "auto"
