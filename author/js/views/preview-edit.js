@@ -66,6 +66,9 @@ export function createPreviewEdit(app) {
     changing: Promise.resolve(), // the typed change being worked out
     history: { where: "", done: [], undone: [] }, // changes saved, for undo and redo: { path, before, after, group, at }
     undoing: false,
+    updating: 0, // undos and redos saved whose page is still being built
+    stepping: "", // "undo" or "redo": one under way, until the page shows it (another waits)
+    addingTool: false, // a tool added and not yet saved and built: another waits until it is
     flushes: new Map(), // id -> resolve, for pages asked to finish what's being typed
   };
 
@@ -93,6 +96,9 @@ export function createPreviewEdit(app) {
       s.page = String(data.page || "");
       tell({ type: "ab-mode", on: s.on, restore: s.restore });
       s.restore = false;
+      if (s.stepping) tell({ type: "ab-updating", on: true, text: s.stepping === "redo" ? "Redoing your change…" : "Undoing your change…" });
+      // Which blocks are tools, so the page treats each as one block (a click anywhere in it picks the whole tool).
+      toolList().then((list) => tell({ type: "ab-tools", selector: toolSelector(list) }));
     }
     if (data.type === "ab-flushed") s.flushes.get(data.id)?.();
     if (data.type === "ab-copy-image" && data.blob instanceof Blob && data.blob.type === "image/png") {
@@ -472,7 +478,19 @@ export function createPreviewEdit(app) {
     // A tool from the Tools tab ("tool:a-quiz"): its example block, and the chapter's _$_import line to turn it on.
     const tool = typeof kind === "string" && kind.startsWith("tool:") ? (await toolList()).find((t) => t.id === kind.slice(5)) : null;
     const starter = tool ? tool.example.trim() : STARTERS[kind];
-    const putBack = () => tell({ type: "ab-put-back", key, what: "insert" });
+    const putBack = () => {
+      tell({ type: "ab-put-back", key, what: "insert" });
+      if (tool) toolDone();
+    };
+    // One tool at a time: the next waits until this one is saved and built (the Tool menu is off meanwhile).
+    if (tool && s.addingTool) {
+      tell({ type: "ab-put-back", key, what: "insert" });
+      return fail("Wait a moment: the tool you just added is still getting ready.");
+    }
+    if (tool) {
+      s.addingTool = true;
+      renderBar();
+    }
     if (!after || !starter || typeof key !== "string") return putBack();
     const anchor = placeAfter(after);
     if (!anchor) return putBack();
@@ -504,15 +522,24 @@ export function createPreviewEdit(app) {
           const id = key + b.id.slice(1);
           s.added.set(id, { path, block: { id, text: b.text, start: start + b.start, ...(b.id === "0" ? { inside } : {}) } });
         }
-        tell({ type: "ab-inserted", key, html });
-        // A tool needs the page built again to work. The page stays as it is, editable, with a loading sign on the new
-        // block, and is replaced when the build is done.
-        if (building) building.show(key);
+        if (!tool) tell({ type: "ab-inserted", key, html });
       },
       failed: putBack,
     });
-    // The build starts now, from the chapter as the preview has it with this change in, while the change saves.
-    const building = tool ? buildInBackground(tool.title, { path, edit }) : null;
+    if (!tool) return;
+    // A tool shows in the page at once, while it saves; it works once the page is built again, so the page stays as it
+    // is, editable, with a loading sign on the new block, and is replaced when the build is done. The build starts now,
+    // from the chapter as the preview has it with this change in.
+    const building = buildInBackground(tool.title, { path, edit });
+    tell({ type: "ab-inserted", key, html });
+    if (!building) return toolDone();
+    building.show(key);
+    building.done.finally(toolDone);
+  }
+
+  function toolDone() {
+    s.addingTool = false;
+    renderBar();
   }
 
   /**
@@ -520,14 +547,27 @@ export function createPreviewEdit(app) {
    * the change saves), and the new page is swapped in once it's saved. `show(key)` puts a loading sign on the block
    * meanwhile.
    */
-  function buildInBackground(title, change = null) {
+  function buildInBackground(title, change = null, { updating = false } = {}) {
     if (!app.rebuildInBackground) return null;
     const built = app.built();
     const was = change && built?.texts[change.path];
     const out = typeof was === "string" ? change.edit(was) : null;
     const local = out && !out.conflict ? { path: change.path, text: out.text } : null;
-    const done = app.rebuildInBackground({ local }).catch((err) => fail(`Couldn't get the ${title} ready to try: ${err.message}`));
+    // With `updating`, the bar says the page is being updated meanwhile (an undo, which shows nothing until then).
+    if (updating) {
+      s.updating++;
+      render();
+    }
+    const done = app
+      .rebuildInBackground({ local })
+      .catch((err) => fail(updating ? `Couldn't show the ${title}: ${err.message}` : `Couldn't get the ${title} ready to try: ${err.message}`))
+      .finally(() => {
+        if (!updating) return;
+        s.updating--;
+        render();
+      });
     return {
+      done,
       show(key) {
         tell({ type: "ab-tool-waiting", key, on: true });
         done.finally(() => tell({ type: "ab-tool-waiting", key, on: false }));
@@ -541,6 +581,12 @@ export function createPreviewEdit(app) {
   async function toolList() {
     tools ??= Promise.resolve(app.tools?.() ?? []).catch(() => []);
     return tools;
+  }
+
+  /** A CSS selector for the page's tool blocks: a fence's <pre> (or the div around it), or a div, by its class. */
+  function toolSelector(list) {
+    const names = list.map((t) => t.block?.name).filter((n) => typeof n === "string" && /^[\w-]+$/.test(n));
+    return names.flatMap((n) => [`.${n}`, `:has(> pre.${n})`]).join(", ");
   }
 
   let toolMenu = false;
@@ -582,6 +628,22 @@ export function createPreviewEdit(app) {
       },
       failed: putBack,
     });
+    // A tool can leave things on the page that aren't in its block (what it drew beside it, or moved elsewhere): the
+    // page is built again in the background, from the chapter with the tool taken out, so what's shown is what's saved.
+    deletedTools(real).then((tool) => {
+      if (tool) buildInBackground(tool.title, { path, edit: (latest) => removeBlocks(latest, real.map((f) => f.block)) });
+    });
+  }
+
+  /** The first tool among blocks being deleted (or in them), if any. */
+  async function deletedTools(found) {
+    if (!app.rebuildInBackground) return null;
+    const list = await toolList();
+    for (const f of found) {
+      const tool = toolForBlock(list, f.block.text) || allBlocks(f.block.text).map((b) => toolForBlock(list, b.text)).find(Boolean);
+      if (tool) return tool;
+    }
+    return null;
   }
 
   function renderUndo() {
@@ -673,6 +735,9 @@ export function createPreviewEdit(app) {
       if (h.done.length > 100) h.done.shift();
     }
     h.undone = [];
+    // The note about a delete is about the last change: another change replaces it (a delete sets it again after).
+    s.undo = null;
+    renderUndo();
     renderBar();
   }
 
@@ -696,13 +761,16 @@ export function createPreviewEdit(app) {
 
   /** Undo (or redo): the last change is made the other way round, saved, and the preview built again where it was. */
   async function stepHistory(redo, { flush: ask = true } = {}) {
-    if (s.undoing || !s.on) return;
+    if (s.undoing || s.stepping || !s.on) return;
     if (!historyReady()) {
       s.history.done = [];
       s.history.undone = [];
       return renderBar();
     }
     s.undoing = true;
+    // Shown at once, until the page shows the change: an undo is saved, then the page built again, which takes a moment.
+    let shownUntil = null;
+    stepping(redo ? "redo" : "undo");
     renderBar();
     try {
       if (ask) await flush();
@@ -714,11 +782,16 @@ export function createPreviewEdit(app) {
       if (!entry) return;
       const [from, to] = redo ? [entry.before, entry.after] : [entry.after, entry.before];
       let ok = false;
+      const edit = (latest) => retarget(latest, from, to);
+      // The page is built again in the background, starting now from the chapter as the preview has it with the
+      // undo in, and swapped in (where the author was) once the undo is saved.
+      const building = app.rebuildInBackground ? buildInBackground(redo ? "redo" : "undo", { path: entry.path, edit }, { updating: true }) : null;
+      shownUntil = building?.done || null;
       await saveChange({
         path: entry.path,
         what: redo ? "redo that" : "undo that",
         message: `${redo ? "Redo" : "Undo"} a change to ${chapterOf(entry.path)} in the preview (Author Tools)`,
-        edit: (latest) => retarget(latest, from, to),
+        edit,
         history: false,
         done: () => {
           ok = true;
@@ -731,15 +804,26 @@ export function createPreviewEdit(app) {
       (redo ? h.done : h.undone).push(entry);
       s.undo = null;
       renderUndo();
-      // The page is built again from what's saved, and opens where the author was.
-      s.restore = true;
-      await app.rebuild(s.page.replace(/^\/p\/[^/]+\//, "") || null);
+      if (!building) {
+        // The page is built again from what's saved, and opens where the author was.
+        s.restore = true;
+        await app.rebuild(s.page.replace(/^\/p\/[^/]+\//, "") || null);
+      }
     } catch (err) {
       fail(`Couldn't ${redo ? "redo" : "undo"} that: ${err.message}`);
     } finally {
       s.undoing = false;
+      if (shownUntil) shownUntil.finally(() => stepping(""));
+      else stepping("");
       renderBar();
     }
+  }
+
+  /** An undo or redo under way ("undo", "redo"), or done (""): the bar's buttons and the page say so. */
+  function stepping(what) {
+    s.stepping = what;
+    tell({ type: "ab-updating", on: Boolean(what), text: what === "redo" ? "Redoing your change…" : "Undoing your change…" });
+    renderBar();
   }
 
   // ⌘Z and ⇧⌘Z (Ctrl+Z, Ctrl+Y) here, when nothing in this page is being typed in; in the preview, the page asks.
@@ -798,11 +882,21 @@ export function createPreviewEdit(app) {
     bar.querySelector('[data-command="up"]').disabled = !t?.up;
     bar.querySelector('[data-command="down"]').disabled = !t?.down;
     bar.querySelector('[data-command="delete"]').disabled = !t || t.title;
-    const ready = historyReady() && !s.undoing;
-    bar.querySelector('[data-command="undo"]').disabled = !ready || !s.history.done.length;
-    bar.querySelector('[data-command="redo"]').disabled = !ready || !s.history.undone.length;
+    const ready = historyReady() && !s.undoing && !s.stepping;
+    const undo = bar.querySelector('[data-command="undo"]');
+    const redo = bar.querySelector('[data-command="redo"]');
+    undo.disabled = !ready || !s.history.done.length;
+    redo.disabled = !ready || !s.history.undone.length;
+    undo.textContent = s.stepping === "undo" ? "↶ Undoing…" : "↶ Undo";
+    redo.textContent = s.stepping === "redo" ? "↷ Redoing…" : "↷ Redo";
+    undo.classList.toggle("is-working", s.stepping === "undo");
+    redo.classList.toggle("is-working", s.stepping === "redo");
     const type = $("edit-callout-type");
     type.disabled = !t?.callout;
+    $("edit-tool").disabled = s.addingTool;
+    $("edit-tool-label").title = s.addingTool
+      ? "Getting the tool you just added ready: you can add another when it's done"
+      : "An interactive tool, such as a quiz or a code editor (see the Tools tab)";
     type.value = t?.callout || "";
     bar.title = t?.title
       ? "New things go under the chapter's title"
@@ -937,6 +1031,7 @@ export function createPreviewEdit(app) {
     status.className = "save-state";
     status.replaceChildren();
     if (s.saving) status.textContent = "Saving…";
+    else if (s.updating) status.textContent = "Saved · updating the page…";
     else if (s.error) {
       status.classList.add("err");
       status.textContent = s.error;
@@ -974,7 +1069,8 @@ export function createPreviewEdit(app) {
       s.savedAt = null;
       s.conflict = null;
       s.target = null;
-      s.undo = null;
+      // A delete can still be undone once the page is built again (after a tool is deleted, it always is): the
+      // "Deleted … Undo" note stays while the change is still the last one to undo, here.
       renderUndo();
       renderConflict();
       render();

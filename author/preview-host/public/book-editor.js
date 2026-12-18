@@ -35,7 +35,82 @@ function tell(message) {
 
 function blockOf(node) {
   const el = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
-  return el?.closest("[data-ab-key]") || null;
+  let block = el?.closest("[data-ab-key]") || ownerOfPart(el);
+  // A tool is one block: what's in it (its own marked parts, or what it drew) picks the whole tool.
+  for (let up = block; up; up = up.parentElement?.closest("[data-ab-key]")) if (isTool(up)) block = up;
+  return block || null;
+}
+
+// ----- An undo or redo under way --------------------------------------------------------------------
+
+// Author Tools saves it, then builds the page again (which replaces this one): meanwhile the page says so, and the
+// chapter is dimmed and can't be changed.
+let updatingNote = null;
+
+function showUpdating(text) {
+  document.documentElement.classList.toggle("abe-updating", Boolean(text));
+  if (!text) return updatingNote?.remove();
+  addStyle();
+  if (!updatingNote) {
+    updatingNote = document.createElement("div");
+    updatingNote.className = "abe-updating-note";
+    updatingNote.setAttribute("role", "status");
+  }
+  updatingNote.textContent = text;
+  if (!updatingNote.isConnected) document.body.append(updatingNote);
+}
+
+// ----- Tools: one block each -------------------------------------------------------------------------
+
+// Which blocks are tools (an aQuiz, a circuit lab...): a CSS selector from Author Tools' list of tools. A block the
+// page hides (a tool that draws itself beside its block, such as the spreadsheet) counts as one too.
+let toolSelector = "";
+
+function isTool(el) {
+  if (!el?.dataset?.abKey || el.hidden) return false;
+  if (el.dataset.abeTool) return true;
+  try {
+    if (toolSelector && el.matches(toolSelector)) return true;
+  } catch {
+    toolSelector = "";
+  }
+  return /^(PRE|DIV)$/.test(el.tagName) && getComputedStyle(el).display === "none";
+}
+
+/** What a tool drew beside its block (up to the next block), marked as the tool's: a click there picks the tool. */
+function markParts() {
+  for (const el of document.querySelectorAll("[data-abe-part]")) delete el.dataset.abePart;
+  for (const el of document.querySelectorAll("[data-ab-key]")) {
+    if (!isTool(el)) {
+      delete el.dataset.abeIsTool;
+      continue;
+    }
+    el.dataset.abeIsTool = "1";
+    for (let next = el.nextSibling; next; next = next.nextSibling) {
+      if (next.nodeType === Node.COMMENT_NODE && /^\s*ab-src:/.test(next.data)) break;
+      if (next.nodeType !== Node.ELEMENT_NODE) continue;
+      if (next.dataset.abKey || next.querySelector("[data-ab-key]") || /^(SCRIPT|STYLE|SECTION)$/.test(next.tagName)) break;
+      if (String(next.className).startsWith("abe-")) continue;
+      next.dataset.abePart = el.dataset.abKey;
+    }
+  }
+}
+
+function ownerOfPart(el) {
+  const key = el?.closest?.("[data-abe-part]")?.dataset.abePart;
+  return key ? document.querySelector(`[data-ab-key="${CSS.escape(key)}"]`) : null;
+}
+
+function partsOf(el) {
+  const key = el?.dataset?.abKey;
+  return key ? [...document.querySelectorAll(`[data-abe-part="${CSS.escape(key)}"]`)] : [];
+}
+
+/** Where a block is on the page: a tool hidden in favour of what it drew is where that is. */
+function rectOf(el) {
+  const box = el.getBoundingClientRect();
+  const part = !box.height && partsOf(el)[0];
+  return part ? part.getBoundingClientRect() : box;
 }
 
 // ----- What goes to Author Tools ---------------------------------------------------------------------
@@ -92,6 +167,7 @@ function pick(el, event, { tab = 0 } = {}) {
   pendingLink = event?.target?.closest?.("a[href]") || null;
   tabbing = tab ? { key: el.dataset.abKey, dir: tab } : null;
   el.classList.add("abe-asking");
+  partsOf(el).forEach((x) => x.classList.add("abe-asking"));
   const figure = el.tagName === "FIGURE";
   tell({
     type: "ab-pick",
@@ -112,7 +188,8 @@ function editableBlocks() {
 
 /** The marked blocks still on the page (one deleted stays, hidden, until it can't be undone). */
 function shownBlocks() {
-  return [...document.querySelectorAll("[data-ab-key]")].filter((el) => !el.closest("[hidden]"));
+  // What's in a tool isn't a block of its own.
+  return [...document.querySelectorAll("[data-ab-key]")].filter((el) => !el.closest("[hidden]") && blockOf(el) === el);
 }
 
 /** Tab and Shift+Tab: the next (dir 1) or previous (dir -1) block that can be edited, after el. */
@@ -133,6 +210,7 @@ function begin(key, mode, point) {
   const el = document.querySelector(`[data-ab-key="${CSS.escape(key)}"]`);
   if (!el) return;
   el.classList.remove("abe-asking");
+  partsOf(el).forEach((x) => x.classList.remove("abe-asking"));
   const tab = tabbing?.key === key ? tabbing.dir : 0;
   tabbing = null;
   if (mode === "text") textOnly.add(key);
@@ -1113,10 +1191,10 @@ function chosen() {
 
 /** Makes these the blocks the bar works on, and tells Author Tools. */
 function setPicked(list) {
-  picked.forEach((el) => el.classList.remove("abe-selected"));
+  picked.forEach((el) => [el, ...partsOf(el)].forEach((x) => x.classList.remove("abe-selected")));
   picked = list;
   titleChosen = false;
-  picked.forEach((el) => el.classList.add("abe-selected"));
+  picked.forEach((el) => [el, ...partsOf(el)].forEach((x) => x.classList.add("abe-selected")));
   if (caretItem && !(picked.length === 1 && caretItem.el === picked[0])) caretItem = null;
   renderGrips();
   announce();
@@ -1172,6 +1250,7 @@ function setCalloutKind(kind) {
 function announce() {
   if (titleChosen) return tell({ type: "ab-target", key: "title", label: "the chapter title", up: false, down: false, title: true, count: 0 });
   const els = chosen();
+  rememberPick(els);
   if (!els.length) return tell({ type: "ab-target", key: null });
   const first = els[0];
   const last = els.at(-1);
@@ -1300,7 +1379,7 @@ function deleteBlocks(els = chosen()) {
   const prev = neighbour(els[0], -1);
   const next = neighbour(els.at(-1), 1);
   const box = boxOf(els[0]);
-  els.forEach((el) => (el.hidden = true));
+  els.forEach((el) => [el, ...partsOf(el)].forEach((x) => (x.hidden = true)));
   renumber();
   select(next || prev || box);
   tell({ type: "ab-delete", keys: els.map((el) => el.dataset.abKey), prevKey: prev?.dataset.abKey || null, nextKey: next?.dataset.abKey || null });
@@ -1364,13 +1443,13 @@ function renderGrips() {
   const show = [];
   const els = on ? chosen() : [];
   if (els.length === 1) {
-    const left = els[0].getBoundingClientRect().left;
+    const left = rectOf(els[0]).left;
     let depth = 0;
-    for (let el = els[0]; el; el = boxOf(el)) show.push([el, Math.min(left, el.getBoundingClientRect().left) - 24 - 20 * depth++]);
-  } else els.forEach((el) => show.push([el, el.getBoundingClientRect().left - 24]));
+    for (let el = els[0]; el; el = boxOf(el)) show.push([el, Math.min(left, rectOf(el).left) - 24 - 20 * depth++]);
+  } else els.forEach((el) => show.push([el, rectOf(el).left - 24]));
   show.forEach(([el, left], i) => {
     const grip = gripFor(i);
-    const box = el.getBoundingClientRect();
+    const box = rectOf(el);
     grip.style.top = `${Math.round(box.top + scrollY + 2)}px`;
     // No room beside it (a narrow page): at its right end, where it covers less of the words.
     const x = left >= 2 ? left : Math.max(2, box.right - 22 - (show.length - 1 - i) * 22);
@@ -1460,9 +1539,11 @@ addEventListener("resize", () => renderGrips());
 function putBack(key, what) {
   const el = document.querySelector(`[data-ab-key="${CSS.escape(key)}"]`);
   if (what === "delete") {
-    if (el) el.hidden = false;
+    if (el) [el, ...partsOf(el)].forEach((x) => (x.hidden = false));
   } else if (what === "insert") {
     document.querySelector(`[data-abe-placeholder="${CSS.escape(key)}"]`)?.remove();
+    // A tool is shown before it's saved: it goes again.
+    el?.remove();
   } else if (what === "move") {
     const was = undoing.get(key);
     if (el && was?.parent.isConnected) was.parent.insertBefore(el, was.next?.parentNode === was.parent ? was.next : null);
@@ -1531,6 +1612,35 @@ addEventListener(
   { passive: true },
 );
 
+/**
+ * What's selected, by where it is among the page's blocks, so the page built again (after a tool is deleted, or an
+ * undo) has the same place selected: after a delete, the block that took the deleted one's place.
+ */
+function rememberPick(els) {
+  try {
+    const at = els.length === 1 ? shownBlocks().indexOf(els[0]) : -1;
+    if (at < 0) sessionStorage.removeItem("abe-pick");
+    else sessionStorage.setItem("abe-pick", JSON.stringify({ page: relativePage(), at }));
+  } catch {
+    // Not kept: nothing is selected after a rebuild.
+  }
+}
+
+let pickPending = false;
+
+function restorePick() {
+  let saved = null;
+  try {
+    saved = JSON.parse(sessionStorage.getItem("abe-pick") || "null");
+  } catch {
+    return;
+  }
+  if (!saved || saved.page !== relativePage() || !Number.isInteger(saved.at)) return;
+  const blocks = shownBlocks();
+  const el = blocks[Math.min(saved.at, blocks.length - 1)];
+  if (el && !active && !picked.length) select(el);
+}
+
 function restoreScroll() {
   let saved = null;
   try {
@@ -1561,6 +1671,22 @@ function addStyle() {
     html.abe-editing [data-ab-key].abe-asking { outline-color: #c9d6f5; }
     html.abe-editing [data-ab-key].abe-active { outline-color: #2357c6; }
     html.abe-editing [data-ab-key].abe-aside { outline: 2px dashed #7c4ddc; }
+    /* Deleted, until it's saved: a tool's own styles (a-quiz's :host { display: block }) beat the browser's [hidden]. */
+    html.abe-editing [data-ab-key][hidden], html.abe-editing [data-abe-part][hidden] { display: none !important; }
+    html.abe-editing [data-abe-part] { cursor: pointer; }
+    html.abe-updating .post-body, html.abe-updating main { opacity: .55; pointer-events: none; transition: opacity .2s; }
+    .abe-updating-note { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 2147483001;
+      display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 999px; background: #1d2330; color: #fff;
+      font: 600 14px/1 system-ui, sans-serif; box-shadow: 0 8px 20px rgba(29,35,48,.25); }
+    .abe-updating-note::before { content: ""; width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35);
+      border-top-color: #fff; animation: abe-spin .8s linear infinite; }
+    @keyframes abe-spin { to { transform: rotate(360deg); } }
+    html.abe-editing [data-abe-part].abe-selected { outline: 2px dashed #2357c6; outline-offset: 4px; }
+    html.abe-editing [data-abe-part].abe-asking { outline: 2px solid #c9d6f5; outline-offset: 4px; }
+    /* A tool's own controls (and anything in a frame) don't take clicks while editing: a click picks the tool's block. */
+    html.abe-editing [data-ab-key]:not(:has([data-ab-key])) :is(iframe, canvas, svg, button, input, select, textarea, label),
+    html.abe-editing [data-abe-is-tool] :is(iframe, canvas, svg, button, input, select, textarea, label),
+    html.abe-editing [data-abe-part] :is(iframe, canvas, svg, button, input, select, textarea, label) { pointer-events: none; }
     html.abe-editing [contenteditable="true"] { caret-color: #2357c6; }
     html.abe-editing [contenteditable="true"]:not(.abe-active) { outline: none; }
     html.abe-editing .abe-active .header-section-number { user-select: none; cursor: default; opacity: .55; }
@@ -1633,6 +1759,8 @@ function setMode(next) {
   if (on) {
     addStyle();
     markBlocks();
+    markParts();
+    watchForSwaps();
   } else {
     finish();
     endTitle();
@@ -1640,6 +1768,53 @@ function setMode(next) {
     document.querySelectorAll(".abe-aside, .abe-asking").forEach((x) => x.classList.remove("abe-aside", "abe-asking"));
   }
   renderGrips();
+}
+
+// ----- A tool that puts its own element in place of the block's ---------------------------------------------
+
+// Some tools mount by replacing the block's element with their own (Andy Labs' circuit lab loads its library from
+// another site, so it does that well after the page is marked): the new element takes the block's key, so it can
+// still be selected, moved and deleted.
+let swapWatch = null;
+let partsTimer = null;
+
+function watchForSwaps() {
+  if (swapWatch || typeof MutationObserver !== "function") return;
+  swapWatch = new MutationObserver((records) => {
+    const lost = [];
+    for (const record of records) {
+      for (const node of record.removedNodes) {
+        if (node.nodeType !== Node.ELEMENT_NODE) continue;
+        for (const el of [node, ...node.querySelectorAll("[data-ab-key]")]) {
+          // Only a tool's block (a fence's <pre>, a div, a custom element): words and lists are the editor's own.
+          if (el.dataset.abKey && /^(PRE|DIV)$|-/.test(el.tagName)) lost.push({ key: el.dataset.abKey, record, top: el === node });
+        }
+      }
+    }
+    for (const { key, record, top } of lost) {
+      if (!top || document.querySelector(`[data-ab-key="${CSS.escape(key)}"]`)) continue;
+      const added = [...record.addedNodes].find((n) => n.nodeType === Node.ELEMENT_NODE && n.isConnected && !n.dataset.abKey && !n.closest(".abe-toolbar"));
+      const near = added || followingElement(record.previousSibling, record.target);
+      if (near && !near.dataset.abKey && !/^(SCRIPT|STYLE|SECTION)$/.test(near.tagName) && !String(near.className).startsWith("abe-")) {
+        near.dataset.abKey = key;
+        near.dataset.abeTool = "1";
+      }
+    }
+    if (lost.length) renderGrips();
+    // A tool drew itself (or something beside it): what it drew is the tool's.
+    if (records.some((r) => [...r.addedNodes].some((n) => n.nodeType === Node.ELEMENT_NODE && !n.closest?.("[contenteditable=true]")))) {
+      clearTimeout(partsTimer);
+      partsTimer = setTimeout(markParts, 150);
+    }
+  });
+  swapWatch.observe(document.body, { childList: true, subtree: true });
+}
+
+/** The first element after a node (or first in the parent, when there's none before it). */
+function followingElement(before, parent) {
+  let el = before ? before.nextSibling : parent?.firstChild;
+  while (el && el.nodeType !== Node.ELEMENT_NODE) el = el.nextSibling;
+  return el && el.isConnected ? el : null;
 }
 
 // ----- Events ----------------------------------------------------------------------------------------
@@ -1801,7 +1976,11 @@ addEventListener("message", (event) => {
   const data = event.data || {};
   if (data.type === "ab-mode") {
     setMode(Boolean(data.on));
-    if (data.restore) restoreScroll();
+    if (data.restore) {
+      restoreScroll();
+      // Once the page knows which blocks are tools (they count as one block each): Author Tools says next.
+      pickPending = Boolean(data.on);
+    }
   } else if (data.type === "ab-flush") {
     // Author Tools is about to undo or redo: what's being typed goes first.
     finish();
@@ -1827,7 +2006,13 @@ addEventListener("message", (event) => {
       else askCaption(data.file, point, caretItem?.el === point.el ? caretItem.index : null);
     }
   } else if (data.type === "ab-inserted") inserted(data.key, String(data.html || ""));
-  else if (data.type === "ab-tool-waiting") {
+  else if (data.type === "ab-updating") showUpdating(data.on ? String(data.text || "Updating…") : "");
+  else if (data.type === "ab-tools") {
+    toolSelector = typeof data.selector === "string" ? data.selector : "";
+    if (on) markParts();
+    if (on && pickPending) restorePick();
+    pickPending = false;
+  } else if (data.type === "ab-tool-waiting") {
     // A tool just added: it works once the page is built again, which Author Tools is doing; this shows meanwhile.
     const el = document.querySelector(`[data-ab-key="${CSS.escape(data.key)}"]`);
     el?.classList.toggle("abe-tool-waiting", Boolean(data.on));
