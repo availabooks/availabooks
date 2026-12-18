@@ -626,6 +626,22 @@ export function createPreviewEdit(app) {
       },
       failed: putBack,
     });
+    // A tool can leave things on the page that aren't in its block (what it drew beside it, or moved elsewhere): the
+    // page is built again in the background, from the chapter with the tool taken out, so what's shown is what's saved.
+    deletedTools(real).then((tool) => {
+      if (tool) buildInBackground(tool.title, { path, edit: (latest) => removeBlocks(latest, real.map((f) => f.block)) });
+    });
+  }
+
+  /** The first tool among blocks being deleted (or in them), if any. */
+  async function deletedTools(found) {
+    if (!app.rebuildInBackground) return null;
+    const list = await toolList();
+    for (const f of found) {
+      const tool = toolForBlock(list, f.block.text) || allBlocks(f.block.text).map((b) => toolForBlock(list, b.text)).find(Boolean);
+      if (tool) return tool;
+    }
+    return null;
   }
 
   function renderUndo() {
