@@ -830,18 +830,40 @@ export function createPreviewEdit(app) {
     if (!allowed) return;
     const { key } = s.text;
     const next = $("edit-text").value.replace(/\s+$/, "");
+    const before = allowed.block.text;
     closeText();
-    await save(key, allowed.path, allowed.block, next);
-    if (!s.conflict && !s.error && allowed.block.text === next) {
-      // Show it on the page roughly as it'll be; Read builds it exactly.
+    // The page shows the change at once, roughly as it'll be (Read builds it exactly), while the save goes out; if the
+    // save fails the page goes back to what it was. A part emptied out is removed only once it's saved.
+    const saving = save(key, allowed.path, allowed.block, next);
+    const tool = next && next !== before && app.rebuildInBackground ? toolForBlock(await toolList(), next) : null;
+    let shown = false;
+    if (next) {
       try {
-        tell({ type: "ab-replace", key, html: next ? await convertText("html", next) : "" });
+        tell({ type: "ab-replace", key, html: await convertText("html", next) });
+        shown = true;
+        // A tool works only once the page is built again: the page says so on it until the new page is swapped in.
+        if (tool) tell({ type: "ab-tool-waiting", key, on: true });
       } catch (err) {
         app.log(`Couldn't show the edit on the page: ${err.message}`, "err");
       }
-      // A tool works only once the page is built again: it's built in the background and swapped in (as for a tool just added).
-      if (next && app.rebuildInBackground && toolForBlock(await toolList(), next)) buildInBackground(key);
     }
+    await saving;
+    const saved = !s.conflict && !s.error && allowed.block.text === next;
+    if (saved && !next) {
+      try {
+        tell({ type: "ab-replace", key, html: "" });
+      } catch (err) {
+        app.log(`Couldn't show the edit on the page: ${err.message}`, "err");
+      }
+    } else if (!saved && shown) {
+      // Not saved: the page shows what's in the chapter again.
+      if (tool) tell({ type: "ab-tool-waiting", key, on: false });
+      try {
+        tell({ type: "ab-replace", key, html: await convertText("html", before) });
+      } catch (err) {
+        app.log(`Couldn't put the page back: ${err.message}`, "err");
+      }
+    } else if (saved && tool) buildInBackground(key, tool.title);
   });
   $("edit-text-cancel").addEventListener("click", closeText);
 
