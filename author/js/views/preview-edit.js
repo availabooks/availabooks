@@ -42,7 +42,7 @@ const $ = (id) => document.getElementById(id);
  *   onCommit: (sha: string, change?: { path: string, before: string, after: string }) => void,
  *   showNewWriting: () => void,
  *   tools?: () => Promise<object[]>,
- *   rebuildInBackground?: () => Promise<void>,
+ *   rebuildInBackground?: (opts?: { local?: { path: string, text: string } }) => Promise<void>,
  * }} app
  */
 export function createPreviewEdit(app) {
@@ -487,14 +487,15 @@ export function createPreviewEdit(app) {
       fail(`Couldn't add ${words}: ${err.message}`);
       return putBack();
     }
+    const edit = (latest) => {
+      const out = insertAfter(latest, anchor, starter);
+      return out.conflict ? out : withImports(out.text, imports);
+    };
     saveChange({
       path,
       what: `add ${words}`,
       message: `Add ${words} to ${chapterOf(path)} in the preview (Author Tools)`,
-      edit: (latest) => {
-        const out = insertAfter(latest, anchor, starter);
-        return out.conflict ? out : withImports(out.text, imports);
-      },
+      edit,
       done: () => {
         const start = anchor.start + anchor.text.split("\n").length + 1;
         const inside = ancestorsOf(path, anchor);
@@ -506,20 +507,32 @@ export function createPreviewEdit(app) {
         tell({ type: "ab-inserted", key, html });
         // A tool needs the page built again to work. The page stays as it is, editable, with a loading sign on the new
         // block, and is replaced when the build is done.
-        if (tool) buildInBackground(key, tool.title);
+        if (building) building.show(key);
       },
       failed: putBack,
     });
+    // The build starts now, from the chapter as the preview has it with this change in, while the change saves.
+    const building = tool ? buildInBackground(tool.title, { path, edit }) : null;
   }
 
-  /** The page built again without wiping it: a loading sign on the block meanwhile, and the new page swapped in when ready. */
-  function buildInBackground(key, title = "tool") {
-    if (!app.rebuildInBackground) return;
-    tell({ type: "ab-tool-waiting", key, on: true });
-    app
-      .rebuildInBackground()
-      .catch((err) => fail(`Couldn't get the ${title} ready to try: ${err.message}`))
-      .finally(() => tell({ type: "ab-tool-waiting", key, on: false }));
+  /**
+   * The page built again without wiping it, starting now: from the chapter as the preview has it with `change` in (while
+   * the change saves), and the new page is swapped in once it's saved. `show(key)` puts a loading sign on the block
+   * meanwhile.
+   */
+  function buildInBackground(title, change = null) {
+    if (!app.rebuildInBackground) return null;
+    const built = app.built();
+    const was = change && built?.texts[change.path];
+    const out = typeof was === "string" ? change.edit(was) : null;
+    const local = out && !out.conflict ? { path: change.path, text: out.text } : null;
+    const done = app.rebuildInBackground({ local }).catch((err) => fail(`Couldn't get the ${title} ready to try: ${err.message}`));
+    return {
+      show(key) {
+        tell({ type: "ab-tool-waiting", key, on: true });
+        done.finally(() => tell({ type: "ab-tool-waiting", key, on: false }));
+      },
+    };
   }
 
   let tools = null;
@@ -834,15 +847,19 @@ export function createPreviewEdit(app) {
     closeText();
     // The page shows the change at once, roughly as it'll be (Read builds it exactly), while the save goes out; if the
     // save fails the page goes back to what it was. A part emptied out is removed only once it's saved.
-    const saving = save(key, allowed.path, allowed.block, next);
     const tool = next && next !== before && app.rebuildInBackground ? toolForBlock(await toolList(), next) : null;
+    const block = allowed.block;
+    const saving = save(key, allowed.path, block, next);
+    const building = tool
+      ? buildInBackground(tool.title, block.pending ? null : { path: allowed.path, edit: (latest) => replaceBlock(latest, block, next) })
+      : null;
     let shown = false;
     if (next) {
       try {
         tell({ type: "ab-replace", key, html: await convertText("html", next) });
         shown = true;
         // A tool works only once the page is built again: the page says so on it until the new page is swapped in.
-        if (tool) tell({ type: "ab-tool-waiting", key, on: true });
+        if (building) building.show(key);
       } catch (err) {
         app.log(`Couldn't show the edit on the page: ${err.message}`, "err");
       }
@@ -857,13 +874,12 @@ export function createPreviewEdit(app) {
       }
     } else if (!saved && shown) {
       // Not saved: the page shows what's in the chapter again.
-      if (tool) tell({ type: "ab-tool-waiting", key, on: false });
       try {
         tell({ type: "ab-replace", key, html: await convertText("html", before) });
       } catch (err) {
         app.log(`Couldn't put the page back: ${err.message}`, "err");
       }
-    } else if (saved && tool) buildInBackground(key, tool.title);
+    }
   });
   $("edit-text-cancel").addEventListener("click", closeText);
 

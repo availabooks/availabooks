@@ -415,7 +415,7 @@ export function createPreviewView(app) {
    * something the author asked for, so nothing is wiped. The AI card says "Building the preview…" meanwhile.
    * @returns {Promise<{ repo, branch, commit, report, buildError, chapterCount?, missingClips? } | undefined>}
    */
-  async function build({ rethrow = false, quiet = false, own = false, settle = false } = {}) {
+  async function build({ rethrow = false, quiet = false, own = false, settle = false, local = null } = {}) {
     const repo = app.repo();
     const branch = app.branch();
     if (!repo || !branch || app.isBusy()) return;
@@ -442,7 +442,12 @@ export function createPreviewView(app) {
     app.busy(true);
     const started = performance.now();
     try {
-      const source = await loadBookSource(app.gh(), repo, branch, { progress });
+      // From what's already here, when the author's own change is being saved at the same time: the chapters the
+      // preview was built from, with that change in, so the build doesn't wait for the save.
+      const have = local && built && built.source && built.repo === repo && built.branch === branch ? built : null;
+      const source = have
+        ? { ...have.source, texts: { ...have.source.texts, [local.path]: local.text }, commitSha: have.sha }
+        : await loadBookSource(app.gh(), repo, branch, { progress });
       const config = JSON.parse(source.texts["config.json"]);
       const where = await publishTarget(repo, config);
       progress("Loading the page template and narration…");
@@ -474,6 +479,11 @@ export function createPreviewView(app) {
       // added, say), what was built would bring it back, so the build is dropped and made again.
       if (settle) {
         await idle();
+        if (have) {
+          // Shown only once the change is saved (the preview's record of the chapter is then what was built).
+          if (!built || built.texts[local.path] !== local.text) return { stale: true };
+          source.commitSha = built.sha;
+        }
         const head = await app.gh().headSha(repo, branch);
         if (head && head !== source.commitSha) return { stale: true };
       }
@@ -482,7 +492,7 @@ export function createPreviewView(app) {
       reopen = null;
       const url = await showPreview({ iframe: $("preview-frame"), gh: app.gh(), source, site: result.site, audio: narration, open });
       if (app.repo() !== repo) return outcome;
-      built = { repo, branch, sha: source.commitSha, savedAt: source.savedAt, texts: source.texts };
+      built = { repo, branch, sha: source.commitSha, savedAt: source.savedAt, texts: source.texts, source };
       edit.reset();
       ai.ready(/#p=([\w-]+)/.exec(url)?.[1]);
       $("preview-open").href = url;
@@ -555,7 +565,7 @@ export function createPreviewView(app) {
    * Builds the branch again without wiping the preview: it stays as it is, editable, while the build runs, and is
    * replaced when it's ready (and the author has stopped typing). Asked again meanwhile, it builds once more after.
    */
-  function rebuildInBackground() {
+  function rebuildInBackground({ local = null } = {}) {
     if (!showingNow()) return Promise.resolve();
     if (background) {
       backgroundAgain = true;
@@ -563,11 +573,13 @@ export function createPreviewView(app) {
     }
     background = (async () => {
       try {
+        let now = local;
         for (let round = 0; round < 5; round++) {
           backgroundAgain = false;
-          await idle();
+          if (!now) await idle();
           reopen = edit.keepPlace();
-          const result = await build({ quiet: true, own: true, settle: true });
+          const result = await build({ quiet: true, own: true, settle: true, local: now });
+          now = null;
           if (result?.stale) backgroundAgain = true;
           if (!backgroundAgain) break;
         }
