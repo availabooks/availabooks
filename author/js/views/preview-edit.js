@@ -67,6 +67,7 @@ export function createPreviewEdit(app) {
     history: { where: "", done: [], undone: [] }, // changes saved, for undo and redo: { path, before, after, group, at }
     undoing: false,
     updating: 0, // undos and redos saved whose page is still being built
+    stepping: "", // "undo" or "redo": one under way, until the page shows it (another waits)
     addingTool: false, // a tool added and not yet saved and built: another waits until it is
     flushes: new Map(), // id -> resolve, for pages asked to finish what's being typed
   };
@@ -95,6 +96,7 @@ export function createPreviewEdit(app) {
       s.page = String(data.page || "");
       tell({ type: "ab-mode", on: s.on, restore: s.restore });
       s.restore = false;
+      if (s.stepping) tell({ type: "ab-updating", on: true, text: s.stepping === "redo" ? "Redoing your change…" : "Undoing your change…" });
       // Which blocks are tools, so the page treats each as one block (a click anywhere in it picks the whole tool).
       toolList().then((list) => tell({ type: "ab-tools", selector: toolSelector(list) }));
     }
@@ -756,13 +758,16 @@ export function createPreviewEdit(app) {
 
   /** Undo (or redo): the last change is made the other way round, saved, and the preview built again where it was. */
   async function stepHistory(redo, { flush: ask = true } = {}) {
-    if (s.undoing || !s.on) return;
+    if (s.undoing || s.stepping || !s.on) return;
     if (!historyReady()) {
       s.history.done = [];
       s.history.undone = [];
       return renderBar();
     }
     s.undoing = true;
+    // Shown at once, until the page shows the change: an undo is saved, then the page built again, which takes a moment.
+    let shownUntil = null;
+    stepping(redo ? "redo" : "undo");
     renderBar();
     try {
       if (ask) await flush();
@@ -778,6 +783,7 @@ export function createPreviewEdit(app) {
       // The page is built again in the background, starting now from the chapter as the preview has it with the
       // undo in, and swapped in (where the author was) once the undo is saved.
       const building = app.rebuildInBackground ? buildInBackground(redo ? "redo" : "undo", { path: entry.path, edit }, { updating: true }) : null;
+      shownUntil = building?.done || null;
       await saveChange({
         path: entry.path,
         what: redo ? "redo that" : "undo that",
@@ -804,8 +810,17 @@ export function createPreviewEdit(app) {
       fail(`Couldn't ${redo ? "redo" : "undo"} that: ${err.message}`);
     } finally {
       s.undoing = false;
+      if (shownUntil) shownUntil.finally(() => stepping(""));
+      else stepping("");
       renderBar();
     }
+  }
+
+  /** An undo or redo under way ("undo", "redo"), or done (""): the bar's buttons and the page say so. */
+  function stepping(what) {
+    s.stepping = what;
+    tell({ type: "ab-updating", on: Boolean(what), text: what === "redo" ? "Redoing your change…" : "Undoing your change…" });
+    renderBar();
   }
 
   // ⌘Z and ⇧⌘Z (Ctrl+Z, Ctrl+Y) here, when nothing in this page is being typed in; in the preview, the page asks.
@@ -864,9 +879,15 @@ export function createPreviewEdit(app) {
     bar.querySelector('[data-command="up"]').disabled = !t?.up;
     bar.querySelector('[data-command="down"]').disabled = !t?.down;
     bar.querySelector('[data-command="delete"]').disabled = !t || t.title;
-    const ready = historyReady() && !s.undoing;
-    bar.querySelector('[data-command="undo"]').disabled = !ready || !s.history.done.length;
-    bar.querySelector('[data-command="redo"]').disabled = !ready || !s.history.undone.length;
+    const ready = historyReady() && !s.undoing && !s.stepping;
+    const undo = bar.querySelector('[data-command="undo"]');
+    const redo = bar.querySelector('[data-command="redo"]');
+    undo.disabled = !ready || !s.history.done.length;
+    redo.disabled = !ready || !s.history.undone.length;
+    undo.textContent = s.stepping === "undo" ? "↶ Undoing…" : "↶ Undo";
+    redo.textContent = s.stepping === "redo" ? "↷ Redoing…" : "↷ Redo";
+    undo.classList.toggle("is-working", s.stepping === "undo");
+    redo.classList.toggle("is-working", s.stepping === "redo");
     const type = $("edit-callout-type");
     type.disabled = !t?.callout;
     $("edit-tool").disabled = s.addingTool;

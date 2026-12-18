@@ -41,6 +41,25 @@ function blockOf(node) {
   return block || null;
 }
 
+// ----- An undo or redo under way --------------------------------------------------------------------
+
+// Author Tools saves it, then builds the page again (which replaces this one): meanwhile the page says so, and the
+// chapter is dimmed and can't be changed.
+let updatingNote = null;
+
+function showUpdating(text) {
+  document.documentElement.classList.toggle("abe-updating", Boolean(text));
+  if (!text) return updatingNote?.remove();
+  addStyle();
+  if (!updatingNote) {
+    updatingNote = document.createElement("div");
+    updatingNote.className = "abe-updating-note";
+    updatingNote.setAttribute("role", "status");
+  }
+  updatingNote.textContent = text;
+  if (!updatingNote.isConnected) document.body.append(updatingNote);
+}
+
 // ----- Tools: one block each -------------------------------------------------------------------------
 
 // Which blocks are tools (an aQuiz, a circuit lab...): a CSS selector from Author Tools' list of tools. A block the
@@ -1231,6 +1250,7 @@ function setCalloutKind(kind) {
 function announce() {
   if (titleChosen) return tell({ type: "ab-target", key: "title", label: "the chapter title", up: false, down: false, title: true, count: 0 });
   const els = chosen();
+  rememberPick(els);
   if (!els.length) return tell({ type: "ab-target", key: null });
   const first = els[0];
   const last = els.at(-1);
@@ -1592,6 +1612,35 @@ addEventListener(
   { passive: true },
 );
 
+/**
+ * What's selected, by where it is among the page's blocks, so the page built again (after a tool is deleted, or an
+ * undo) has the same place selected: after a delete, the block that took the deleted one's place.
+ */
+function rememberPick(els) {
+  try {
+    const at = els.length === 1 ? shownBlocks().indexOf(els[0]) : -1;
+    if (at < 0) sessionStorage.removeItem("abe-pick");
+    else sessionStorage.setItem("abe-pick", JSON.stringify({ page: relativePage(), at }));
+  } catch {
+    // Not kept: nothing is selected after a rebuild.
+  }
+}
+
+let pickPending = false;
+
+function restorePick() {
+  let saved = null;
+  try {
+    saved = JSON.parse(sessionStorage.getItem("abe-pick") || "null");
+  } catch {
+    return;
+  }
+  if (!saved || saved.page !== relativePage() || !Number.isInteger(saved.at)) return;
+  const blocks = shownBlocks();
+  const el = blocks[Math.min(saved.at, blocks.length - 1)];
+  if (el && !active && !picked.length) select(el);
+}
+
 function restoreScroll() {
   let saved = null;
   try {
@@ -1625,6 +1674,13 @@ function addStyle() {
     /* Deleted, until it's saved: a tool's own styles (a-quiz's :host { display: block }) beat the browser's [hidden]. */
     html.abe-editing [data-ab-key][hidden], html.abe-editing [data-abe-part][hidden] { display: none !important; }
     html.abe-editing [data-abe-part] { cursor: pointer; }
+    html.abe-updating .post-body, html.abe-updating main { opacity: .55; pointer-events: none; transition: opacity .2s; }
+    .abe-updating-note { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 2147483001;
+      display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 999px; background: #1d2330; color: #fff;
+      font: 600 14px/1 system-ui, sans-serif; box-shadow: 0 8px 20px rgba(29,35,48,.25); }
+    .abe-updating-note::before { content: ""; width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35);
+      border-top-color: #fff; animation: abe-spin .8s linear infinite; }
+    @keyframes abe-spin { to { transform: rotate(360deg); } }
     html.abe-editing [data-abe-part].abe-selected { outline: 2px dashed #2357c6; outline-offset: 4px; }
     html.abe-editing [data-abe-part].abe-asking { outline: 2px solid #c9d6f5; outline-offset: 4px; }
     /* A tool's own controls (and anything in a frame) don't take clicks while editing: a click picks the tool's block. */
@@ -1920,7 +1976,11 @@ addEventListener("message", (event) => {
   const data = event.data || {};
   if (data.type === "ab-mode") {
     setMode(Boolean(data.on));
-    if (data.restore) restoreScroll();
+    if (data.restore) {
+      restoreScroll();
+      // Once the page knows which blocks are tools (they count as one block each): Author Tools says next.
+      pickPending = Boolean(data.on);
+    }
   } else if (data.type === "ab-flush") {
     // Author Tools is about to undo or redo: what's being typed goes first.
     finish();
@@ -1946,9 +2006,12 @@ addEventListener("message", (event) => {
       else askCaption(data.file, point, caretItem?.el === point.el ? caretItem.index : null);
     }
   } else if (data.type === "ab-inserted") inserted(data.key, String(data.html || ""));
+  else if (data.type === "ab-updating") showUpdating(data.on ? String(data.text || "Updating…") : "");
   else if (data.type === "ab-tools") {
     toolSelector = typeof data.selector === "string" ? data.selector : "";
     if (on) markParts();
+    if (on && pickPending) restorePick();
+    pickPending = false;
   } else if (data.type === "ab-tool-waiting") {
     // A tool just added: it works once the page is built again, which Author Tools is doing; this shows meanwhile.
     const el = document.querySelector(`[data-ab-key="${CSS.escape(data.key)}"]`);
