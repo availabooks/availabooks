@@ -209,6 +209,13 @@ function fakeUseMyCloud(server) {
       this.dispatchEvent(new Event("change"));
       return { hub: this.hub, scopes: this.grantedScopes };
     }
+    async setUp(options) {
+      server.setUpWith = options;
+      if (server.setupFails) throw new CodedError(server.setupFails);
+      server.connected = true;
+      this.dispatchEvent(new Event("change"));
+      return { hub: this.hub, scopes: this.grantedScopes };
+    }
     disconnect() {
       server.connected = false;
       this.dispatchEvent(new Event("change"));
@@ -453,6 +460,24 @@ describe("reader store: what differs between providers", () => {
     const noAi = openPage({ provider: "usemycloud", server: hubServer({ ai: false }) });
     await noAi.store.signIn("usemycloud", { hub: "ada" });
     assert.equal(noAi.store.ai, null);
+  });
+
+  it("useMyCloud sets up a new cloud inside the page, fitted to AvailaBooks, and signs in to it", async () => {
+    const server = hubServer();
+    const page = openPage({ provider: "usemycloud", server });
+    const slot = { id: "setup-slot" };
+    await page.store.signIn("usemycloud", { setupInto: slot });
+    assert.equal(server.setUpWith.into, slot);
+    assert.deepEqual(plain({ ...server.setUpWith, into: undefined }), { accent: "#1b2a4a", appHosting: false });
+    assert.equal(server.connectedWith, undefined);
+    assert.equal(page.store.provider, "usemycloud");
+    assert.equal(page.storage.get("reader-store:provider"), "usemycloud");
+
+    const closed = hubServer();
+    closed.setupFails = "setup_cancelled";
+    const other = openPage({ provider: "usemycloud", server: closed });
+    await assert.rejects(other.store.signIn("usemycloud", { setupInto: slot }), { code: "setup_cancelled" });
+    assert.equal(other.store.provider, null);
   });
 
   it("useMyCloud reports a state write over a newer copy as a conflict, with that copy", async () => {

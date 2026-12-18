@@ -15,6 +15,10 @@
 //     readerStore.onAuthChange(fn)      fn(user or null); returns an unsubscribe function
 //     readerStore.prepare(provider)     loads a provider's script ahead of a click (open the menu → prepare)
 //     readerStore.signIn(provider, {hub})   from a click: opens the provider's pop-up
+//     readerStore.signIn("usemycloud", {setupInto})   sets up a new cloud in a frame inside the element
+//                                               setupInto (useMyCloud's setup, fitted to AvailaBooks), and
+//                                               connects to it; rejects "setup_cancelled" if the element
+//                                               leaves the page first
 //     readerStore.signOut()
 //     readerStore.lastHub               the useMyCloud hub this browser used last, to pre-fill a form
 //
@@ -49,6 +53,9 @@
     const TEATHER_ITEM = "teather:i:"                 // teather.js's documented local copy: { value, updatedAt (ms) }
     const USEMYCLOUD_SRC = "https://usemycloud.org/sdk/v0/usemycloud.js"
     const USEMYCLOUD_HUB = "usemycloud:hub"           // the SDK's lastHub
+    // Setup inside the page: AvailaBooks' ink on its buttons, and no app hosting (readers don't need it), so
+    // Cloudflare asks for fewer permissions. SDKs before these options ignore them.
+    const USEMYCLOUD_SETUP = { accent: "#1b2a4a", appHosting: false }
     const STATE_COLLECTION = "state"
     const POLL_MS = 5 * 60 * 1000                     // useMyCloud has no change events: look every few minutes
     const FOCUS_PULL_MS = 60 * 1000                   // and on focus, at most once a minute
@@ -365,7 +372,9 @@
                 cloud.addEventListener("change", () => fn())
                 return () => {}
             },
-            signIn: ({ hub } = {}) => cloud.connect(hub || undefined),
+            signIn: ({ hub, setupInto } = {}) => setupInto
+                ? cloud.setUp({ into: setupInto, ...USEMYCLOUD_SETUP })
+                : cloud.connect(hub || undefined),
             signOut: () => cloud.disconnect(),
             ai() {
                 if (!cloud.connected || !cloud.grantedScopes.includes("ai")) return null

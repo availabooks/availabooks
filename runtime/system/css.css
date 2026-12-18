@@ -375,6 +375,68 @@ flex-basis:100%;
 font-size:.8rem;
 color:var(--text-muted);
 }
+/* "Set up a free cloud": useMyCloud's setup in a frame over the book (system.js showCloudSetup). */
+.cloud-setup-dialog{
+width:min(36rem, 94vw);
+max-height:92vh;
+overflow:auto;
+padding:1.25rem 1.35rem 1rem;
+border:1px solid var(--border);
+border-radius:var(--radius-md);
+background:var(--surface);
+color:var(--text);
+box-shadow:var(--shadow-lg);
+}
+.cloud-setup-dialog::backdrop{
+background:rgb(0 0 0 / .35);
+}
+.cloud-setup-close{
+position:absolute;
+top:.6rem;
+right:.6rem;
+display:flex;
+padding:.25rem;
+border:0;
+border-radius:999px;
+background:none;
+color:var(--text-muted);
+cursor:pointer;
+}
+.cloud-setup-close:hover,
+.cloud-setup-close:focus-visible{
+background:var(--accent-soft);
+color:var(--accent-strong);
+}
+.cloud-setup-title{
+margin:0 2rem .6rem 0;
+font-size:1.2rem;
+color:var(--heading);
+}
+.cloud-setup-intro{
+margin:0 0 .5rem;
+line-height:1.45;
+}
+.cloud-setup-note{
+margin:0 0 .75rem;
+color:var(--text-muted);
+font-size:.9rem;
+line-height:1.4;
+}
+/* The SDK's setup box: its frame, and the button it shows when the cloud already had an owner. */
+.cloud-setup-frame [data-usemycloud="setup"] button{
+font:inherit;
+margin-top:.5rem;
+padding:.45rem .9rem;
+border:1px solid var(--accent-strong);
+border-radius:999px;
+background:var(--accent-strong);
+color:#fff;
+cursor:pointer;
+}
+.cloud-setup-frame [data-usemycloud="setup"] p{
+color:var(--danger);
+font-size:.9rem;
+}
 .menu-header{
 top:0;
 position:sticky;

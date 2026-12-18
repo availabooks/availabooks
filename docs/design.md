@@ -27,7 +27,9 @@ as of Dec 7, 2026.
 | `site-<name>.<author's subdomain>.workers.dev` | A book AvailaBooks hasn't authorized, published by its author: exactly the staged build | A website in the author's own useMyCloud hub, in their own Cloudflare account |
 
 Readers' notes and settings live in their own Google Drive (through Teather) or their own useMyCloud hub; AvailaBooks
-keeps none of it.
+keeps none of it. A reader without a cloud can set one up from the book's account menu (**Set up a free cloud**)
+without leaving the page: useMyCloud's setup runs in a frame in a dialog, in AvailaBooks' colour and without app
+hosting, and the book is connected at the end.
 
 ## The pieces
 
@@ -94,6 +96,7 @@ keeps none of it.
 | 7 Dec 2026 | Repo created from availabooks/author-tools and availabooks/site (with history) and book-tools' runtime. author.availabooks.org and availabooks.org deploy from here. Book betas (a `beta` branch built by book-tools for GitHub Pages) dropped. Publishing split into Stage (the book's GitHub Pages, a shareable staged copy) and Publish (availabooks.org, from a `published` branch, deployed at once through publish.availabooks.org); this also covers the planned shareable drafts |
 | 8 Dec | Narration on the book: the Page Narration extension (`page-narration/`) marks which paragraphs of a staged book have audio and makes missing clips from the page. Books name their narration voices in `config.json` (`"narration"`), chosen and saved from that extension ([author.md](author.md)) |
 | 17 Dec | Narration moved into Author Tools' Narration tab, on the manuscript only. The side panel extension (`extension/`) is retired, and Page Narration became the Narration Helper (`narration-helper/`), a relay the tab uses to make clips with VoiceWave (Revoicer next) ([author.md](author.md)) |
+| 18 Dec | Readers can set up a useMyCloud cloud inside the book (account menu, **Set up a free cloud**): useMyCloud's setup in a frame, fitted to AvailaBooks, then the Cloud Key and connecting the book, all in a dialog over the page |
 | 11 Dec | The authoring package (`author-hub/`): a useMyCloud app, published to CODE, that gives an author's AI assistant tools for their books; Author Tools deep links. An open Author Tools tab builds previews the assistant asks for, over a useMyCloud channel, and sends back the check's problems ([author.md](author.md)) |
 
 ## Open questions
