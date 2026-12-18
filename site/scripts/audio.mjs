@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Copies each listed book's narration clips from its repo's `audio` branch into the R2 bucket that
 // audio.availabooks.org serves, as audio/<slug>/<id>.mp3 (the paths chapter pages already name).
-// Only new clips are uploaded and clips the branch no longer has are deleted, going by a list of
-// what was copied kept beside them (audio/<slug>/_synced.json), so no bucket listing is needed.
+// Only new or re-recorded clips are uploaded and clips the branch no longer has are deleted, going
+// by a list of what was copied kept beside them (audio/<slug>/_synced.json: each clip's id and git
+// blob sha), so no bucket listing is needed.
 // A book with no audio branch is left alone.
 //
 //   node scripts/audio.mjs [--only <slug>]
@@ -22,35 +23,60 @@ const SITE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 const API = "https://api.cloudflare.com/client/v4";
 const CLIP_NAME = /^([0-9a-z]{4,12}(?:-[0-9]+)?)\.mp3$/;
 const CONCURRENCY = 8;
-// Clip ids are content hashes, so a clip's bytes never change: cache it for a year.
-const CLIP_HEADERS = { "content-type": "audio/mpeg", "cache-control": "public, max-age=31536000, immutable" };
+// A clip id hashes the paragraph's text, not the recording, so re-recording a paragraph replaces
+// the file under the same name. An hour's cache keeps the player's preload useful and lets a new
+// recording reach readers within the hour.
+const CLIP_HEADERS = { "content-type": "audio/mpeg", "cache-control": "public, max-age=3600" };
 
 function log(text) {
   process.stderr.write(`${text}\n`);
 }
 
 /**
- * What to change in the bucket for one book.
- * @param {Iterable<string>} copied - Clip ids the bucket has (from _synced.json).
- * @param {Iterable<string>} wanted - Clip ids the audio branch has.
+ * What to change in the bucket for one book. A clip is uploaded when the bucket lacks it or holds
+ * a different recording (another blob sha, or none recorded).
+ * @param {Map<string, string|null>} copied - Clip id to blob sha, for what the bucket has.
+ * @param {Map<string, string>} wanted - Clip id to blob sha, for what the audio branch has.
  * @returns {{ upload: string[], remove: string[] }}
  */
 export function planSync(copied, wanted) {
-  const have = new Set(copied);
-  const want = new Set(wanted);
   return {
-    upload: [...want].filter((id) => !have.has(id)).sort(),
-    remove: [...have].filter((id) => !want.has(id)).sort(),
+    upload: [...wanted].filter(([id, sha]) => copied.get(id) !== sha).map(([id]) => id).sort(),
+    remove: [...copied.keys()].filter((id) => !wanted.has(id)).sort(),
   };
 }
 
-/** Clip ids in a checked-out audio branch. */
-export function clipIdsIn(dir) {
-  return fs
-    .readdirSync(dir)
-    .map((name) => CLIP_NAME.exec(name))
-    .filter(Boolean)
-    .map((match) => match[1]);
+/**
+ * Reads _synced.json. Lists from before blob shas were kept (`clips` an array of ids) give each
+ * clip a null sha, so every clip is uploaded once more.
+ * @returns {Map<string, string|null>}
+ */
+export function syncedClips(list) {
+  const clips = list?.clips;
+  if (Array.isArray(clips)) return new Map(clips.map((id) => [id, null]));
+  return new Map(Object.entries(clips || {}));
+}
+
+/**
+ * Clip id to blob sha, from `git ls-tree HEAD` output.
+ * @param {string} text
+ * @returns {Map<string, string>}
+ */
+export function clipsInTree(text) {
+  const clips = new Map();
+  for (const line of text.split("\n")) {
+    const match = /^\d+ blob ([0-9a-f]+)\t(.+)$/.exec(line);
+    const name = match && CLIP_NAME.exec(match[2]);
+    if (name) clips.set(name[1], match[1]);
+  }
+  return clips;
+}
+
+/** Clip ids and blob shas in a checked-out audio branch. */
+function clipsIn(dir) {
+  const tree = git(["-C", dir, "ls-tree", "HEAD"]);
+  if (tree.status !== 0) throw new Error(`Couldn't list ${dir} (git exit ${tree.status})`);
+  return clipsInTree(tree.stdout);
 }
 
 function repositoryUrl(repository) {
@@ -130,18 +156,21 @@ async function syncBook(book, bucket, workDir) {
   }
   const prefix = `audio/${book.slug}`;
   const listKey = `${prefix}/_synced.json`;
-  const list = (await bucket.getJson(listKey)) || { clips: [] };
-  const copied = new Set(list.clips);
-  const { upload, remove } = planSync(copied, clipIdsIn(dir));
+  const copied = syncedClips(await bucket.getJson(listKey));
+  const wanted = clipsIn(dir);
+  const { upload, remove } = planSync(copied, wanted);
   log(`${book.slug}: ${copied.size} clip(s) in R2, ${upload.length} to upload, ${remove.length} to delete`);
 
   // The list is saved even when an upload fails, so the next run picks up where this one stopped.
-  const save = () => bucket.putJson(listKey, { clips: [...copied].sort(), updatedAt: new Date().toISOString() });
+  const save = () => {
+    const clips = Object.fromEntries([...copied].sort(([a], [b]) => (a < b ? -1 : 1)));
+    return bucket.putJson(listKey, { clips, updatedAt: new Date().toISOString() });
+  };
   try {
     let done = 0;
     await eachLimited(upload, CONCURRENCY, async (id) => {
       await bucket.putFile(`${prefix}/${id}.mp3`, path.join(dir, `${id}.mp3`));
-      copied.add(id);
+      copied.set(id, wanted.get(id));
       done += 1;
       if (done % 100 === 0) log(`${book.slug}: uploaded ${done} of ${upload.length}`);
     });
