@@ -783,6 +783,31 @@ main {
   line-height: 1.5;
 }
 
+/* A draft preview: the draft on a website in the author's own cloud (js/views/draft-preview-card.js). */
+.share-card .share-link {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.share-card .steps {
+  margin: 0 0 0.75rem;
+}
+
+.share-card .button-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.share-card > .link-btn {
+  margin-top: 0.6rem;
+}
+
+.share-card .hint:empty {
+  display: none;
+}
+
 .preview-card {
   padding-bottom: 0.5rem;
 }

@@ -436,6 +436,8 @@
                 Phone
               </button>
               <a id="preview-open" href="#" target="_blank" rel="noopener">Open in a new tab ↗</a>
+              <!-- A draft preview: this draft on a website in the author's own cloud, for co-authors (js/draft-preview.js). -->
+              <button id="preview-share" type="button" class="secondary" hidden>Share a draft preview</button>
               <button id="preview-publish" type="button" class="primary" disabled>Publish</button>
             </div>
           </header>
@@ -528,6 +530,21 @@
             </div>
 
             <aside class="preview-side">
+              <section id="share-card" class="card share-card" aria-labelledby="share-title" hidden>
+                <h3 id="share-title">Draft preview</h3>
+                <p id="share-text"></p>
+                <p id="share-link" class="share-link" hidden>
+                  <a id="share-url" target="_blank" rel="noopener"></a>
+                </p>
+                <ul id="share-steps" class="steps" aria-live="polite" hidden></ul>
+                <div class="button-row">
+                  <button id="share-go" type="button" class="primary">Share a draft preview</button>
+                  <button id="share-copy" type="button" hidden>Copy the link</button>
+                  <a id="share-dashboard" target="_blank" rel="noopener" hidden>Open your cloud's dashboard ↗</a>
+                </div>
+                <button id="share-stop" type="button" class="link-btn" hidden>Stop sharing</button>
+                <p id="share-note" class="hint" role="status"></p>
+              </section>
               <section id="watch-card" class="card ai-card" aria-labelledby="watch-title" hidden>
                 <div class="ai-head">
                   <span id="watch-avatar" class="ai-avatar" aria-hidden="true"></span>

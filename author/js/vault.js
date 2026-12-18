@@ -28,9 +28,14 @@ const CONTACT_KEY = "ai-contact";
 const APP_OFFER_KEY = "app-offer";
 /** A book's website in the author's cloud, by repository: "book-site.<owner>~<name>" = { name, url, commit, builtAt, slug, listed, siteCommit }. */
 const BOOK_SITE_PREFIX = "book-site.";
+/** A draft preview (js/draft-preview.js), by repository and branch: "draft-preview.<owner>~<name>~<branch>" = { name, url, branch, commit, savedAt, sharedAt }. */
+const DRAFT_PREVIEW_PREFIX = "draft-preview.";
 
 /** The key part for a repository: GitHub names use only letters, digits, "-", "_" and ".", so "~" can't clash. */
 export const bookKey = (repo) => String(repo || "").replace("/", "~");
+
+/** A draft preview's key: the branch's characters a key can't hold ("/" in older branches) become "_". */
+export const draftPreviewKey = (repo, branch) => `${DRAFT_PREVIEW_PREFIX}${bookKey(repo)}~${String(branch || "").replace(/[^A-Za-z0-9._-]/g, "_")}`;
 
 /** A picture the author chose for one of their AIs, by its name: "ai-picture.<pictureKey(name)>" = { ai, image, savedAt }. */
 const PICTURE_PREFIX = "ai-picture.";
@@ -215,6 +220,30 @@ export function createVault(cloud = new UseMyCloud({ scopes: ["data"], encrypt: 
 
     async saveBookSite(repo, record) {
       await store().put(BOOK_SITE_PREFIX + bookKey(repo), record);
+    },
+
+    /** Deletes a website this page made in the author's cloud (SDK cloud.websites.delete). */
+    deleteWebsite(name) {
+      return cloud.websites.delete(name);
+    },
+
+    /** A branch's draft preview, as last shared from Author Tools, or null. */
+    async loadDraftPreview(repo, branch) {
+      const value = await store().get(draftPreviewKey(repo, branch));
+      return value && typeof value.name === "string" && typeof value.url === "string" ? value : null;
+    },
+
+    async saveDraftPreview(repo, branch, record) {
+      await store().put(draftPreviewKey(repo, branch), record);
+    },
+
+    /** Forgets a branch's draft preview; nothing saved is not an error. */
+    async clearDraftPreview(repo, branch) {
+      try {
+        await store().delete(draftPreviewKey(repo, branch));
+      } catch (err) {
+        if (err?.code !== "not_found") throw err;
+      }
     },
 
     /** Whether the connected hub has channels (0.27.0 or later). */

@@ -20,6 +20,7 @@ import { aiLink, chosenAi } from "../ai.js";
 import { loadDrafts } from "./book-home.js";
 import { createPreviewEdit } from "./preview-edit.js";
 import { createPreviewAi } from "./preview-ai.js";
+import { createDraftPreviewCard } from "./draft-preview-card.js";
 import { markBlocks } from "../edit-blocks.js";
 import { previewOriginFor } from "../../preview-host/public/origins.js";
 
@@ -42,6 +43,9 @@ const WATCH_MS = 10_000;
  * @param {() => void} app.publish
  * @param {() => string | null} app.login - The signed-in GitHub account: whose draft is "yours".
  * @param {ReturnType<import("./drafts.js").createDraftFlow>} app.drafts - The author's draft, made and caught up to edit.
+ * @param {() => ReturnType<import("../vault.js").createVault>} app.vault - The author's cloud, for draft previews.
+ * @param {() => Promise<void>} app.allowWebsites - Connects the cloud again with the "websites" scope (from a click).
+ * @param {() => string} app.hubUrl - The cloud's dashboard.
  */
 export function createPreviewView(app) {
   const $ = (id) => document.getElementById(id);
@@ -61,7 +65,31 @@ export function createPreviewView(app) {
     return `Preview of ${branch}`;
   }
 
+  // A draft preview: the branch on a website in the author's own cloud, for co-authors (js/draft-preview.js).
+  const share = createDraftPreviewCard({
+    gh: app.gh,
+    vault: app.vault,
+    log: app.log,
+    repo: app.repo,
+    branch: app.branch,
+    named: (branch) => app.drafts.named(branch),
+    allowWebsites: app.allowWebsites,
+    hubUrl: app.hubUrl,
+    isBusy: app.isBusy,
+    busy: app.busy,
+  });
+  let shareKey = null;
+
+  /** Works out the draft preview again when the branch, or what's built of it, changes. */
+  function renderShare() {
+    const now = `${app.repo()}|${app.branch()}|${built?.repo === app.repo() && built.branch === app.branch() ? built.sha : ""}`;
+    if (now === shareKey) return;
+    shareKey = now;
+    share.refresh();
+  }
+
   function renderHead() {
+    renderShare();
     const branch = app.branch();
     $("preview-title").textContent = branch ? title(branch) : "Preview";
     const saved = built && built.repo === app.repo() && built.branch === branch && built.savedAt;
@@ -639,6 +667,10 @@ export function createPreviewView(app) {
   // ----- Showing ------------------------------------------------------------
 
   return {
+    /** Opens the draft preview card for the branch being previewed (from the overview). */
+    openShare() {
+      share.open();
+    },
     /** The Preview tab is showing: pick what to preview, and build it unless it's already showing. */
     async show() {
       visible = true;
