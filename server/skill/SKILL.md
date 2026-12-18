@@ -38,6 +38,9 @@ Author Tools. If a repository of that name exists, ask for another name rather t
    set the house rules: Pandoc markdown, figures, callouts, quizzes and the rest. Where `AGENTS.md`
    and the guide disagree, `AGENTS.md` wins. When the guide points to a reference, such as footnotes,
    fetch it with `writing_guide` and `reference`.
+   When a chapter should be interactive (a quiz, a lab, a code editor, spoken practice), call
+   `list_components` for the tools available and `get_component` for how to write the one you pick. The
+   author can try the same tool in Author Tools' Tools tab.
 3. **Look around.** Use `list_files` (try `folder: "chapters"`) and `read_file` to see how the book
    is laid out and how nearby chapters are written. Match them.
 
