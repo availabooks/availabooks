@@ -1849,24 +1849,8 @@ function addBookFooter() {
     if (!toc || document.querySelector('.book-footer')) { return }
     const footer = document.createElement('footer')
     footer.className = 'book-footer'
-    footer.innerHTML = `<div class="book-qr" hidden></div>This is a free book from Availabooks. All books at Availabooks are free.<br>Learn more at <a href="https://availabooks.org/">Availabooks.com</a>`
+    footer.innerHTML = `This is a free book from Availabooks. All books at Availabooks are free.<br>Learn more at <a href="https://availabooks.org/">Availabooks.com</a>`
     toc.parentElement.appendChild(footer)
-    addBookFooterQr(footer.querySelector('.book-qr'))
-}
-
-/**
- * Fills the landing page's "read on your phone" QR code. css.css hides it on
- * phones; on any failure the block just stays hidden.
- * @param {HTMLElement} box - The footer's .book-qr element.
- */
-function addBookFooterQr(box) {
-    // On the landing page phoneUrl() is the book's home page.
-    loadQrLib()
-        .then((qrcode) => {
-            box.innerHTML = `<div class="book-qr-code">${qrSvg(qrcode, phoneUrl())}</div><div>Read this book on your phone</div>`
-            box.hidden = false
-        })
-        .catch(console.error)
 }
 addBookFooter()
 
