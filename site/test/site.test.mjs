@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { readCatalog } from "../scripts/assemble.mjs";
-import { escapeHtml, publicCatalog, renderAuthors, renderHome, renderNotFound } from "../scripts/pages.mjs";
+import { escapeHtml, publicCatalog, renderAbout, renderAuthors, renderHome, renderNotFound } from "../scripts/pages.mjs";
 
 function catalogFile(value) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "site-test-"));
@@ -66,6 +66,17 @@ test("the authors page leads to Author Tools and the home page links to it", () 
   const authors = renderAuthors();
   assert.match(authors, /href="https:\/\/author\.availabooks\.org"/);
   assert.match(renderHome([]), /href="\/authors\/"/);
+});
+
+test("the about page leads to writing a book, and every page links to it and to the .org support address", () => {
+  const about = renderAbout();
+  assert.match(about, /href="\/authors\/"/);
+  assert.match(about, /href="https:\/\/author\.availabooks\.org"/);
+  for (const html of [about, renderHome([]), renderAuthors()]) {
+    assert.match(html, /href="\/about\/"/);
+    assert.match(html, /mailto:support@availabooks\.org/);
+    assert.doesNotMatch(html, /availabooks\.com/i);
+  }
 });
 
 test("the 404 page links home", () => {

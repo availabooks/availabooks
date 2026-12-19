@@ -23,7 +23,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { renderAuthors, renderHome, renderNotFound, publicCatalog } from "./pages.mjs";
+import { renderAbout, renderAuthors, renderHome, renderNotFound, publicCatalog } from "./pages.mjs";
 
 const SITE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const RUNTIME = path.resolve(SITE_ROOT, "..", "runtime");
@@ -391,6 +391,8 @@ async function main() {
   fs.writeFileSync(path.join(args.out, "index.html"), renderHome(listed));
   fs.mkdirSync(path.join(args.out, "authors"), { recursive: true });
   fs.writeFileSync(path.join(args.out, "authors", "index.html"), renderAuthors());
+  fs.mkdirSync(path.join(args.out, "about"), { recursive: true });
+  fs.writeFileSync(path.join(args.out, "about", "index.html"), renderAbout());
   fs.writeFileSync(path.join(args.out, "404.html"), renderNotFound());
   fs.writeFileSync(path.join(args.out, "catalog.json"), JSON.stringify(publicCatalog(listed), null, 2));
   if (!args.only) fs.writeFileSync(path.join(args.out, "deploy.json"), JSON.stringify(deployed, null, 2));
