@@ -43,6 +43,15 @@
   auto-numbered at build time — so a
   chapter's H2s render as "4.1", "4.2", etc. Don't number them yourself. Use them
   generously for anything a reader would want to jump straight to.
+- **About the Author(s).** Every book's table of contents ends with an "About the Author"
+  (or "Authors") section: each name in `config.json`'s `authors`, in that order, with a
+  photo and bio from `authorBios`, keyed by the same name:
+  `"authorBios": { "Ada Lovelace": { "photo": "ada-lovelace.jpg", "bio": "Ada teaches ..." } }`.
+  `photo` is a file in `images/` (a square-ish head shot; it's shown in a circle); `bio` is
+  markdown (paragraphs, *emphasis*, links), a few sentences in the third person. Both are
+  optional: an author without them gets a silhouette and just their name. The name must
+  match the `authors` entry exactly. Never invent a bio: ask the author for the facts,
+  draft it, and let them check it. Author Tools' Book details edits these too.
 - Images referenced from chapter markdown live in the book's own `images/` folder and
   are written as `images/<fileName>` (relative, no leading `./` or `/`) — see
   "Images and figures" below. (An older convention in some imported books hotlinks

@@ -16,6 +16,7 @@
 
 import { versionNames, sourceBaseForChapterId, listImages, listAssessments } from "./book.js";
 import { localChapterHtml, chapterModules } from "./markdown.js";
+import { markdownToHtml } from "./remark/index.js";
 import { loadSkills, skillsForVersion, addProfileBoxes, skillsBookJson } from "./skills.js";
 import {
   prependChapterHeading,
@@ -297,6 +298,32 @@ export async function buildBook(options) {
   return site;
 }
 
+/**
+ * config.json's authorBios, ready for the table of contents' About the
+ * Author(s) section: each listed author's bio as HTML and photo file, by name.
+ * A photo missing from images/ is left out (the reader sees a silhouette),
+ * with a warning.
+ * @param {import("./book.js").BookFiles} book
+ * @param {object} config
+ * @param {(text: string) => void} warn
+ * @returns {{ bios: Record<string, string>, photos: Record<string, string> }}
+ */
+export function aboutAuthors(book, config, warn = () => {}) {
+  const bios = {};
+  const photos = {};
+  const entries = config.authorBios && typeof config.authorBios === "object" ? config.authorBios : {};
+  for (const name of Array.isArray(config.authors) ? config.authors : []) {
+    const entry = Object.prototype.hasOwnProperty.call(entries, name) ? entries[name] : null;
+    if (!entry || typeof entry !== "object") continue;
+    if (typeof entry.bio === "string" && entry.bio.trim()) bios[name] = markdownToHtml(entry.bio);
+    if (typeof entry.photo === "string" && entry.photo.trim()) {
+      if (book.has(`images/${entry.photo}`)) photos[name] = entry.photo;
+      else warn(`config.json's photo for ${name}, '${entry.photo}', is not in images/, so About the Authors shows a silhouette.`);
+    }
+  }
+  return { bios, photos };
+}
+
 /** Builds one version's pages into `prefix` (empty for a book with one version). */
 async function buildOneVersion(ctx) {
   const {
@@ -317,6 +344,7 @@ async function buildOneVersion(ctx) {
   if (config.heroImage && !book.has(`images/${config.heroImage}`)) {
     warn(`config.json's heroImage '${config.heroImage}' is not in images/, so the table of contents has no background image.`);
   }
+  const about = aboutAuthors(book, config, warn);
 
   // skills.yaml turns on the learner profile. A broken one stops the build
   // rather than publishing profiles that silently leave skills out.
@@ -437,7 +465,7 @@ async function buildOneVersion(ctx) {
     // Annotations compare it to the hash they were anchored against.
     contentHash,
   }));
-  const tocHtml = buildTocHtml(config, tocChapters, log);
+  const tocHtml = buildTocHtml(config, tocChapters, log, about);
   const tocPage = splicePage(templateHtml, tocHtml, config.title || "Table of Contents");
   site.files.set(`${prefix}index.html`, insertChapterModuleScripts(tocPage, [], systemVersion, systemFilesBase));
 

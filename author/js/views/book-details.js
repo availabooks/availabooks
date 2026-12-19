@@ -105,6 +105,7 @@ export function createBookDetails(app) {
     for (const el of $("bd-form").elements) el.disabled = true;
     for (const id of ["bd-title", "bd-subject", "bd-description", "bd-slug", "bd-author-add", "bd-label-other"]) $(id).value = "";
     for (const chip of $("bd-authors").querySelectorAll(".author-chip")) chip.remove();
+    $("bd-bios").replaceChildren(ghostLines(3));
     const chapters = $("bd-chapters");
     chapters.replaceChildren(...[0, 1, 2, 3].map(() => ghostRow()));
     $("bd-features").replaceChildren(...FEATURES.map(() => ghostRow()));
@@ -132,6 +133,7 @@ export function createBookDetails(app) {
     $("bd-error").textContent = s.error;
     $("bd-error").hidden = false;
     $("bd-chapters").replaceChildren();
+    $("bd-bios").replaceChildren();
     $("bd-features").replaceChildren();
     $("bd-address").textContent = "";
     $("bd-look-title").textContent = "";
@@ -227,6 +229,7 @@ export function createBookDetails(app) {
       remove.setAttribute("aria-label", `Remove ${name}`);
       remove.addEventListener("click", () => {
         s.form.authors.splice(i, 1);
+        dropBio(name);
         renderAuthors();
         changed(0);
         add.focus();
@@ -234,6 +237,117 @@ export function createBookDetails(app) {
       chip.append(remove);
       box.insertBefore(chip, add);
     }
+    renderBios();
+  }
+
+  // ----- About the authors -----------------------------------------------------
+
+  /** An author taken off the list takes their bio and photo along, unless they're still listed twice. */
+  function dropBio(name) {
+    if (!s.form.authors.includes(name)) delete s.form.authorBios[name];
+  }
+
+  /** One block per author: a photo (chosen from the book's pictures or uploaded) and a bio. */
+  function renderBios() {
+    const box = $("bd-bios");
+    const names = [...new Set(s.form.authors)];
+    if (!names.length) {
+      const empty = document.createElement("p");
+      empty.className = "hint";
+      empty.textContent = "Add an author above, then their photo and bio here.";
+      box.replaceChildren(empty);
+      return;
+    }
+    box.replaceChildren(...names.map((name, i) => bioBlock(name, i)));
+  }
+
+  function bioBlock(name, i) {
+    const entry = () => s.form.authorBios[name] || (s.form.authorBios[name] = { photo: "", bio: "" });
+    const current = s.form.authorBios[name] || { photo: "", bio: "" };
+    const block = document.createElement("div");
+    block.className = "bio-block";
+    const heading = document.createElement("h4");
+    heading.textContent = name;
+
+    const row = document.createElement("div");
+    row.className = "cover-row";
+    const thumb = document.createElement("div");
+    thumb.className = "cover-thumb bio-thumb";
+    const actions = document.createElement("div");
+    actions.className = "cover-actions";
+    const pickLabel = document.createElement("label");
+    pickLabel.className = "small";
+    pickLabel.textContent = "Photo from the book's pictures ";
+    const pick = document.createElement("select");
+    pickLabel.append(pick);
+    const buttons = document.createElement("span");
+    buttons.className = "cover-buttons";
+    const file = document.createElement("input");
+    file.type = "file";
+    file.accept = "image/jpeg,image/png,image/webp,image/gif";
+    file.className = "sr-only";
+    file.id = `bd-bio-file-${i}`;
+    const upload = document.createElement("label");
+    upload.className = "button outline small-button";
+    upload.htmlFor = file.id;
+    upload.textContent = "Upload a photo";
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "small-button";
+    remove.textContent = "Remove";
+    const status = document.createElement("span");
+    status.className = "hint";
+    status.setAttribute("role", "status");
+    buttons.append(file, upload, remove);
+    actions.append(pickLabel, buttons, status);
+    row.append(thumb, actions);
+
+    const bioLabel = document.createElement("label");
+    bioLabel.className = "field";
+    bioLabel.textContent = `About ${name}`;
+    const bio = document.createElement("textarea");
+    bio.className = "text-field";
+    bio.rows = 4;
+    bio.placeholder = "A few sentences: who they are and why they wrote this book. Markdown links work.";
+    bio.value = current.bio;
+    bioLabel.append(bio);
+
+    const showPhoto = () => {
+      const photo = s.form.authorBios[name]?.photo || "";
+      pick.replaceChildren(new Option("None", ""), ...s.images.map((n) => new Option(n, n)));
+      if (photo && !s.images.includes(photo)) pick.add(new Option(`${photo} (not in images/)`, photo));
+      pick.value = photo;
+      remove.hidden = !photo;
+      thumb.style.backgroundImage = "";
+      if (photo && s.images.includes(photo)) {
+        pictureUrl(photo)
+          .then((url) => {
+            if (s.form?.authorBios[name]?.photo === photo) thumb.style.backgroundImage = `url("${url}")`;
+          })
+          .catch((err) => app.log(`Couldn't show ${name}'s photo ${photo}: ${err.message}`, "err"));
+      }
+    };
+    const setPhoto = (photo) => {
+      entry().photo = photo;
+      showPhoto();
+      changed(0);
+    };
+    pick.addEventListener("change", () => setPhoto(pick.value));
+    remove.addEventListener("click", () => setPhoto(""));
+    file.addEventListener("change", () => {
+      const chosen = file.files[0];
+      file.value = "";
+      if (chosen) uploadPicture(chosen, status, `${name}'s photo`, (photo) => s.form?.authors.includes(name) && setPhoto(photo));
+    });
+    bio.addEventListener("input", () => {
+      entry().bio = bio.value;
+      changed(TYPING_PAUSE);
+    });
+    bio.addEventListener("blur", flush);
+    showPhoto();
+
+    block.append(heading, row, bioLabel);
+    return block;
   }
 
   function renderChapters() {
@@ -406,7 +520,21 @@ export function createBookDetails(app) {
   }
 
   async function uploadCover(file) {
-    const status = $("bd-cover-status");
+    await uploadPicture(file, $("bd-cover-status"), "the cover picture", (name) => {
+      s.form.heroImage = name;
+      renderCover();
+      changed(0);
+    });
+  }
+
+  /**
+   * Adds a picture to the book's images/ on manuscript, then hands its name to done.
+   * @param {File} file
+   * @param {HTMLElement} status - Where to say how it's going.
+   * @param {string} what - The picture, for the commit message and the log: "the cover picture".
+   * @param {(name: string) => void} done
+   */
+  async function uploadPicture(file, status, what, done) {
     if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) {
       status.textContent = "Choose a JPEG, PNG, WebP or GIF picture.";
       return;
@@ -421,18 +549,16 @@ export function createBookDetails(app) {
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const sha = await app.gh().createBlob(repo, bytes);
-      await app.gh().commitToBranch(repo, MANUSCRIPT_BRANCH, async () => ({ message: `Add the cover picture ${name} (Author Tools)`, put: { [`images/${name}`]: sha } }));
+      await app.gh().commitToBranch(repo, MANUSCRIPT_BRANCH, async () => ({ message: `Add ${what} ${name} (Author Tools)`, put: { [`images/${name}`]: sha } }));
       if (s.repo !== repo) return;
       pictureUrls.set(`${repo}:${name}`, URL.createObjectURL(new Blob([bytes], { type: file.type })));
       s.images = [...s.images, name].sort();
       app.log(`Added images/${name} to ${repo}.`, "ok");
       status.textContent = "";
-      s.form.heroImage = name;
-      renderCover();
-      changed(0);
+      done(name);
     } catch (err) {
       status.textContent = `Couldn't upload it: ${err.message}`;
-      app.log(`Couldn't upload a cover picture to ${repo}: ${err.message}`, "err");
+      app.log(`Couldn't upload ${what} to ${repo}: ${err.message}`, "err");
     }
   }
 
@@ -642,7 +768,7 @@ export function createBookDetails(app) {
       event.preventDefault();
       addAuthor();
     } else if (event.key === "Backspace" && !event.target.value && s.form?.authors.length) {
-      s.form.authors.pop();
+      dropBio(s.form.authors.pop());
       renderAuthors();
       changed(TYPING_PAUSE);
     }

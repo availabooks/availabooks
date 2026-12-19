@@ -132,3 +132,38 @@ test("Always remember: read, added, replaced and removed, leaving the rest of AG
   assert.match(withRemember(null, "Be kind.", "SQL"), /^# AI instructions for SQL\n\n## Always remember\n/);
   assert.match(withRemember("# A\r\n\r\nx\r\n", "y"), /\r\n## Always remember\r\n/);
 });
+
+test("author bios: read, saved author by author, and dropped when emptied", () => {
+  const withBios = () => ({
+    ...config(),
+    authors: ["Ada", "Ben"],
+    authorBios: { Ada: { photo: "ada.jpg", bio: "Teaches SQL." }, Ben: { bio: "Writes." }, junk: "x" },
+  });
+  const base = readDetails(withBios());
+  assert.deepEqual(base.authorBios, { Ada: { photo: "ada.jpg", bio: "Teaches SQL." }, Ben: { photo: "", bio: "Writes." } });
+
+  // The author edits Ada's bio; meanwhile the AI changed Ben's.
+  const form = structuredClone(base);
+  form.authorBios.Ada.bio = "  Teaches SQL and Excel.  ";
+  const latest = withBios();
+  latest.authorBios.Ben.bio = "From the AI.";
+  let out = applyDetails(latest, base, form);
+  assert.deepEqual(out.authorBios.Ada, { photo: "ada.jpg", bio: "Teaches SQL and Excel." });
+  assert.deepEqual(out.authorBios.Ben, { bio: "From the AI." });
+  assert.match(describeChange(base, form), /About the authors/);
+
+  // Emptying an entry removes it; removing the last removes the key.
+  const cleared = structuredClone(base);
+  cleared.authorBios.Ada = { photo: "", bio: " " };
+  delete cleared.authorBios.Ben;
+  out = applyDetails({ ...withBios(), authorBios: { Ada: { bio: "a" }, Ben: { bio: "b" } } }, base, cleared);
+  assert.equal(out.authorBios, undefined);
+
+  // A book without bios gets them only when one is written.
+  const plain = readDetails(config());
+  assert.deepEqual(plain.authorBios, {});
+  assert.equal(applyDetails(config(), plain, structuredClone(plain)).authorBios, undefined);
+  const added = structuredClone(plain);
+  added.authorBios.Ada = { photo: "", bio: "Hello." };
+  assert.deepEqual(applyDetails(config(), plain, added).authorBios, { Ada: { bio: "Hello." } });
+});

@@ -2832,6 +2832,33 @@ textarea.text-field {
   font-size: 0.88rem;
 }
 
+/* About the authors: one block per author, a round photo beside its pickers, then the bio. */
+.bio-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.bio-block + .bio-block {
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line, #e3e6ec);
+}
+
+.bio-block h4 {
+  margin: 0 0 0.6rem;
+}
+
+.bio-block .field {
+  margin-top: 0.75rem;
+}
+
+.cover-thumb.bio-thumb {
+  width: 5rem;
+  height: 5rem;
+  border-radius: 50%;
+  background-color: #e3e6ec;
+}
+
 .order-list {
   list-style: none;
   margin: 0;
