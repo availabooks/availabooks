@@ -1849,7 +1849,7 @@ function addBookFooter() {
     if (!toc || document.querySelector('.book-footer')) { return }
     const footer = document.createElement('footer')
     footer.className = 'book-footer'
-    footer.innerHTML = `This is a free book from Availabooks. All books at Availabooks are free.<br>Learn more at <a href="https://availabooks.org/">Availabooks.com</a>`
+    footer.innerHTML = `This is a free book from Availabooks. All books at Availabooks are free.<br>Learn more at <a href="https://availabooks.org/about/">availabooks.org</a>`
     toc.parentElement.appendChild(footer)
 }
 addBookFooter()

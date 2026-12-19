@@ -39,6 +39,7 @@ const HEADER = `<header class="site-header">
     ${BRAND("AvailaBooks.org")}
     <nav class="site-nav" aria-label="Main">
       <a href="/#catalog">Catalog</a>
+      <a class="nav-optional" href="/about/">About</a>
       <a class="nav-optional" href="/authors/">Write a book</a>
       <a class="nav-sign-in" href="https://author.availabooks.org">Author Tools</a>
     </nav>
@@ -53,9 +54,10 @@ const FOOTER = `<footer class="site-footer">
     </div>
     <nav aria-label="Footer">
       <a href="/#catalog">Catalog</a>
+      <a href="/about/">About</a>
       <a href="/authors/">Write a book</a>
       <a href="https://author.availabooks.org">Author Tools</a>
-      <a href="mailto:support@availabooks.com">Contact us</a>
+      <a href="mailto:support@availabooks.org">Contact us</a>
     </nav>
   </div>
 </footer>`;
@@ -303,5 +305,61 @@ ${benefits}
   </div>
 </section>`,
     { description: AUTHORS_DESCRIPTION, path: "/authors/" },
+  );
+}
+
+const ABOUT_DESCRIPTION = "AvailaBooks is a nonprofit with one mission: free, high-quality textbooks for the whole world. Anyone can use our tools to write one.";
+
+export function renderAbout() {
+  const points = [
+    ["Free to every reader", "Every book on AvailaBooks is free to read in the browser, with no account, no access code and no paywall. Anyone, anywhere, can learn from it."],
+    ["Built from what you already teach", "Our tools take the lecture notes, slide decks and lecture recordings a teacher already has and help turn them into a full textbook."],
+    ["Tools open to everyone", "Anyone can use our book-creation tools, even to host the finished book somewhere else. The only condition is that the book is offered to the public at no charge."],
+  ].map(([title, text], n) => feature(n + 1, title, text)).join("\n");
+  return page(
+    "About — AvailaBooks.org",
+    `<section class="hero hero-single">
+  <div class="wrap">
+    <div>
+      <p class="label">Our mission</p>
+      <h1>Free textbooks for the world.</h1>
+      <p class="hero-sub">AvailaBooks is a nonprofit. We help the people who teach a subject best turn that teaching into high-quality textbooks, and we make those books free to anyone who wants to learn.</p>
+      <div class="actions">
+        <a class="btn" href="/#catalog">Browse the free books</a>
+        <a class="btn btn-secondary" href="/authors/">Write a book</a>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="write" id="why-now">
+  <div class="wrap">
+    <div>
+      <p class="label">Why now</p>
+      <h2>AI has made a great textbook much easier to write</h2>
+      <p class="section-lead">Writing a textbook used to take years, so most good teaching never left the classroom. Generative AI has changed that. It does much of the drafting, which leaves the teacher free to do what only they can: decide what matters, explain it clearly and check that it's right.</p>
+      <p class="section-lead">Our technology builds on the work professors have already done. Give it your lecture notes, your slide decks and your recorded lectures, and it helps you shape them into a book your students and anyone else can read.</p>
+    </div>
+  </div>
+</section>
+<section class="features" aria-label="What AvailaBooks stands for">
+  <div class="wrap">
+${points}
+  </div>
+</section>
+<section class="write" id="sustained">
+  <div class="wrap">
+    <div>
+      <p class="label">How it's sustained</p>
+      <h2>Free books, with courseware for schools that want it</h2>
+      <p class="section-lead">Schools often need more than a book: slides, graded exercises, exams and the other pieces of a full course. We license the books on AvailaBooks to turnkey course platforms that add those features for schools.</p>
+      <p class="section-lead">The book itself always stays free to the world. The licensing fee is small, and we share it with the book's authors.</p>
+      <div class="actions">
+        <a class="btn" href="${AUTHOR_TOOLS}">Open Author Tools</a>
+        <a class="btn btn-secondary" href="/authors/">How writing a book works</a>
+      </div>
+    </div>
+  </div>
+</section>`,
+    { description: ABOUT_DESCRIPTION, path: "/about/" },
   );
 }
