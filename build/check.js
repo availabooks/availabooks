@@ -348,6 +348,22 @@ function checkConfig(book, bases, report) {
   if (typeof config.availabooksVersion !== "number") {
     report({ severity: "warning", rule: "config", file, message: "config.json has no \"availabooksVersion\": 1, so Author Tools won't list this book." });
   }
+  if (config.authorBios !== undefined) {
+    const bios = config.authorBios;
+    if (!bios || typeof bios !== "object" || Array.isArray(bios)) {
+      report({ severity: "warning", rule: "config", file, message: "config.json's \"authorBios\" must be an object keyed by author name, such as { \"Ada Lovelace\": { \"photo\": \"ada.jpg\", \"bio\": \"...\" } }." });
+    } else {
+      const authors = Array.isArray(config.authors) ? config.authors : [];
+      for (const [name, entry] of Object.entries(bios)) {
+        if (!authors.includes(name)) {
+          report({ severity: "warning", rule: "config", file, message: `config.json's authorBios has '${name}', who isn't in "authors", so readers don't see it.` });
+        }
+        if (entry?.photo && !book.has(`images/${entry.photo}`)) {
+          report({ severity: "warning", rule: "config", file, message: `config.json's photo for ${name}, '${entry.photo}', is not in images/.` });
+        }
+      }
+    }
+  }
   for (const message of narrationProblems(config)) {
     report({ severity: "warning", rule: "config", file, message: `config.json: ${message}` });
   }

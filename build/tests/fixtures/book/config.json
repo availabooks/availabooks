@@ -1,6 +1,9 @@
 {
   "title": "Fixture Book",
   "authors": ["Ada Author", "Ben Writer"],
+  "authorBios": {
+    "Ada Author": { "photo": "b.png", "bio": "Ada teaches *testing* at [Fixture College](https://example.org/).\n\nShe writes small books." }
+  },
   "subject": "Testing",
   "description": "A small book that exercises the build.",
   "chapterLabel": "Chapter",

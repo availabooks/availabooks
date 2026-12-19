@@ -702,6 +702,66 @@ padding-left: 1rem;
 text-indent: -1rem;
 margin-bottom: 0.55rem;
 }
+/* About the Author(s), after the chapter list (toc.js's aboutAuthorsHtml):
+each author a photo (or a silhouette) beside their name and bio, stacked on
+phones. */
+.book-about{
+max-width:40rem;
+margin:3.5rem auto 0;
+padding-top:2rem;
+border-top:1px solid var(--border);
+}
+.book-about h2{
+margin:0 0 1.5rem;
+font-family:var(--font-serif);
+font-size:calc(1.6rem  * var(--font-zoom));
+text-align:center;
+color:var(--heading);
+}
+.book-about-author{
+display:flex;
+gap:1.5rem;
+align-items:flex-start;
+margin-bottom:2rem;
+}
+.book-about-photo{
+flex:none;
+width:calc(7.5rem  * var(--font-zoom));
+height:calc(7.5rem  * var(--font-zoom));
+border-radius:50%;
+object-fit:cover;
+background:var(--surface-soft);
+}
+.book-about-placeholder{
+display:flex;
+align-items:flex-end;
+justify-content:center;
+overflow:hidden;
+color:color-mix(in srgb, var(--text-muted) 45%, var(--surface-soft));
+}
+.book-about-placeholder svg{
+width:80%;
+height:80%;
+}
+.book-about-text{
+min-width:0;
+}
+.book-about-name{
+margin:.25rem 0 .5rem;
+font-family:var(--font-serif);
+font-size:calc(1.25rem  * var(--font-zoom));
+color:var(--heading);
+}
+.book-about-bio p{
+margin:0 0 .6rem;
+}
+@media (max-width: 520px){
+.book-about-author{
+flex-direction:column;
+align-items:center;
+text-align:center;
+}
+}
 .book-footer{
 text-align: center;
 margin: 3rem 0 2rem;

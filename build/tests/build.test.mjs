@@ -13,6 +13,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BookFiles, buildBook, checkBook, clipIdsInHtml, readConfig } from "../index.js";
+import { aboutAuthorsHtml } from "../toc.js";
+import { aboutAuthors } from "../build.js";
 import { markdownToHtml } from "../remark/index.js";
 import { injectChapterAudio, narrationClips } from "../html.js";
 import { sha1Hex } from "../sha1.js";
@@ -212,4 +214,46 @@ test("check warns about a malformed narration in config.json", async () => {
 test("the fixture book checks clean apart from warnings", async () => {
   const report = checkBook(readBookFolder(join(fixtures, "book")));
   assert.deepEqual(report.problems.filter((p) => p.severity === "error"), []);
+});
+
+test("About the Author(s): every listed author, with a photo and bio when config.json has them", () => {
+  const one = aboutAuthorsHtml(["Ada <A> & Co"], {});
+  assert.match(one, /<h2 id="book-about-title">About the Author<\/h2>/);
+  assert.match(one, /<h3 class="book-about-name">Ada &lt;A&gt; &amp; Co<\/h3>/);
+  assert.match(one, /book-about-placeholder/);
+  assert.doesNotMatch(one, /book-about-bio/);
+
+  const two = aboutAuthorsHtml(["Ada", "Ben"], { bios: { Ben: "<p>Hi</p>" }, photos: { Ada: "ada me.jpg" } });
+  assert.match(two, /About the Authors/);
+  assert.match(two, /<img class="book-about-photo" src="images\/ada%20me\.jpg" alt="Ada"/);
+  assert.match(two, /<div class="book-about-bio"><p>Hi<\/p><\/div>/);
+  assert.equal(aboutAuthorsHtml([], {}), "");
+});
+
+test("aboutAuthors renders bios as markdown and warns about a photo that isn't in images/", () => {
+  const book = new BookFiles(new Map([["images/ada.png", new Uint8Array()]]));
+  const warnings = [];
+  const about = aboutAuthors(
+    book,
+    {
+      authors: ["Ada", "Ben"],
+      authorBios: { Ada: { photo: "ada.png", bio: "Teaches *SQL*." }, Ben: { photo: "gone.png" }, Cy: { bio: "Not listed." } },
+    },
+    (text) => warnings.push(text),
+  );
+  assert.deepEqual(about.photos, { Ada: "ada.png" });
+  assert.deepEqual(Object.keys(about.bios), ["Ada"]);
+  assert.match(about.bios.Ada, /<em>SQL<\/em>/);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /gone\.png/);
+});
+
+test("check warns about authorBios for someone not in authors, or a missing photo", () => {
+  const files = readBookFolder(join(fixtures, "book")).files;
+  const config = JSON.parse(new TextDecoder().decode(files.get("config.json")));
+  const book = new Map(files);
+  book.set("config.json", JSON.stringify({ ...config, authorBios: { "Ada Author": { photo: "nope.png" }, Zed: { bio: "x" } } }));
+  const messages = checkBook(new BookFiles(book), { render: false }).problems.filter((p) => p.rule === "config" && /authorBios|photo/.test(p.message));
+  assert.equal(messages.length, 2);
+  assert.ok(messages.every((p) => p.severity === "warning"));
 });

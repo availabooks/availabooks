@@ -52,6 +52,7 @@ export function readDetails(config) {
   return {
     title: str(config.title),
     authors: Array.isArray(config.authors) ? config.authors.filter((a) => typeof a === "string") : [],
+    authorBios: readBios(config.authorBios),
     subject: str(config.subject),
     description: str(config.description),
     chapterLabel: str(config.chapterLabel) || "Chapter",
@@ -79,6 +80,16 @@ export function applyDetails(latest, base, form) {
 
   if (changed("title")) config.title = form.title.trim();
   if (changed("authors")) config.authors = form.authors.map((a) => a.trim()).filter(Boolean);
+  // Author by author, so an AI's edit to another author's bio made meanwhile is kept.
+  for (const name of new Set([...Object.keys(base.authorBios), ...Object.keys(form.authorBios)])) {
+    if (JSON.stringify(base.authorBios[name]) === JSON.stringify(form.authorBios[name])) continue;
+    const bios = isObject(config.authorBios) ? config.authorBios : {};
+    const entry = cleanBio(form.authorBios[name]);
+    if (entry) bios[name] = entry;
+    else delete bios[name];
+    if (Object.keys(bios).length) config.authorBios = bios;
+    else delete config.authorBios;
+  }
   for (const field of ["subject", "description", "heroImage"]) {
     if (!changed(field)) continue;
     const value = form[field].trim();
@@ -155,6 +166,7 @@ export function describeChange(before, after) {
     description: "the description",
     chapterLabel: "what a chapter is called",
     heroImage: "the cover picture",
+    authorBios: "About the authors",
     appSlug: "the web address",
     system: "the reader version",
   };
@@ -233,6 +245,28 @@ function findSection(text) {
   const next = /^#{1,2} /m.exec(normal.slice(from));
   const end = next ? from + next.index : normal.length;
   return { start, end, body: normal.slice(from, end) };
+}
+
+/**
+ * config.json's authorBios as the form keeps it: { [author name]: { photo, bio } }, both strings.
+ * @param {unknown} bios
+ * @returns {Record<string, { photo: string, bio: string }>}
+ */
+function readBios(bios) {
+  if (!isObject(bios)) return {};
+  const out = {};
+  for (const [name, entry] of Object.entries(bios)) {
+    if (isObject(entry)) out[name] = { photo: str(entry.photo), bio: str(entry.bio) };
+  }
+  return out;
+}
+
+/** One author's entry as config.json keeps it: only what's filled in, or null when nothing is. */
+function cleanBio(entry) {
+  const photo = str(entry?.photo).trim();
+  const bio = str(entry?.bio).trim();
+  if (!photo && !bio) return null;
+  return { ...(photo ? { photo } : {}), ...(bio ? { bio } : {}) };
 }
 
 function str(value) {
