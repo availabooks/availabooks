@@ -109,9 +109,9 @@ a { color: var(--link); text-decoration: underline; text-underline-offset: 0.15e
 
 /* Header */
 .site-header { border-bottom: 1px solid var(--line); background: var(--bg); }
-.site-header .wrap { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; height: 4.25rem; }
+.site-header .wrap { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; height: 4.25rem; }
 .site-header .avb-logo { font-size: 1.45rem; }
-.site-nav { display: flex; align-items: center; gap: 1.5rem; font-weight: 500; }
+.site-nav { display: flex; align-items: center; gap: 1rem 1.5rem; font-weight: 500; }
 .site-nav a { color: var(--muted); text-decoration: none; }
 .site-nav a:hover { color: var(--avb-ink); }
 .site-nav a.nav-sign-in { color: var(--avb-ink); padding: 0.35rem 0.85rem; border: 1px solid var(--avb-ink); border-radius: var(--radius-sm); }
@@ -196,6 +196,10 @@ a { color: var(--link); text-decoration: underline; text-underline-offset: 0.15e
    the border alone. */
 .shelf-banner {
   position: relative;
+  /* Explicit width: with aspect-ratio plus min-height, an auto width grows to
+     keep 8:1 at the min height (576px), overflowing phone screens. */
+  width: 100%;
+  box-sizing: border-box;
   aspect-ratio: 8 / 1;
   min-height: 4.5rem;
   margin-bottom: 1rem;
@@ -248,13 +252,13 @@ a { color: var(--link); text-decoration: underline; text-underline-offset: 0.15e
 
 @media (max-width: 860px) {
   .hero { padding: 3rem 0; }
-  .hero .wrap, .write .wrap { grid-template-columns: 1fr; gap: 2.5rem; }
+  .hero .wrap, .write .wrap, .features .wrap { grid-template-columns: 1fr; gap: 2.5rem; }
   .page { max-width: 32rem; }
-  .features .wrap, 
-  
 }
 @media (max-width: 520px) {
   h1 { font-size: 2.1rem; }
+  .site-header .avb-logo { font-size: 1.2rem; }
+  .site-nav { gap: 0.75rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
