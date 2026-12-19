@@ -114,6 +114,9 @@ let wanted = null;
 // The book openRepo is opening, so the screen change it makes doesn't open it again.
 let opening = null;
 
+// The "Get the Author Tools app" banner (js/install-app.js), made further down; each screen change asks it again.
+let installApp = null;
+
 const views = createViews({
   // Signed out, every screen but sign-in waits until signing in; the screen asked for opens after.
   redirect(route) {
@@ -122,6 +125,7 @@ const views = createViews({
     return { view: "sign-in" };
   },
   onChange(route) {
+    installApp?.render();
     if (route.view !== "book") {
       preview.hide();
       publishView.hide();
@@ -526,6 +530,7 @@ async function signIn(token, { store }) {
   state.gh = gh;
   state.user = user;
   state.token = token;
+  installApp?.render();
   state.tokenSource = store;
   $("user-login").textContent = user.login;
   $("user-avatar").src = user.avatar_url;
@@ -1324,8 +1329,9 @@ const appOffer = createAppOffer({
 });
 $("watch-install").addEventListener("click", () => appOffer.openInstall());
 
-// Author Tools as an app on this device: the "Get the Author Tools app" banner and the account menu's offer.
-createInstallApp({ $, log });
+// Author Tools as an app on this device: the "Get the Author Tools app" banner and the account menu's offer. The
+// banner shows only once the author is signed in and working on a book, never on the sign-in screen (Eli's call).
+installApp = createInstallApp({ $, log, allowed: () => !!state.user && views.current.view === "book" });
 
 /** Asks the cloud about the app once a signed-in author's connection can (it needs the channel scope). */
 function offerAppOnce() {

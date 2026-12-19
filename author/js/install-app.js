@@ -57,11 +57,14 @@ export function where(mode) {
  * @param {object} deps
  * @param {(id: string) => HTMLElement} deps.$
  * @param {(text: string, kind?: string) => void} deps.log
+ * @param {() => boolean} [deps.allowed] - whether the banner may show on its own on this screen (Author Tools: signed
+ *   in and in a book, not the sign-in screen or the shelf); the account menu's "Install the app" shows it anywhere
  * @param {Window} [deps.win]
  */
-export function createInstallApp({ $, log, win = window }) {
+export function createInstallApp({ $, log, allowed = () => true, win = window }) {
   const storage = win.localStorage;
   let prompt = null; // the browser's install prompt, once it gives one
+  let forced = false; // the author asked for the banner from the menu: it stays until Not now
   const banner = $("install-app");
 
   const standalone = () =>
@@ -74,7 +77,9 @@ export function createInstallApp({ $, log, win = window }) {
     $("install-app-menu").hidden = !how;
     // Not beside the offer to add the Availabooks app to the author's cloud: two "apps" at once would confuse.
     const offerShowing = $("app-offer") && !$("app-offer").hidden;
-    const show = !!how && !offerShowing && (force || !dismissedRecently(storage.getItem(DISMISSED_KEY)));
+    if (force) forced = true;
+    if ($("user-box")?.hidden) forced = false; // signed out: back to the sign-in screen, where it never shows
+    const show = !!how && !offerShowing && (forced || (allowed() && !dismissedRecently(storage.getItem(DISMISSED_KEY))));
     banner.hidden = !show;
     if (!show) return;
     $("install-app-go").hidden = how !== "prompt";
@@ -106,6 +111,7 @@ export function createInstallApp({ $, log, win = window }) {
 
   $("install-app-go").addEventListener("click", () => install().catch((err) => log(`Couldn't install the app: ${err.message}`, "err")));
   $("install-app-dismiss").addEventListener("click", () => {
+    forced = false;
     storage.setItem(DISMISSED_KEY, String(Date.now()));
     render();
   });
