@@ -1,0 +1,16 @@
+{
+  "name": "Availabooks Author Tools",
+  "short_name": "Author Tools",
+  "description": "Write your book with your own AI, then preview and publish it.",
+  "id": "./",
+  "start_url": "./#/books",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f6f8",
+  "theme_color": "#1B2A4A",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

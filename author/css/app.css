@@ -284,6 +284,61 @@ main {
   margin: 0 0 0.6rem;
 }
 
+/* "Get the Author Tools app" (js/install-app.js): one quiet line under the header, never beside .app-offer. */
+.install-app {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-left: 4px solid #1b2a4a;
+  border-radius: 10px;
+  padding: 0.7rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.install-app-icon {
+  flex: none;
+  border-radius: 9px;
+}
+
+.install-app-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.install-app-text p {
+  margin: 0;
+}
+
+.install-app-how {
+  color: var(--muted);
+  margin-top: 0.2rem !important;
+}
+
+.install-app-buttons {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  flex: none;
+}
+
+.install-app-buttons .link-button {
+  align-self: center;
+}
+
+@media (max-width: 560px) {
+  .install-app {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: start;
+  }
+  .install-app-buttons {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+}
+
 #sign-in-form {
   display: flex;
   flex-wrap: wrap;
