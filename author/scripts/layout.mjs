@@ -1,5 +1,5 @@
 // Lays out the author app as it is served, from a checkout that has run `npm run bundle -w author`:
-//   /                the app (index.html, start.html, css/, js/, gen/, and preview-host/public/origins.js)
+//   /                the app (index.html, start.html, the manifest, app-sw.js, icons/, css/, js/, gen/, and preview-host/public/origins.js)
 //   /build/          the build library's plain modules (the page's import map points there)
 //
 //   node scripts/layout.mjs <out>
@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const buildDir = join(root, "..", "build");
-const APP_FILES = ["index.html", "start.html", "CNAME", ".nojekyll", "css", "js", "gen"];
+const APP_FILES = ["index.html", "start.html", "CNAME", ".nojekyll", "manifest.webmanifest", "app-sw.js", "icons", "css", "js", "gen"];
 // The one file the app shares with the preview site (preview-host/, deployed on its own).
 const SHARED_FILES = ["preview-host/public/origins.js"];
 

@@ -5,6 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Availabooks Author Tools</title>
     <link rel="stylesheet" href="css/app.css" />
+    <!-- Installable as an app (js/install-app.js, app-sw.js). -->
+    <link rel="manifest" href="manifest.webmanifest" />
+    <meta name="theme-color" content="#1B2A4A" />
+    <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="Author Tools" />
   </head>
   <body>
     <header class="topbar">
@@ -30,6 +37,7 @@
             <!-- The author's cloud this page is connected to, by its own name and address (js/vault.js hubName). -->
             <p id="hub-line" class="hub-line" hidden>Your cloud: <b id="hub-name"></b> <span id="hub-address" class="muted"></span></p>
             <p id="token-scope" class="muted"></p>
+            <button id="install-app-menu" type="button" hidden>Install the app on this device</button>
             <button id="sign-out" type="button">Sign out on this device</button>
             <button id="sign-out-forget" type="button" hidden>Sign out and delete the token from my cloud</button>
           </div>
@@ -60,6 +68,20 @@
             <button id="app-offer-go" type="button" class="primary">Update it</button>
             <button id="app-offer-later" type="button" class="link-button">Later</button>
           </div>
+        </div>
+      </div>
+
+      <!-- Author Tools as an app on this device (js/install-app.js): an install button where the browser offers one,
+           else the browser's own steps. Never beside the app offer above. -->
+      <div id="install-app" class="install-app" role="region" aria-label="Install the app" hidden>
+        <img class="install-app-icon" src="icons/icon-192.png" alt="" width="40" height="40" />
+        <div class="install-app-text">
+          <p><b>Get the Author Tools app.</b> Open your books from <span id="install-app-where">your dock, Start menu or home screen</span>, in a window of their own.</p>
+          <p id="install-app-how" class="install-app-how" hidden></p>
+        </div>
+        <div class="install-app-buttons">
+          <button id="install-app-go" type="button" class="primary" hidden>Install the app</button>
+          <button id="install-app-dismiss" type="button" class="link-button">Not now</button>
         </div>
       </div>
 

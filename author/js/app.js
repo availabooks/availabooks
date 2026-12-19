@@ -34,6 +34,7 @@ import { stepList } from "./steps.js";
 import { readDeepLink, withoutDeepLink } from "./deep-link.js";
 import { PACKAGE_ID, answerPreviewRequests, channelNamesFor, packageIdFor, sendKey } from "./assistant-channel.js";
 import { createAppOffer } from "./app-offer.js";
+import { createInstallApp } from "./install-app.js";
 import { createChannelHubs } from "./channel-hubs.js";
 import { createPageControl } from "./page-control.js";
 import { pageHtml } from "./page-html.js";
@@ -1322,6 +1323,9 @@ const appOffer = createAppOffer({
   onInstalled: () => startAssistant(),
 });
 $("watch-install").addEventListener("click", () => appOffer.openInstall());
+
+// Author Tools as an app on this device: the "Get the Author Tools app" banner and the account menu's offer.
+createInstallApp({ $, log });
 
 /** Asks the cloud about the app once a signed-in author's connection can (it needs the channel scope). */
 function offerAppOnce() {
