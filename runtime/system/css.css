@@ -712,24 +712,10 @@ color:var(--text-muted);
 .book-footer a{
 color:var(--accent);
 }
-.book-qr{
-margin:0 auto 1.5rem;
-font-size:calc(0.85rem  * var(--font-zoom));
-}
-.book-qr-code{
-width:140px;
-margin:0 auto .4rem;
-}
-.book-qr-code svg, .qr-box svg{
+.qr-box svg{
 display:block;
 width:100%;
 height:auto;
-}
-/* Already on a phone: no point showing a code to scan */
-@media (max-width: 700px), (pointer: coarse){
-.book-qr{
-display:none;
-}
 }
 .tool-row{
 cursor:pointer;
