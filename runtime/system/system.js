@@ -1632,7 +1632,8 @@ function handleLogin() {
     setTimeout(() => {
         document.addEventListener("click", onAccountMenuOutsideClick)
         document.addEventListener("keydown", onAccountMenuKeydown)
-        window.addEventListener("resize", closeAccountMenu)
+        accountMenuWidth = window.innerWidth
+        window.addEventListener("resize", onAccountMenuResize)
     })
 }
 
@@ -1767,6 +1768,19 @@ async function signOutReader() {
     }
 }
 
+let accountMenuWidth = 0
+
+/**
+ * Closes the account menu when the window changes width. A phone's on-screen
+ * keyboard only changes the height, and it opens as soon as the cloud-name
+ * input is focused, so height changes must not close the menu.
+ */
+function onAccountMenuResize() {
+    if (window.innerWidth !== accountMenuWidth) {
+        closeAccountMenu()
+    }
+}
+
 /**
  * Removes the account menu if it is open. Returns true when it was open.
  */
@@ -1780,7 +1794,7 @@ function closeAccountMenu() {
     document.querySelector(".login-button")?.setAttribute("aria-expanded", "false")
     document.removeEventListener("click", onAccountMenuOutsideClick)
     document.removeEventListener("keydown", onAccountMenuKeydown)
-    window.removeEventListener("resize", closeAccountMenu)
+    window.removeEventListener("resize", onAccountMenuResize)
     return true
 }
 
