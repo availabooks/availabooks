@@ -52,7 +52,7 @@ test("the steps are in plain words", () => {
   assert.equal(howTo("prompt"), "");
 });
 
-function page(userAgent) {
+function page(userAgent, { allowed } = {}) {
   const html = readFileSync(join(root, "index.html"), "utf8").replace(/<script[\s\S]*?<\/script>/g, "");
   const dom = new JSDOM(html, { url: "https://author.availabooks.org/" });
   const win = dom.window;
@@ -60,7 +60,7 @@ function page(userAgent) {
   win.matchMedia = () => ({ matches: false });
   const $ = (id) => win.document.getElementById(id);
   const logged = [];
-  return { win, $, logged, app: createInstallApp({ $, log: (text) => logged.push(text), win }) };
+  return { win, $, logged, app: createInstallApp({ $, log: (text) => logged.push(text), win, ...(allowed ? { allowed } : {}) }) };
 }
 
 test("on Chrome the banner waits for the install prompt, and its button opens it", async () => {
@@ -91,6 +91,7 @@ test("on an iPhone the banner says how, Not now puts it away, and the menu bring
   $("install-app-dismiss").click();
   assert.equal($("install-app").hidden, true);
   assert.ok(win.localStorage.getItem(DISMISSED_KEY));
+  $("user-box").hidden = false; // the menu is there once signed in
   $("install-app-menu").click();
   assert.equal($("install-app").hidden, false);
 });
@@ -104,6 +105,25 @@ test("the banner stays away while the cloud's app offer shows", async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal($("install-app").hidden, false);
   win.close();
+});
+
+test("the banner waits for the screen to allow it, but the account menu shows it anyway", () => {
+  let inBook = false;
+  const { $ } = page(UA.iphone, { allowed: () => inBook });
+  $("user-box").hidden = false; // signed in
+  assert.equal($("install-app").hidden, true); // sign-in screen or shelf
+  inBook = true;
+  const again = page(UA.iphone, { allowed: () => inBook });
+  assert.equal(again.$("install-app").hidden, false); // in a book
+  inBook = false;
+  again.$("user-box").hidden = false;
+  again.app.render();
+  assert.equal(again.$("install-app").hidden, true); // back on the shelf
+  again.$("install-app-menu").click();
+  assert.equal(again.$("install-app").hidden, false); // asked for from the menu
+  again.$("user-box").hidden = true; // signed out
+  again.app.render();
+  assert.equal(again.$("install-app").hidden, true);
 });
 
 test("the manifest names the app, its start page and icons that exist", () => {
