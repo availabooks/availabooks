@@ -425,14 +425,30 @@ describe("replies fit the voice line", () => {
         assert.equal(el._fitScale(items), 1)
         el._budget = () => 2000
         const tight = el._fitScale(items)
-        assert.ok(tight < 1 && tight >= 0.25)
+        assert.ok(tight < 1 && tight >= 0.1)
         el._budget = () => 12000
         const loose = el._fitScale(items)
         assert.ok(loose > 1 && loose <= 2.5)
         el._budget = () => 600000
         assert.equal(el._fitScale(items), 2.5)
         el._budget = () => 0
-        assert.equal(el._fitScale(items), 0.25)
+        assert.equal(el._fitScale(items), 0.1)
+    })
+
+    it("doesn't hold the lesson for the last message's read pause, or the pause after a reply", async () => {
+        const el = await phone("ch1-first-five-minutes")
+        const items = [{ from: "agent", text: "Hello there, welcome." }]
+        const paced = []
+        el._pace = async (ms) => { paced.push(Math.round(ms)) }
+        el._budget = () => Infinity
+        await el._postAll(items, el._run)
+        // Untimed: the opening beat, typing, then reading.
+        assert.equal(paced.length, 3)
+        paced.length = 0
+        el._budget = () => 5000
+        await el._postAll(items, el._run)
+        // Timed to a voice line: the next line is the reading time.
+        assert.equal(paced.length, 2)
     })
 
     it("hands actions the voice time left", async () => {
