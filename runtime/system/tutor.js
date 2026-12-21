@@ -43,6 +43,13 @@
   var MAX_SCALE = 2.5
   var SLICE_MS = 50 // timeline milliseconds slept per tick (keeps pause responsive)
   var SPEEDS = [0.5, 1, 1.25, 1.5, 2]
+  // Author Tools pads every narration clip with 500 ms of silence (author/js/audio/generate.js,
+  // END_SILENCE_MS) so decoders don't clip the last word. Waiting all of it out before the
+  // next line, on top of the voice's own lead-in, left a dead gap between lines. A step ends
+  // this much before its clip does; the rest of the padding is the breath between lines.
+  var CLIP_TAIL_MS = 300
+  // How long to wait for a late voice to catch up before giving up on it (a stalled stream).
+  var CATCH_UP_STALL_MS = 1500
 
   // ---------------------------------------------------------------------------
   // Pure timeline helpers
@@ -95,7 +102,7 @@
 
   /** A step's length on the timeline, in milliseconds. */
   function stepDuration(step, adapter) {
-    if (hasClip(step)) return step.ms
+    if (hasClip(step)) return Math.max(Math.min(step.ms, 300), step.ms - CLIP_TAIL_MS)
     if (isSilent(step)) return Math.max(300, nominalActionMs(step, adapter))
     return Math.max(estimateSayMs(step.say), nominalActionMs(step, adapter) + 400)
   }
@@ -708,9 +715,43 @@
       var spent = turbo ? this.stepElapsed : this._stepSpent()
       var remaining = duration - spent
       if (remaining > 0) await this._sleep(token, remaining, turbo)
+      // The clock started when play() was asked for, but a clip that loaded slowly started
+      // later. Let it finish its words before the next line cuts it off.
+      if (!turbo && this._clipActive && hasClip(step)) await this._catchUpVoice(token, step)
       if (this._clipActive) {
         this.env.audio.stop()
         this._clipActive = false
+      }
+    },
+
+    /**
+     * Waits until the clip playing for `step` has reached the end of its words (its length
+     * less the padded silence), when the audio is behind the step's clock. Gives up when the
+     * clip failed or ended, or has not moved for CATCH_UP_STALL_MS.
+     */
+    _catchUpVoice: async function (token, step) {
+      var audio = this.env.audio
+      if (typeof audio.position !== "function" || typeof audio.failed !== "function") return
+      var target = step.ms - CLIP_TAIL_MS
+      var last = -1
+      var still = 0
+      for (;;) {
+        this._check(token)
+        if (audio.failed()) return
+        var pos = audio.position()
+        if (pos == null || pos >= target) return
+        if (!this.playing) {
+          await this._gate(token)
+          continue
+        }
+        if (pos === last) {
+          still += SLICE_MS
+          if (still >= CATCH_UP_STALL_MS) return
+        } else {
+          still = 0
+          last = pos
+        }
+        await this.env.wait(SLICE_MS)
       }
     },
 
@@ -1367,11 +1408,21 @@
   }
 
   function makeAudio() {
+    // One element plays every line. The reader's Play click unlocks it, and browsers that
+    // only allow sound from a gesture (Safari, iOS) keep letting that element play. A fresh
+    // element per line, started from a timer, can be refused there, and the refusal was
+    // swallowed: the line played as silence for its whole length.
     var audio = new Audio()
     audio.preload = "auto"
-    var queued = null
+    // Fetches the next line while this one plays so the browser has it cached (as
+    // audio-player.js does). Muted, and never played.
+    var preloader = new Audio()
+    preloader.preload = "auto"
+    preloader.muted = true
     var swallow = function () {}
     var wantPlaying = false
+    var failed = false
+    audio.addEventListener("playing", function () { failed = false })
     /**
      * When a clip fails, tries it once from fallbackClipUrl.
      * @param {HTMLAudioElement} el
@@ -1411,22 +1462,16 @@
       /** Fetches the next line while this one is still playing, so the handoff is not a reload. */
       prime: function (src) {
         var url = clipUrl(src)
-        if (!url || (queued && queued.src === url)) return
-        var next = new Audio()
-        next.preload = "auto"
-        armFallback(next, src)
-        next.src = url
-        queued = { src: url, el: next }
+        if (!url || preloader.src === url || audio.src === url) return
+        preloader.src = url
       },
       play: function (src, opts) {
         var url = clipUrl(src)
-        if (queued && queued.src === url) {
-          audio.pause()
-          audio = queued.el
-          queued = null
+        failed = false
+        armFallback(audio, src)
+        if (audio.src === url) {
+          try { audio.currentTime = 0 } catch (error) { /* nothing loaded yet */ }
         } else {
-          queued = null
-          armFallback(audio, src)
           audio.src = url
         }
         wantPlaying = true
@@ -1435,8 +1480,17 @@
         applyVolume()
         audio.muted = opts.muted
         var started = audio.play()
-        if (started && started.catch) started.catch(swallow)
+        if (started && started.catch) {
+          started.catch(function (error) {
+            // Aborted by the next src change or a pause is normal; anything else means no voice.
+            if (error && error.name === "AbortError") return
+            failed = true
+            console.warn("availaTutor: a narration line could not play.", error)
+          })
+        }
       },
+      /** True when the current line could not play, so the lesson should not wait on it. */
+      failed: function () { return failed || Boolean(audio.error && !audio._clipFallback) },
       pause: function () { wantPlaying = false; audio.pause() },
       resume: function () {
         if (!audio.ended && audio.src) {

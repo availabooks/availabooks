@@ -135,10 +135,13 @@ describe("timeline helpers", () => {
     assert.ok(engine.total > 0);
   });
 
-  it("uses a clip's measured length when it has one, and an estimate otherwise", () => {
+  it("uses a clip's measured length, less its padded silence, and an estimate otherwise", () => {
     const withClip = { say: "x", clip: { id: "a", src: "/a.mp3" }, ms: 4321 };
     const without = { say: "x" };
-    assert.equal(stepDuration(withClip, null), 4321);
+    // Clips end with 500 ms of padding; the next line starts 300 ms into it.
+    assert.equal(stepDuration(withClip, null), 4021);
+    assert.equal(stepDuration({ ...withClip, ms: 200 }, null), 200);
+    assert.equal(stepDuration({ ...withClip, ms: 500 }, null), 300);
     assert.ok(stepDuration(without, null) >= 1500);
   });
 
@@ -189,6 +192,45 @@ describe("TutorEngine", () => {
     assert.equal(tool.text, "ab")
     assert.deepEqual(engine.env.audio.played, ["/audio/b/1.mp3"])
     assert.equal(remaining, Infinity)
+  });
+
+  it("waits for a clip that started late to finish its words before the next line", async () => {
+    // The voice creeps along far behind the step's clock (it loaded slowly).
+    let pos = 0;
+    let stoppedAt = null;
+    const env = fakeEnv();
+    env.audio.position = () => (pos += 5);
+    env.audio.failed = () => false;
+    env.audio.stop = () => { if (stoppedAt === null) stoppedAt = pos; };
+    const steps = [{ say: "One.", clip: { id: "1", src: "/audio/b/1.mp3" }, ms: 1000 }, { say: "Two." }];
+    const engine = new TutorEngine({ steps, adapter: fakeTool(), env });
+    await engine.init();
+    engine.play();
+    await until(() => engine.index === 1, "the next line");
+    // Stopped once the words (1000 ms less 300 ms of padding) were heard, not before.
+    assert.ok(stoppedAt >= 700, `stopped at ${stoppedAt}`);
+  });
+
+  it("stops waiting on a clip that stalls", async () => {
+    const env = fakeEnv();
+    env.audio.position = () => 100;
+    env.audio.failed = () => false;
+    const steps = [{ say: "One.", clip: { id: "1", src: "/audio/b/1.mp3" }, ms: 1000 }, { say: "Two." }];
+    const engine = new TutorEngine({ steps, adapter: fakeTool(), env });
+    await engine.init();
+    engine.play();
+    await until(() => engine.index === 1, "the next line");
+  });
+
+  it("does not wait on a clip that could not play", async () => {
+    const env = fakeEnv();
+    env.audio.position = () => 0;
+    env.audio.failed = () => true;
+    const steps = [{ say: "One.", clip: { id: "1", src: "/audio/b/1.mp3" }, ms: 1000 }, { say: "Two." }];
+    const engine = new TutorEngine({ steps, adapter: fakeTool(), env });
+    await engine.init();
+    engine.play();
+    await until(() => engine.ended, "the lesson to end");
   });
 
   it("preloads the clip the next play starts with: the first one, and the one a jump lands on", async () => {
