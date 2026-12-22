@@ -1255,11 +1255,11 @@
     "  border:2px solid rgba(79,156,249,.9);opacity:0;transform:scale(.4);transition:opacity 110ms,transform 110ms}",
     ".availatutor-cursor.is-down svg{transform:scale(.84)}",
     ".availatutor-cursor.is-down i{opacity:1;transform:scale(1)}",
-    ".availatutor-frame{margin:1.5rem 0;border-radius:var(--radius-md,0.8rem);overflow:hidden;",
-    "  box-shadow:var(--shadow-lg,0 24px 60px rgba(15,23,42,.18));outline:1px solid rgba(148,163,184,.22)}",
-    ".availatutor-frame>.monaco{margin:0;border:0;border-radius:0;box-shadow:none}",
-    ".availatutor-bar{box-sizing:border-box;margin:0;padding:8px 10px;background:#111827;color:#d4d4d4;",
-    "  border-top:1px solid rgba(255,255,255,.08);font:13px/1.4 system-ui,sans-serif}",
+    // No box around the tool: it keeps its own look, and the lesson is just the bar under it.
+    ".availatutor-frame{margin:1.5rem 0}",
+    ".availatutor-frame>:not(.availatutor-bar){margin-top:0;margin-bottom:0}",
+    ".availatutor-bar{box-sizing:border-box;margin:8px 0 0;padding:8px 10px;background:#111827;color:#d4d4d4;",
+    "  border-radius:var(--radius-md,0.8rem);font:13px/1.4 system-ui,sans-serif}",
     ".availatutor-bar *{box-sizing:border-box}",
     // Three lines tall whatever it shows, so the phone above (sized to the space left) never jumps.
     ".availatutor-bar .at-caption{height:58.8px;margin:6px 0 0;overflow:hidden;font-size:14px;line-height:1.4}",
@@ -1738,7 +1738,7 @@
   var tutors = []
 
   /**
-   * Puts the movie bar under the tool and frames them as one player.
+   * Puts the movie bar under the tool. The wrapper only keeps them together: it draws no box.
    * @param {HTMLElement} root - The tool the lesson drives.
    * @param {HTMLElement} bar - The movie bar.
    */
