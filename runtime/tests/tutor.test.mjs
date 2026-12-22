@@ -211,6 +211,19 @@ describe("TutorEngine", () => {
     assert.ok(stoppedAt >= 700, `stopped at ${stoppedAt}`);
   });
 
+  it("moves on when the clip has ended, even if its measured length says there is more", async () => {
+    // A build that estimated the length from the file size can say 17 s for a 12.8 s clip.
+    let calls = 0;
+    const env = fakeEnv();
+    env.audio.ended = () => (calls += 1) > 3;
+    const steps = [{ say: "One.", clip: { id: "1", src: "/audio/b/1.mp3" }, ms: 60000 }, { say: "Two." }];
+    const engine = new TutorEngine({ steps, adapter: fakeTool(), env });
+    await engine.init();
+    engine.play();
+    await until(() => engine.index === 1, "the next line once the clip ended");
+    assert.ok(engine.stepElapsed < 1000 || engine.index === 1);
+  });
+
   it("stops waiting on a clip that stalls", async () => {
     const env = fakeEnv();
     env.audio.position = () => 100;

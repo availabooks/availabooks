@@ -714,13 +714,34 @@
       }
       var spent = turbo ? this.stepElapsed : this._stepSpent()
       var remaining = duration - spent
-      if (remaining > 0) await this._sleep(token, remaining, turbo)
+      if (remaining > 0) {
+        if (turbo || !this._clipActive) await this._sleep(token, remaining, turbo)
+        else await this._sleepUntilVoiceEnds(token, remaining)
+      }
       // The clock started when play() was asked for, but a clip that loaded slowly started
       // later. Let it finish its words before the next line cuts it off.
       if (!turbo && this._clipActive && hasClip(step)) await this._catchUpVoice(token, step)
       if (this._clipActive) {
         this.env.audio.stop()
         this._clipActive = false
+      }
+    },
+
+    /**
+     * Sleeps out the rest of a spoken step, but stops early once its clip has played to the end.
+     * A step's length comes from the clip's measured `ms`; a book built without it estimates the
+     * length from the file size, and a clip at a higher bitrate than the estimate assumes left
+     * seconds of silence after every line.
+     */
+    _sleepUntilVoiceEnds: async function (token, tms) {
+      var audio = this.env.audio
+      var left = tms
+      while (left > 0) {
+        if (typeof audio.ended === "function" && audio.ended()) return
+        var slice = Math.min(left, SLICE_MS)
+        var before = this.stepElapsed
+        await this._sleep(token, slice, false)
+        left -= this.stepElapsed - before
       }
     },
 
@@ -737,7 +758,7 @@
       var still = 0
       for (;;) {
         this._check(token)
-        if (audio.failed()) return
+        if (audio.failed() || (typeof audio.ended === "function" && audio.ended())) return
         var pos = audio.position()
         if (pos == null || pos >= target) return
         if (!this.playing) {
@@ -1489,6 +1510,8 @@
           })
         }
       },
+      /** True once the current line has played to its end. */
+      ended: function () { return Boolean(audio.src) && audio.ended },
       /** True when the current line could not play, so the lesson should not wait on it. */
       failed: function () { return failed || Boolean(audio.error && !audio._clipFallback) },
       pause: function () { wantPlaying = false; audio.pause() },
