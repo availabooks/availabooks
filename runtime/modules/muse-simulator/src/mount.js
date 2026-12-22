@@ -72,9 +72,11 @@ export function mountAll(doc = document) {
 }
 
 /**
- * Registers the tutor adapter and mounts the phones on the page.
+ * Mounts the phones on the page, then registers the tutor adapter. In that order:
+ * when tutor.js has already loaded, registering mounts its waiting lessons at once,
+ * and a lesson whose phone isn't there yet fails to attach and never plays.
  */
 export function start() {
-    registerTutorAdapter()
     mountAll(document)
+    registerTutorAdapter()
 }

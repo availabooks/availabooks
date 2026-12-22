@@ -1742,8 +1742,16 @@ class MuseSimulator extends HTMLElement {
   }
 
   /**
+   * True while a tutor lesson is timing the phone to its voice line (see tutor.js budgetOf).
+   */
+  _tutored() {
+    return Boolean(this._budget) && isFinite(this._budget());
+  }
+
+  /**
    * How much to squeeze or stretch a reply's pauses so it ends with the tutor's
-   * voice line: between a quarter and two and a half times normal speed.
+   * voice line: between a tenth and two and a half times normal speed. A reply
+   * that can't fit at a tenth runs past the line, and the next line waits for it.
    * @param {Array<object>} items
    * @returns {number} 1 when there is no voice to fit.
    */
@@ -1751,21 +1759,23 @@ class MuseSimulator extends HTMLElement {
     const left = this._budget ? this._budget() : Infinity;
     if (!isFinite(left)) return 1;
     let natural = 0;
-    for (const m of items) {
+    if (items.some(m => m.from === "agent")) natural += 650;
+    items.forEach((m, i) => {
       if (m.from === "agent") {
         const t = this._replyTiming(m);
-        natural += 650 + t.typing + t.read;
-      } else natural += 400;
+        natural += t.typing + (i === items.length - 1 ? 0 : t.read);
+      } else if (i < items.length - 1) natural += 400;
       const f = m.card && m.card.type === "browser" && m.card.frames;
-      if (f) for (let i = 1; i < f.length; i++) natural += typeof f[i].ms === "number" ? f[i].ms : 1500;
-    }
+      if (f) for (let j = 1; j < f.length; j++) natural += typeof f[j].ms === "number" ? f[j].ms : 1500;
+    });
     if (!natural) return 1;
-    return Math.min(2.5, Math.max(0.25, (left - 250) / natural));
+    return Math.min(2.5, Math.max(0.1, (left - 250) / natural));
   }
 
   async _postAll(list, run) {
     const s = this._s;
     const items = list || [];
+    const tutored = this._tutored();
     const fit = this._fitScale(items);
     const pace = (ms) => this._pace(ms * fit);
     if (items.some(m => m.from === "agent")) {
@@ -1787,7 +1797,9 @@ class MuseSimulator extends HTMLElement {
       const posted = JSON.parse(JSON.stringify(m));
       s.messages.push(posted);
       this._render();
-      await pace(read);
+      // In a tutor lesson the next voice line is the reader's time to read the last
+      // message, so the phone doesn't hold the lesson for it.
+      if (!(tutored && m === items[items.length - 1])) await pace(read);
       // A browser card with frames plays like a screen recording: Muse works
       // through the pages while the reader watches.
       const frames = posted.card && posted.card.type === "browser" && posted.card.frames;
@@ -1884,7 +1896,7 @@ class MuseSimulator extends HTMLElement {
     if (step.say && step.say.length) await this._postAll(step.say, run);
     if (run !== this._run) { s.busy = false; return; }
     if (step.goto) { s.view = step.goto; this._render(); }
-    await this._pace(200);
+    if (!this._tutored()) await this._pace(200);
     s.busy = false;
     if (run !== this._run) return;
     this._startStep(s.stepIdx + 1, run);
