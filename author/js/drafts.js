@@ -75,6 +75,8 @@ export function branchLabel(branch, { me, names = {}, authors = null } = {}) {
   const owner = draftOwner(branch);
   if (!owner) return branch;
   if (me && owner === me.toLowerCase()) return "Your draft";
+  // With nothing new in it, there's no telling whose it was: its name only.
+  if (authors?.length === 0) return `Draft “${branch.slice(DRAFT_PREFIX.length)}”`;
   if (me && !isCoauthorsDraft(branch, me, authors)) return `Draft “${branch.slice(DRAFT_PREFIX.length)}”`;
   const name = Object.entries(names).find(([login]) => login.toLowerCase() === owner)?.[1] || owner;
   return `${name}’s draft`;

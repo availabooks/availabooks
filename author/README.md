@@ -48,7 +48,8 @@ same channel, so the author pastes it once, here.
    with "Show me" and a fix request to copy into the author's AI; the check's own words are under Technical details.
    **Publish** (from the preview's Publish button) is a timeline of steps 3 to 5 below (`js/publish-plan.js`): add
    the new writing, stage it (merge, build, save it to the repository, put the review copy on GitHub Pages, each part
-   shown as it happens), then publish that staged version: to availabooks.org for a book AvailaBooks authorized,
+   shown as it happens), with which version the manuscript, the staged copy and readers have above it (`whereItIs`),
+   then publish that staged version: to availabooks.org for a book AvailaBooks authorized,
    otherwise to the author's cloud. The check's problems stop staging, with the problems in plain words, a fix
    request, and "Stage anyway"; a book that doesn't build stops it. Merging a branch on its own is still under
    Technical details.

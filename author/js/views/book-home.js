@@ -23,7 +23,7 @@ const DRAFTS_FRESH_MS = 15_000;
 /**
  * The book's branches, and each draft's writing that manuscript doesn't have and when it was last saved.
  * @returns {Promise<{ branches: { name: string, sha: string }[], manuscript: string | null,
- *   drafts: { name: string, aheadBy: number, behindBy: number, files: string[], savedAt: string | null, authors: string[] | null }[] }>}
+ *   merged: { name: string, authors: string[] }[], drafts: { name: string, aheadBy: number, behindBy: number, files: string[], savedAt: string | null, authors: string[] | null }[] }>}
  */
 export function loadDrafts(gh, repo, { fresh = false } = {}) {
   const cached = draftsCache.get(repo);
@@ -49,7 +49,11 @@ export function loadDrafts(gh, repo, { fresh = false } = {}) {
             }),
         )
       : [];
-    return { branches, manuscript, drafts };
+    // Drafts that are the manuscript exactly: nobody's new writing.
+    const merged = draftBranches(branches)
+      .filter((b) => b.sha === manuscript)
+      .map((b) => ({ name: b.name, authors: [] }));
+    return { branches, manuscript, drafts, merged };
   })();
   draftsCache.set(repo, { at: Date.now(), promise });
   // A failed load isn't kept: the next ask tries again.

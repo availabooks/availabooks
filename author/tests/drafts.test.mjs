@@ -362,6 +362,7 @@ test("a draft- branch the author wrote is theirs, even when it's named after its
   assert.equal(isCoauthorsDraft(branch, "Alice", ["alice"]), false);
   assert.equal(branchLabel(branch, { me: "Alice", authors: ["alice"] }), "Draft “muse-mail-network”");
   for (const authors of [["bob"], ["alice", "bob"], [], null]) assert.equal(isCoauthorsDraft(branch, "alice", authors), true, JSON.stringify(authors));
+  assert.equal(branchLabel(branch, { me: "alice", authors: [] }), "Draft “muse-mail-network”", "nothing new in it: not called a person's");
   assert.equal(isCoauthorsDraft("draft-alice", "Alice", ["bob"]), false, "your own draft, whoever wrote in it");
   assert.equal(isCoauthorsDraft("claude/ch-3", "alice"), false);
 });

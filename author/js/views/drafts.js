@@ -28,7 +28,12 @@ export function createDraftFlow(app) {
   const writers = new Map();
   /** Remembers who wrote a book's drafts, so each is called what it is. */
   function learn(repo, drafts) {
-    for (const { name, authors } of drafts) writers.set(`${repo} ${name}`, authors || null);
+    for (const { name, authors } of drafts) {
+      const key = `${repo} ${name}`;
+      // Once it's in the manuscript a draft has no new commits: it stays whose it was.
+      if (authors?.length === 0 && writers.get(key)) continue;
+      writers.set(key, authors || null);
+    }
   }
 
   const label = (branch) => branchLabel(branch, { me: app.login() || undefined, authors: writers.get(`${app.repo?.()} ${branch}`) });

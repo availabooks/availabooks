@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cloudPart, publishTimeline, stagePart } from "../js/publish-plan.js";
+import { cloudPart, publishTimeline, stagePart, whereItIs } from "../js/publish-plan.js";
 
 const states = (t) => Object.fromEntries(t.steps.map((s) => [s.id, s.state]));
 const review = "https://alice.github.io/demo/";
@@ -14,9 +14,9 @@ test("new writing: staging is next (it adds the writing), and publishing waits f
   assert.deepEqual(states(t), { merge: "todo", stage: "current", publish: "locked" });
   assert.equal(t.next, "stage");
   assert.equal(t.title, "Publish the new writing");
-  assert.match(t.steps[0].text, /^2 chapters changed in draft\. When you press Stage, they're added to the manuscript first/);
+  assert.match(t.steps[0].text, /^2 chapters changed\. When you press Stage, this draft goes into the manuscript first/);
   const yours = publishTimeline({ ...listed, branch: "draft-alice", label: "your draft", aheadBy: 1, files: ["chapters/01-a.md"], staged: forSite });
-  assert.match(yours.steps[0].text, /in your draft\. When you press Stage, it's added to the manuscript first/);
+  assert.equal(yours.steps[0].title, "Add your draft to the manuscript");
   assert.match(t.steps[2].text, /Stage it first/);
   assert.equal(t.finished, false);
 });
@@ -41,7 +41,7 @@ test("an authorized book, staged: publishing to availabooks.org is next, then do
   const t = publishTimeline({ ...listed, branch: "manuscript", aheadBy: 0, staged: forSite, published: { sha: "s0" } });
   assert.deepEqual(states(t), { stage: "done", publish: "current" });
   assert.equal(t.steps[1].title, "Publish to availabooks.org");
-  assert.match(t.steps[0].text, /nothing goes live until you publish/);
+  assert.match(t.steps[0].text, /the manuscript as it is now.*Readers don't get it until you publish/);
   assert.equal(t.finished, false);
   const live = publishTimeline({ ...listed, branch: "manuscript", aheadBy: 0, staged: forSite, published: { sha: "s1" } });
   assert.deepEqual(states(live), { stage: "done", publish: "done" });
@@ -86,6 +86,38 @@ test("a cloud that can't take the book yet says what to do", () => {
     assert.equal(t.steps[1].state, "current");
     assert.match(t.steps[1].text, words, cloudReady);
   }
+});
+
+test("staged but not published says so; published but not up yet is going live", () => {
+  const base = { ...listed, branch: "draft-x", label: "the draft “x”", aheadBy: 0, staged: forSite };
+  const now = new Date("2026-12-30T16:21:00Z");
+  const staged = { ...forSite, builtAt: "2026-12-30T16:18:00Z" };
+  const old = { sha: "s0", builtAt: "2026-12-29T16:00:00Z" };
+  const not = { ...base, staged, published: old, live: "s0" };
+  assert.equal(publishTimeline(not).title, "Staged, not published yet");
+  assert.equal(publishTimeline(not).steps[0].text, "Everything in the draft “x” is in the manuscript.");
+  assert.deepEqual(whereItIs(not, now).map((r) => r.text), [
+    "Has everything in the draft “x”.",
+    "A copy of the manuscript as it is now, made 3 minutes ago.",
+    "An older version, made yesterday. The staged copy isn't published.",
+  ]);
+  const going = { ...not, published: staged };
+  assert.equal(states(publishTimeline(going)).publish, "waiting");
+  assert.equal(publishTimeline(going).finished, false);
+  assert.match(whereItIs(going, now)[2].text, /on its way.*older version/);
+  const live = { ...going, live: "s1" };
+  assert.equal(publishTimeline(live).title, "Your book is published");
+  assert.match(whereItIs(live, now)[2].text, /It's published/);
+  assert.equal(publishTimeline({ ...going, live: undefined }).finished, true, "availabooks.org couldn't be asked");
+});
+
+test("which version is where: unstaged writing, an older staged copy, and never published", () => {
+  const texts = (facts) => whereItIs(facts).map((r) => r.text);
+  const [m, s, r] = texts({ ...own, branch: "draft-alice", label: "your draft", aheadBy: 1, manuscript: "m2", staged: forCloud });
+  assert.match(m, /Doesn't have the new writing in your draft yet/);
+  assert.match(s, /older manuscript/);
+  assert.match(r, /isn't published/);
+  assert.equal(texts({ ...own, branch: "manuscript", aheadBy: 0 })[1], "None yet.");
 });
 
 test("stagePart: building, then saving, then GitHub Pages; counts stay where they are", () => {

@@ -14,7 +14,9 @@
     update       staged; the cloud is too old
     unsupported  staged; a cloud useMyCloud runs, which can't publish websites
     listed       a book AvailaBooks authorized, staged: publishing to availabooks.org is next
+    merged       the same, with the draft that went into the manuscript still chosen
     revoked      the same, but AvailaBooks took the authorization back before Publish was clicked
+    going        the same, published, and availabooks.org hasn't put it up yet (it does 40 seconds later)
     live         an authorized book, on availabooks.org
     draft        new writing on a draft of an unauthorized book
     topic        the same, on a draft- branch named after its subject, all written by the signed-in author
@@ -27,6 +29,7 @@
   <section id="pub-main" class="publish-main" aria-labelledby="pub-title" aria-busy="true">
     <h2 id="pub-title" class="display"></h2>
     <p id="pub-intro" class="pub-intro"></p>
+    <dl id="pub-where" class="pub-where" aria-label="Which version is where"></dl>
     <ol id="pub-timeline" class="timeline" aria-live="polite"></ol>
     <p id="pub-copied" class="hint" role="status"></p>
   </section>
@@ -37,9 +40,10 @@
     import { createDraftFlow } from "../../js/views/drafts.js";
 
     const which = new URLSearchParams(location.search).get("case") || "new";
-    const listed = which === "listed" || which === "live" || which === "revoked";
+    const listed = which === "listed" || ["merged", "live", "revoked", "going"].includes(which);
     const repo = listed ? "availabooks/fithian" : "alice/my-book";
     const cloudUrl = listed ? "https://site-fithian.alice.workers.dev" : "https://site-my-book.alice.workers.dev";
+    let upAt = which === "going" ? Date.now() + 40_000 : 0; // when availabooks.org has the staged build
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
     // availabooks.org: the listed books, its deploy.json, and publish.availabooks.org.
@@ -48,11 +52,12 @@
       const u = String(url);
       const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
       if (u.endsWith("catalog.json") || u === "https://publish.availabooks.org/catalog") return json({ books: [{ slug: "fithian", repository: "availabooks/fithian" }] });
-      if (u === "https://availabooks.org/deploy.json") return json({ books: { fithian: { published: which === "live" ? "s1" : "s0" } } });
+      if (u === "https://availabooks.org/deploy.json") return json({ books: { fithian: { published: which === "live" || (upAt && Date.now() > upAt) ? "s1" : "s0" } } });
       if (u === "https://publish.availabooks.org/") {
         await sleep(800);
         const { repository, commit } = JSON.parse(init.body);
         if (repository !== "availabooks/fithian" || commit !== "s1") return json({ status: "not-staged" }, 409);
+        if (which !== "revoked") upAt = Date.now() + 20_000;
         return which === "revoked" ? json({ status: "not-listed" }, 404) : json({ status: "deploying", slug: "fithian" });
       }
       return realFetch(url, init);
@@ -63,17 +68,19 @@
     let scopeGranted = !["allow", "update"].includes(which);
 
     const site = { "build.json": { sha: "b1", size: 200 }, "index.html": { sha: "h1", size: 900 }, "audio/k3f9.mp3": { sha: "c1", size: 40_000 } };
-    const branch = { draft: "draft", topic: "draft-mail-network", coauthor: "draft-bob" }[which] || "manuscript";
+    const branch = { draft: "draft", topic: "draft-mail-network", coauthor: "draft-bob", merged: "draft-mail-network" }[which] || "manuscript";
     const gh = {
-      compare: async () => ({ aheadBy: branch === "manuscript" ? 0 : 2, authors: [which === "coauthor" ? "bob" : "alice"], files: ["chapters/03-results.md", "chapters/04-more.md"] }),
+      compare: async () => ({ aheadBy: branch === "manuscript" || which === "merged" ? 0 : 2, authors: which === "merged" ? [] : [which === "coauthor" ? "bob" : "alice"], files: ["chapters/03-results.md", "chapters/04-more.md"] }),
       headSha: async () => "m1",
       branchFiles: async (r, branch) =>
-        branch === "site" && staged ? { files: site, commitSha: "s1" } : branch === "published" && which === "live" ? { files: site, commitSha: "s1" } : { files: {}, commitSha: null },
+        branch === "site" && staged ? { files: site, commitSha: "s1" } : branch === "published" && (which === "live" || upAt) ? { files: site, commitSha: "s1" } : { files: {}, commitSha: null },
       blobText: async () =>
         JSON.stringify({ slug: listed ? "fithian" : "my-book", target: listed ? "availabooks" : "pages", commit: "m1", builtAt: new Date(Date.now() - 600_000).toISOString(), catalog: { title: "My Book" } }),
       blobBytes: async (r, sha) => new TextEncoder().encode(sha),
       pages: async () => (which === "nopages" ? null : { build_type: "workflow" }),
       setBranch: async () => {},
+      tagsStartingWith: async () => [],
+      createTag: async () => true,
       merge: async () => ({ merged: true, sha: "m2" }),
     };
     const vault = {

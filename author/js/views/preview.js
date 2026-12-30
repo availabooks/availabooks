@@ -101,14 +101,15 @@ export function createPreviewView(app) {
     const select = $("preview-pick-select");
     let drafts;
     let branches;
+    let merged;
     try {
-      ({ drafts, branches } = await loadDrafts(app.gh(), repo, { fresh }));
+      ({ drafts, branches, merged } = await loadDrafts(app.gh(), repo, { fresh }));
     } catch (err) {
       app.log(`Couldn't list ${repo}'s drafts: ${err.message}`, "err");
       return;
     }
     if (app.repo() !== repo) return;
-    app.drafts.learn(repo, drafts);
+    app.drafts.learn(repo, [...drafts, ...merged]);
     const ahead = new Map(drafts.filter((d) => d.aheadBy > 0).map((d) => [d.name, d]));
     const names = draftBranches(branches)
       .map((b) => b.name)
