@@ -384,6 +384,8 @@ async function main() {
   }
 
   for (const [version, dir] of Object.entries(SYSTEM_DIRS)) copyTree(dir, path.join(args.out, version));
+  // Browsers ask for /favicon.ico on pages that name no icon: books built before the template named one, or on /stable/.
+  fs.copyFileSync(path.join(RUNTIME, "system", "icons", "favicon.ico"), path.join(args.out, "favicon.ico"));
   // The chapter-writing rules, linked from books' AGENTS.md.
   fs.copyFileSync(path.join(RUNTIME, "authoring-chapters.md"), path.join(args.out, "authoring-chapters.md"));
   // The home page's styles and images.
