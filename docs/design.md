@@ -52,8 +52,8 @@ hosting, and the book is connected at the end.
    through the SDK's `cloud.websites`), at an address the page shows: that is where readers find the book. The same
    build replaces the book's `site` branch (with a `build.json` saying what it was built from).
 3. **Publish to availabooks.org** is an option for a book an AvailaBooks admin authorized at admin.availabooks.org
-   (or one in `site/catalog.json`). publish.availabooks.org checks the book is authorized, approves the `site` commit
-   and starts the deploy; then `published` points at the commit. availabooks.org's deploy workflow copies each listed book's approved commit, adds a Pagefind
+   (or one in `site/catalog.json`). `published` points at the `site` commit, which takes write access to the book; then
+   publish.availabooks.org checks the book is authorized, approves the commit and starts the deploy. availabooks.org's deploy workflow copies each listed book's approved commit, adds a Pagefind
    index, deploys, and copies new narration to R2, usually 2 to 3 minutes later; the author app says when the book is
    live. A check every 30 minutes is the backup.
 

@@ -38,7 +38,7 @@ const buildJson = (commit) => ({ content: btoa(JSON.stringify({ commit, builtAt:
  */
 function fakeFetch({
   site = SITE,
-  published = PUBLISHED,
+  published = SITE,
   live = "old",
   dispatchStatus = 204,
   repos = ["alice/my-book"],
@@ -106,7 +106,7 @@ test("publishing a listed book approves the saved build and starts a checked dep
 
 test("without a commit it approves the published branch, as Author Tools before 16 Dec sent", async () => {
   const env = makeEnv();
-  const response = await handle(post({ repository: "availabooks/fithian" }), env, fakeFetch());
+  const response = await handle(post({ repository: "availabooks/fithian" }), env, fakeFetch({ published: PUBLISHED }));
   assert.equal((await response.json()).status, "deploying");
   assert.equal(env.APPROVALS.store.get("book:availabooks/fithian").metadata.commit, PUBLISHED);
 });
@@ -131,17 +131,16 @@ test("a book nobody authorized can't be published", async () => {
   assert.equal(env.APPROVALS.store.size, 0);
 });
 
-test("only a build the book's site or published branch holds is approved", async () => {
-  const env = makeEnv();
-  const fetchImpl = fakeFetch();
-  const response = await handle(post({ repository: "availabooks/fithian", commit: "c".repeat(40) }), env, fetchImpl);
-  assert.equal(response.status, 409);
-  assert.equal((await response.json()).status, "not-staged");
-  assert.equal(env.APPROVALS.store.size, 0);
-  assert.equal(dispatched(fetchImpl), false);
-  // The published branch's build is fine too.
-  const again = await handle(post({ repository: "availabooks/fithian", commit: PUBLISHED }), env, fakeFetch());
-  assert.equal(again.status, 200);
+test("only the published branch's build is approved: a staged one, which anyone can name, isn't", async () => {
+  for (const [commit, published] of [[SITE, PUBLISHED], [SITE, null], ["c".repeat(40), PUBLISHED], [undefined, null]]) {
+    const env = makeEnv();
+    const fetchImpl = fakeFetch({ published });
+    const response = await handle(post({ repository: "availabooks/fithian", commit }), env, fetchImpl);
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { status: "not-published", slug: "fithian" });
+    assert.equal(env.APPROVALS.store.size, 0);
+    assert.equal(dispatched(fetchImpl), false);
+  }
 });
 
 test("a build that's already live is approved without another deploy", async () => {

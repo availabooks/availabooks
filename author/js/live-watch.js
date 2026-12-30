@@ -11,8 +11,8 @@ export const PUBLISHER = "https://publish.availabooks.org/";
 /**
  * Asks availabooks.org to approve and deploy a book's saved build.
  * @param {string} repository - "owner/name"
- * @param {string} commit - the site branch's commit
- * @returns {Promise<{ status: "deploying" | "live" | "approved" | "not-listed" | "not-staged" | "not-manuscript" | "not-ready" | "unreachable",
+ * @param {string} commit - the staged build's commit, which the book's published branch must already point at
+ * @returns {Promise<{ status: "deploying" | "live" | "approved" | "not-listed" | "not-published" | "not-manuscript" | "not-ready" | "unreachable",
  *   slug?: string }>}
  */
 export async function requestApproval(repository, commit, fetchImpl = fetch) {

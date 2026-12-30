@@ -79,6 +79,7 @@
       blobBytes: async (r, sha) => new TextEncoder().encode(sha),
       pages: async () => (which === "nopages" ? null : { build_type: "workflow" }),
       setBranch: async () => {},
+      deleteBranch: async () => {},
       tagsStartingWith: async () => [],
       createTag: async () => true,
       merge: async () => ({ merged: true, sha: "m2" }),

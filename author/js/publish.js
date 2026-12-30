@@ -5,10 +5,11 @@
 // (https://<owner>.github.io/<repo>/): the review copy, for every book,
 // before anything goes live. Publishing then takes exactly that staged build:
 // - a book an AvailaBooks admin authorized (at admin.availabooks.org) goes to
-//   availabooks.org (publishToAvailabooks): publish.availabooks.org checks the
-//   authorization, approves the site branch's commit and deploys it, and the
-//   published branch is pointed at it (github.com/availabooks/availabooks,
-//   publisher/ and site/scripts/assemble.mjs);
+//   availabooks.org (publishToAvailabooks): the published branch is pointed at
+//   the site branch's commit, which takes write access to the book, and
+//   publish.availabooks.org checks the authorization, approves that commit and
+//   deploys it (github.com/availabooks/availabooks, publisher/ and
+//   site/scripts/assemble.mjs);
 // - any other book goes on a website in the author's own useMyCloud hub
 //   (publishStagedToCloud), at https://site-<name>.<their-subdomain>.workers.dev.
 // The build's links and narration are relative, so the same files work on
@@ -445,25 +446,38 @@ export async function markEdition(gh, repo, commit) {
   }
 }
 
+/** Puts the published branch back where it was (null: there was none) after a publish availabooks.org didn't take. */
+async function restorePublished(gh, repo, sha) {
+  try {
+    if (sha) await gh.setBranch(repo, PUBLISHED_BRANCH, sha);
+    else await gh.deleteBranch(repo, PUBLISHED_BRANCH);
+  } catch (err) {
+    console.warn(`Couldn't put ${repo}'s ${PUBLISHED_BRANCH} branch back:`, err?.message || err);
+  }
+}
+
 const PUBLISHER_MESSAGES = {
   "not-listed": "AvailaBooks hasn't authorized this book for availabooks.org, or no longer does. Ask AvailaBooks if you'd like it there.",
-  "not-staged": "availabooks.org couldn't find this build in your book's repository. Stage it again, then publish.",
+  "not-published": "availabooks.org couldn't see this version in your book's repository yet. Try again in a minute.",
   "not-manuscript": "availabooks.org publishes only builds of the manuscript, and this one isn't. Stage the manuscript again, then publish.",
   "not-ready": "availabooks.org isn't taking books right now. Try again later, or ask AvailaBooks.",
   unreachable: "Couldn't reach availabooks.org's publisher. Check your connection and try again.",
 };
 
 /**
- * Publishes an authorized book's staged build (the site branch) to availabooks.org. publish.availabooks.org
- * checks AvailaBooks authorized the book and approves that very commit, so readers there get exactly the
- * review copy; then the published branch points at it. Builds nothing.
+ * Publishes an authorized book's staged build (the site branch) to availabooks.org. The published branch is
+ * pointed at it first: only someone with write access to the book can do that, and publish.availabooks.org approves
+ * only that branch's commit, so nobody else can publish the book. It then checks AvailaBooks authorized the book and
+ * approves that very commit, so readers there get exactly the review copy. When it doesn't, the published branch goes
+ * back to where it was, so the book doesn't look published. Builds nothing.
  * @param {object} options
  * @param {(repository: string, commit: string) => Promise<{ status: string }>} options.approve
  *   live-watch.js requestApproval
+ * @param {(ms: number) => Promise<void>} [options.wait]
  * @returns {Promise<{ slug: string, url: string, siteCommit: string, commit: string | null, builtAt: string | null,
  *   deploy: string }>}
  */
-export async function publishToAvailabooks({ gh, repo, approve, progress = () => {} }) {
+export async function publishToAvailabooks({ gh, repo, approve, progress = () => {}, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const where = await publishTarget(repo, {}, { strict: true });
   if (where.target !== "availabooks") throw new PublishError(PUBLISHER_MESSAGES["not-listed"], { status: "not-listed" });
   progress("Reading the staged build…");
@@ -472,13 +486,21 @@ export async function publishToAvailabooks({ gh, repo, approve, progress = () =>
   if (staged.slug !== where.slug || (staged.target && staged.target !== "availabooks")) {
     throw new PublishError(`The staged build wasn't made for availabooks.org's address for this book ('${where.slug}'). Stage it again, then publish.`);
   }
+  progress(`Pointing the ${PUBLISHED_BRANCH} branch at it…`);
+  const before = await gh.headSha(repo, PUBLISHED_BRANCH);
+  if (before !== staged.sha) await gh.setBranch(repo, PUBLISHED_BRANCH, staged.sha);
   progress("Asking availabooks.org to take it…");
-  const answer = await approve(repo, staged.sha);
+  let answer = await approve(repo, staged.sha);
+  // GitHub can take a moment to show the publisher where the branch is now.
+  for (const ms of [1500, 3000, 6000]) {
+    if (answer.status !== "not-published") break;
+    await wait(ms);
+    answer = await approve(repo, staged.sha);
+  }
   if (!["deploying", "live", "approved"].includes(answer.status)) {
+    if (before !== staged.sha) await restorePublished(gh, repo, before);
     throw new PublishError(PUBLISHER_MESSAGES[answer.status] || `availabooks.org's publisher answered "${answer.status}".`, { status: answer.status });
   }
-  progress(`Pointing the ${PUBLISHED_BRANCH} branch at it…`);
-  await gh.setBranch(repo, PUBLISHED_BRANCH, staged.sha);
   const edition = await markEdition(gh, repo, staged.commit);
   return {
     slug: where.slug,

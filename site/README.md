@@ -19,9 +19,10 @@ audio.availabooks.org/audio/<slug>/<id>.mp3
 - **Books:** in [Author Tools](https://author.availabooks.org) an author first **stages** a book: it builds the
   book's `manuscript` branch in their browser, replaces the book repo's `site` branch with the build (with a
   `build.json` saying what it was built from) and puts that on the book's GitHub Pages as the review copy.
-  For a book an AvailaBooks admin authorized, **Publish to availabooks.org** then sends the `site` commit to
-  publish.availabooks.org (`../publisher/`), which checks the book is authorized, records the approved commit and
-  starts this repo's deploy workflow with `check: true`; then Author Tools points the book's `published` branch at the commit.
+  For a book an AvailaBooks admin authorized, **Publish to availabooks.org** then points the book's `published` branch
+  at the `site` commit, which only someone with write access to the book can do, and sends that commit to
+  publish.availabooks.org (`../publisher/`), which checks the book is authorized and `published` is at the commit,
+  records the approved commit and starts this repo's deploy workflow with `check: true`.
   The deploy copies every listed book's approved commit, drops its `audio/` folder (narration comes from R2), adds a
   Pagefind search index, and is usually live 2 to 3 minutes after Publish. Nothing here builds a book, so what
   readers get is exactly the review copy the author read. Book repos hold no AvailaBooks secrets. (A book that isn't
@@ -34,7 +35,7 @@ audio.availabooks.org/audio/<slug>/<id>.mp3
   also lists the books admins authorized, which join `catalog.json`'s. A listed book with no approval keeps the commit
   the live `deploy.json` records (books published before approvals); if the
   approvals (or, for such a book, the live `deploy.json`) can't be read, the deploy stops rather than copy branches.
-  Moving a book's `published` branch by hand changes nothing here.
+  Moving a book's `published` branch by hand changes nothing here until the publisher is asked to approve it.
 - **The backup check:** every 30 minutes (at minutes 7 and 37) the same workflow compares each listed book's approved
   commit and `audio` branch with the live site's `deploy.json` (`scripts/changed.mjs`) and deploys if anything
   changed, in case the publisher couldn't start the run or GitHub dropped it.
@@ -91,9 +92,9 @@ approved build, which publishing to availabooks.org in Author Tools makes. Autho
 `../publisher/` is a Cloudflare Worker on the same account, at both addresses.
 
 - **publish.availabooks.org:** Author Tools posts `{ "repository": "owner/name", "commit": "<site commit>" }` to it.
-  It checks the book is listed and the commit is the head of the book's `site` or `published` branch, records the
-  approval in its KV namespace `APPROVALS`, and, if that commit isn't live yet, starts `deploy-site.yml` with
-  `check: true`. `GET /approved` lists every approval and the admins' books, for the deploy; `GET /catalog` lists
+  It checks the book is listed and the commit is the head of the book's `published` branch (proof that someone
+  with write access chose it; anyone else can only ask again for what's already published), records the approval in
+  its KV namespace `APPROVALS`, and, if that commit isn't live yet, starts `deploy-site.yml` with `check: true`. `GET /approved` lists every approval and the admins' books, for the deploy; `GET /catalog` lists
   every listed book, for Author Tools.
 - **admin.availabooks.org:** the admin page (`../publisher/admin/`). Each of its calls carries the admin's cloud and
   the token their cloud gave this page; the Worker asks that cloud's `/api/v1/me` whether it accepts the token for
