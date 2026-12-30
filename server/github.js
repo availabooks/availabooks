@@ -373,10 +373,13 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
 
   /**
    * How `head` relates to `base`.
-   * @returns {Promise<{ status: string, aheadBy: number, behindBy: number, files: string[] }>}
+   * @returns {Promise<{ status: string, aheadBy: number, behindBy: number, files: string[], authors: string[] | null }>}
+   *   authors: the GitHub logins that wrote `head`'s own commits, lower case; null when that isn't known for every
+   *   one of them (GitHub lists at most 250, and a commit's email may belong to no account).
    */
   async function compare(fullName, base, head) {
     const result = await call("GET", `/repos/${fullName}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`);
+    const logins = (result.commits || []).map((c) => c.author?.login?.toLowerCase());
     return {
       status: result.status,
       aheadBy: result.ahead_by,
@@ -384,6 +387,7 @@ export function createGitHub(token, { fetch: fetchImpl = (...args) => fetch(...a
       mergeBase: result.merge_base_commit?.sha || null,
       files: (result.files || []).map((file) => file.filename),
       commits: (result.commits || []).map((c) => ({ sha: c.sha, message: c.commit.message, date: c.commit.author?.date })),
+      authors: logins.length === result.ahead_by && logins.every(Boolean) ? [...new Set(logins)] : null,
     };
   }
 

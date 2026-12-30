@@ -50,16 +50,36 @@ export function draftOwner(branch) {
 export const isDraftBranch = (branch) => draftOwner(branch) !== null;
 
 /**
- * What the site calls a branch: "Manuscript", "Your draft", "Alice's draft", or the branch's own name for an older
- * branch that isn't anyone's draft.
+ * Whether a branch is another author's draft, which only they add to the manuscript. A draft-<something> branch
+ * isn't always someone's: an AI may name one after its subject (draft-muse-mail-network). So one whose new commits
+ * were all written by the signed-in author is theirs to add, whatever it's called.
  * @param {string} branch
- * @param {{ me?: string, names?: Record<string, string> }} [who] - me: the signed-in login; names: login -> name.
+ * @param {string | null | undefined} me - The signed-in login.
+ * @param {string[] | null} [authors] - Who wrote the branch's new commits (gh.compare); null when that isn't known.
  */
-export function branchLabel(branch, { me, names = {} } = {}) {
+export function isCoauthorsDraft(branch, me, authors = null) {
+  const owner = draftOwner(branch);
+  if (!owner) return false;
+  const login = me?.toLowerCase();
+  if (!login) return true;
+  return owner !== login && !(authors?.length && authors.every((a) => a === login));
+}
+
+/**
+ * What the site calls a branch: "Manuscript", "Your draft", "Alice's draft", "Draft “new-intro”" for another draft
+ * the signed-in author wrote, or the branch's own name for an older branch that isn't anyone's draft.
+ * @param {string} branch
+ * @param {{ me?: string, names?: Record<string, string>, authors?: string[] | null }} [who] - me: the signed-in
+ *   login; names: login -> name; authors: who wrote the branch's new commits (isCoauthorsDraft).
+ */
+export function branchLabel(branch, { me, names = {}, authors = null } = {}) {
   if (branch === MANUSCRIPT_BRANCH) return "Manuscript";
   const owner = draftOwner(branch);
   if (!owner) return branch;
   if (me && owner === me.toLowerCase()) return "Your draft";
+  // With nothing new in it, there's no telling whose it was: its name only.
+  if (authors?.length === 0) return `Draft “${branch.slice(DRAFT_PREFIX.length)}”`;
+  if (me && !isCoauthorsDraft(branch, me, authors)) return `Draft “${branch.slice(DRAFT_PREFIX.length)}”`;
   const name = Object.entries(names).find(([login]) => login.toLowerCase() === owner)?.[1] || owner;
   return `${name}’s draft`;
 }
