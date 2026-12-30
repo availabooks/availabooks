@@ -8,9 +8,10 @@
 import { MANUSCRIPT_BRANCH } from "./github.js";
 
 /**
- * @typedef {"done" | "current" | "option" | "todo" | "locked"} StepState
+ * @typedef {"done" | "current" | "option" | "todo" | "locked" | "theirs"} StepState
  *   done: finished; current: its button is the next thing to press; option: can be done, but needn't be;
- *   todo: happens as part of the next step; locked: something else first.
+ *   todo: happens as part of the next step; locked: something else first; theirs: a co-author's to do, and the
+ *   other steps go ahead without it.
  */
 
 /**
@@ -26,6 +27,7 @@ import { MANUSCRIPT_BRANCH } from "./github.js";
  * @param {string} [facts.label] - The branch in words, inside a sentence: "your draft", "bob’s draft".
  * @param {number} facts.aheadBy - The draft's commits manuscript doesn't have (0 for manuscript).
  * @param {string[]} [facts.files] - The files the draft changes.
+ * @param {boolean} [facts.theirs] - The draft is a co-author's (js/drafts.js, isCoauthorsDraft): only they add it.
  * @param {string | null} facts.manuscript - manuscript's head commit.
  * @param {{ sha: string, commit: string | null, target: string | null } | null} facts.staged - The site branch's build info.
  * @param {string | null} [facts.stagedUrl] - The review copy on GitHub Pages, or null when Pages is off.
@@ -36,17 +38,20 @@ import { MANUSCRIPT_BRANCH } from "./github.js";
  * @param {CloudReady} [facts.cloudReady]
  * @returns {{ title: string, steps: { id: string, title: string, state: StepState, text: string }[], next: string | null, finished: boolean }}
  */
-export function publishTimeline({ branch, label = branch, aheadBy, files = [], manuscript, staged = null, stagedUrl = null, listed, published = null, cloud = null, cloudReady = "ready" }) {
+export function publishTimeline({ branch, label = branch, aheadBy, files = [], theirs = false, manuscript, staged = null, stagedUrl = null, listed, published = null, cloud = null, cloudReady = "ready" }) {
   const steps = [];
-  const mergeNeeded = branch !== MANUSCRIPT_BRANCH && aheadBy > 0;
+  const newWriting = branch !== MANUSCRIPT_BRANCH && aheadBy > 0;
+  const mergeNeeded = newWriting && !theirs;
   if (branch !== MANUSCRIPT_BRANCH) {
     steps.push({
       id: "merge",
       title: "Add the new writing to the manuscript",
-      state: mergeNeeded ? "todo" : "done",
+      state: mergeNeeded ? "todo" : newWriting ? "theirs" : "done",
       text: mergeNeeded
-        ? `${changedNote(files)} in ${label}. Staging adds ${files.length === 1 ? "it" : "them"} to the manuscript first.`
-        : "This writing is in the manuscript.",
+        ? `${changedNote(files)} in ${label}. When you press Stage, ${files.length === 1 ? "it's" : "they're"} added to the manuscript first.`
+        : newWriting
+          ? `${changedNote(files)} in ${label}, and only they can add ${files.length === 1 ? "it" : "them"} to the manuscript. The steps below stage and publish the manuscript without this writing.`
+          : "This writing is in the manuscript.",
     });
   }
 

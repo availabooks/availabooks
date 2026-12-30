@@ -2348,7 +2348,8 @@ button.big {
 }
 
 .tl-step.locked .tl-body,
-.tl-step.todo .tl-body {
+.tl-step.todo .tl-body,
+.tl-step.theirs .tl-body {
   background: #fafbfc;
 }
 

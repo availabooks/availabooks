@@ -85,7 +85,10 @@ merges, only these words:
 - **A draft** is one author's workspace: the branch `draft-<GitHub login>`, lower case, made from the manuscript
   the first time that author (or their AI) writes. Each author has exactly one draft per book. The site calls it
   "Your draft" or "Alice's draft" (`branchLabel`); a branch that isn't a draft still shows by its own name. The
-  author's AI writes only to its author's draft: the authoring package refuses every other branch.
+  author's AI writes only to its author's draft: the authoring package refuses every other branch. An AI working on
+  GitHub directly may still name a branch `draft-<subject>`, so the name alone doesn't make a branch a co-author's:
+  one whose new commits are all by the signed-in author is theirs to add, shown as "Draft “<subject>”"
+  (`isCoauthorsDraft`). With a real co-author's draft chosen, Publish leaves it out and stages the manuscript.
 - **Any branch can be previewed.** Preview isn't limited to drafts or the manuscript.
 - **A draft preview** is a draft shared for review: **Share a draft preview** (in Edit and Preview, and on the
   overview's "Your draft has new writing") builds the branch as it's saved now and puts it on a public website in

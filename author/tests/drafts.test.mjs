@@ -13,6 +13,7 @@ import {
   draftStatus,
   editionName,
   ensureDraft,
+  isCoauthorsDraft,
   restoreVersion,
   syncDraft,
   tagEdition,
@@ -354,4 +355,32 @@ test("each publish tags its manuscript commit as an edition, once", async () => 
   const second = save("manuscript", { "chapters/01.md": "# One, fixed" });
   assert.deepEqual(await tagEdition(gh, "alice/book", second, new Date("2026-12-16T12:00:00Z")), { name: "edition-2026-12-16-2", created: true });
   assert.equal(refs.get("tags/edition-2026-12-16-2"), second);
+});
+
+test("a draft- branch the author wrote is theirs, even when it's named after its subject", () => {
+  const branch = "draft-muse-mail-network";
+  assert.equal(isCoauthorsDraft(branch, "Alice", ["alice"]), false);
+  assert.equal(branchLabel(branch, { me: "Alice", authors: ["alice"] }), "Draft “muse-mail-network”");
+  for (const authors of [["bob"], ["alice", "bob"], [], null]) assert.equal(isCoauthorsDraft(branch, "alice", authors), true, JSON.stringify(authors));
+  assert.equal(isCoauthorsDraft("draft-alice", "Alice", ["bob"]), false, "your own draft, whoever wrote in it");
+  assert.equal(isCoauthorsDraft("claude/ch-3", "alice"), false);
+});
+
+test("adding a draft: one the author wrote goes in, a co-author's is refused", async () => {
+  const { createDraftFlow } = await import("../js/views/drafts.js");
+  const heads = { manuscript: "m1", "draft-topic": "t1" };
+  let authors = ["alice"];
+  const gh = {
+    headSha: async (_r, b) => heads[b],
+    compare: async (_r, base) => (base === "manuscript" ? { aheadBy: 1, behindBy: 0, files: ["a.md"], authors } : { aheadBy: 0, behindBy: 1, files: [] }),
+    moveBranch: async (_r, b, sha) => ((heads[b] = sha), true),
+  };
+  const flow = createDraftFlow({ gh: () => gh, log: () => {}, login: () => "Alice", repo: () => "a/book" });
+  authors = ["bob"];
+  await assert.rejects(flow.add("a/book", "draft-topic"), /only they can add it/);
+  assert.equal(heads.manuscript, "m1");
+  authors = ["alice"];
+  assert.equal((await flow.add("a/book", "draft-topic")).status, "added");
+  assert.equal(heads.manuscript, "t1");
+  assert.equal(flow.named("draft-topic"), "the draft “topic”");
 });

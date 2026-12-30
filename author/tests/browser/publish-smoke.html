@@ -17,6 +17,8 @@
     revoked      the same, but AvailaBooks took the authorization back before Publish was clicked
     live         an authorized book, on availabooks.org
     draft        new writing on a draft of an unauthorized book
+    topic        the same, on a draft- branch named after its subject, all written by the signed-in author
+    coauthor     the same, on a co-author's draft: staging goes ahead without it
   "Stage" runs the real staging over these stand-ins, which have no book to read, so it shows the
   stopped view. "Publish to your cloud" and "Publish to availabooks.org" run the real publishing.
   window.result() says what the timeline shows.
@@ -56,13 +58,14 @@
       return realFetch(url, init);
     };
 
-    const staged = !["new", "draft"].includes(which);
+    const staged = !["new", "draft", "topic", "coauthor"].includes(which);
     let cloudRecord = which === "online" ? { name: "my-book", url: cloudUrl, commit: "m1", siteCommit: "s1", builtAt: new Date(Date.now() - 3600_000).toISOString() } : null;
     let scopeGranted = !["allow", "update"].includes(which);
 
     const site = { "build.json": { sha: "b1", size: 200 }, "index.html": { sha: "h1", size: 900 }, "audio/k3f9.mp3": { sha: "c1", size: 40_000 } };
+    const branch = { draft: "draft", topic: "draft-mail-network", coauthor: "draft-bob" }[which] || "manuscript";
     const gh = {
-      compare: async () => ({ aheadBy: which === "draft" ? 2 : 0, files: ["chapters/03-results.md", "chapters/04-more.md"] }),
+      compare: async () => ({ aheadBy: branch === "manuscript" ? 0 : 2, authors: [which === "coauthor" ? "bob" : "alice"], files: ["chapters/03-results.md", "chapters/04-more.md"] }),
       headSha: async () => "m1",
       branchFiles: async (r, branch) =>
         branch === "site" && staged ? { files: site, commitSha: "s1" } : branch === "published" && which === "live" ? { files: site, commitSha: "s1" } : { files: {}, commitSha: null },
@@ -91,12 +94,13 @@
     const logEl = document.getElementById("log");
     const view = createPublishView({
       // The author's draft flow (js/views/drafts.js), signed in as alice.
-      drafts: createDraftFlow({ gh: () => gh, log: () => {}, login: () => "alice" }),
+      drafts: createDraftFlow({ gh: () => gh, log: () => {}, login: () => "alice", repo: () => repo }),
+      login: () => "alice",
       gh: () => gh,
       vault: () => vault,
       log: (text, kind = "") => (logEl.textContent += `${kind ? `[${kind}] ` : ""}${text}\n`),
       repo: () => repo,
-      branch: () => (which === "draft" ? "draft" : "manuscript"),
+      branch: () => branch,
       isBusy: () => false,
       busy: () => {},
       bundle: async () => ({ version: "test", files: {} }),

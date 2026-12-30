@@ -15,6 +15,7 @@ import { buildInfo, publishStagedToCloud, publishToAvailabooks, PublishError, st
 import { pagesUrl, publishTarget } from "../preview/host.js";
 import { requestApproval, watchLive } from "../live-watch.js";
 import { changedNote, cloudPart, publishTimeline, stagePart } from "../publish-plan.js";
+import { isCoauthorsDraft } from "../drafts.js";
 import { savedAgo } from "../book-home.js";
 import { fixRequest, plainReport, problemsHeading } from "../check-words.js";
 import { aiLink, chosenAi } from "../ai.js";
@@ -28,6 +29,7 @@ import { forgetDrafts } from "./book-home.js";
  * @param {() => ReturnType<import("../vault.js").createVault>} app.vault
  * @param {(text: string, kind?: string) => void} app.log
  * @param {() => string | null} app.repo
+ * @param {() => string | null} app.login - The signed-in GitHub account.
  * @param {() => string | null} app.branch - The branch to publish: the one previewed.
  * @param {() => Promise<object>} app.bundle - gen/instructions.json, for staging (the GitHub Pages workflow).
  * @param {() => boolean} app.isBusy
@@ -39,11 +41,12 @@ import { forgetDrafts } from "./book-home.js";
  */
 export function createPublishView(app) {
   const $ = (id) => document.getElementById(id);
-  let facts = null; // { repo, branch, aheadBy, files, manuscript, staged, stagedUrl, listed, published, cloud, cloudReady, where }
+  let facts = null; // { repo, branch, aheadBy, files, theirs, manuscript, staged, stagedUrl, listed, published, cloud, cloudReady, where }
   let stageNotes = { repo: null, warnings: [] }; // the last staging's warnings, shown under its step
   // What's happening now, over what's saved: step id -> { state, text?, parts?, extra?, actions? }.
   let overlay = {};
   let overlayRepo = null;
+  let overlayBranch = null;
   let running = false;
   let stopLiveWatch = () => {};
 
@@ -93,7 +96,8 @@ export function createPublishView(app) {
     running: "In progress",
     fail: "Stopped",
     locked: "Not yet",
-    todo: "Happens next",
+    todo: "Part of staging",
+    theirs: "Not included",
     current: "Next",
     option: "Optional",
   };
@@ -248,9 +252,11 @@ export function createPublishView(app) {
         : null,
       listed ? { state: "ready" } : vault.websiteSupport(),
     ]);
+    if (comparison) app.drafts.learn(repo, [{ name: branch, authors: comparison.authors }]);
     return {
       repo,
       branch,
+      theirs: isCoauthorsDraft(branch, app.login(), comparison?.authors),
       label: app.drafts.named(branch),
       aheadBy: comparison?.aheadBy || 0,
       files: comparison?.files || [],
@@ -273,7 +279,12 @@ export function createPublishView(app) {
     if (overlayRepo !== repo) {
       overlay = {};
       overlayRepo = repo;
+    } else if (overlayBranch !== branch && !running) {
+      // What stopped was about the other branch.
+      delete overlay.stage;
+      delete overlay.merge;
     }
+    if (!running) overlayBranch = branch;
     if (!facts || facts.repo !== repo) showLoading();
     try {
       const loaded = await load(repo, branch);

@@ -23,7 +23,7 @@ const DRAFTS_FRESH_MS = 15_000;
 /**
  * The book's branches, and each draft's writing that manuscript doesn't have and when it was last saved.
  * @returns {Promise<{ branches: { name: string, sha: string }[], manuscript: string | null,
- *   drafts: { name: string, aheadBy: number, behindBy: number, files: string[], savedAt: string | null }[] }>}
+ *   drafts: { name: string, aheadBy: number, behindBy: number, files: string[], savedAt: string | null, authors: string[] | null }[] }>}
  */
 export function loadDrafts(gh, repo, { fresh = false } = {}) {
   const cached = draftsCache.get(repo);
@@ -44,6 +44,7 @@ export function loadDrafts(gh, repo, { fresh = false } = {}) {
                 behindBy: comparison.behindBy,
                 files: comparison.files,
                 savedAt: comparison.commits.at(-1)?.date || null,
+                authors: comparison.authors || null,
               };
             }),
         )
@@ -181,6 +182,7 @@ export function createBookHome(app) {
 
     const chapters = chapterList(config, Object.keys(manuscriptFiles.files));
     // The author's own draft when it has new writing, else an older branch with some (from before drafts).
+    app.drafts.learn(repo, drafts);
     const writing = whoseWriting(drafts, app.login());
     const draft = writing.own || writing.older;
     // Chapters a draft adds aren't in manuscript yet: list them too.
@@ -195,6 +197,7 @@ export function createBookHome(app) {
       draft,
       own: Boolean(writing.own),
       coauthors: writing.coauthors,
+      others: writing.others,
       drafts,
       changed: draft ? changedChapters(chapters, draft.files) : [],
       step: nextStep({ manuscript, draft, staged, published, listed, cloud }),
@@ -328,16 +331,19 @@ export function createBookHome(app) {
       const url = listed ? where.url : cloud?.url;
       if (url) actions.append(link("View your book ↗", url));
     }
-    if (facts.coauthors?.length) text.append(coauthorsNote(facts));
+    if (facts.others?.length) text.append(draftsNote(facts, facts.others, bold(facts.others.length === 1 ? "Another draft of yours" : "Other drafts of yours"), ":"));
+    if (facts.coauthors?.length) {
+      text.append(draftsNote(facts, facts.coauthors, bold(facts.coauthors.length === 1 ? "A co-author's draft" : "Co-authors' drafts"), " (they add them to the manuscript):"));
+    }
   }
 
-  /** Co-authors' drafts with writing the manuscript doesn't have yet: theirs to add, the author's to preview. */
-  function coauthorsNote(facts) {
+  /** Drafts besides the one offered, with writing the manuscript doesn't have yet, each with a Preview button. */
+  function draftsNote(facts, drafts, ...heading) {
     const box = document.createElement("div");
     box.className = "coauthors";
-    box.append(paragraph(bold(facts.coauthors.length === 1 ? "A co-author's draft" : "Co-authors' drafts"), " (they add them to the manuscript):"));
+    box.append(paragraph(...heading));
     const list = document.createElement("ul");
-    for (const d of facts.coauthors) {
+    for (const d of drafts) {
       const li = document.createElement("li");
       const titles = changedChapters(facts.chapters, d.files).map((c) => c.title);
       li.append(

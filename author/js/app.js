@@ -226,6 +226,7 @@ const draftFlow = createDraftFlow({
   gh: () => state.gh,
   log,
   login: () => state.user?.login || null,
+  repo: () => state.repo,
   onChanged(repo) {
     if (repo === state.repo) home.show(repo);
   },
@@ -310,6 +311,7 @@ const publishView = createPublishView({
   gh: () => state.gh,
   vault: () => vault,
   log,
+  login: () => state.user?.login || null,
   repo: () => state.repo,
   branch: () => state.branch,
   bundle: loadBundle,

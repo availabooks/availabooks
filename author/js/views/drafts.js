@@ -10,7 +10,7 @@
 //   first (the chooser says so), then kept as theirs.
 
 import { MANUSCRIPT_BRANCH } from "../github.js";
-import { addToManuscript, branchLabel, DraftError, draftOwner, ensureDraft, syncDraft } from "../drafts.js";
+import { addToManuscript, branchLabel, DraftError, ensureDraft, isCoauthorsDraft, syncDraft } from "../drafts.js";
 import { forgetDrafts } from "./book-home.js";
 
 const MAX_SHOWN = 4000; // characters of each side shown in the chooser
@@ -20,12 +20,20 @@ const MAX_SHOWN = 4000; // characters of each side shown in the chooser
  * @param {() => any} app.gh
  * @param {(text: string, kind?: string) => void} app.log
  * @param {() => string | null} app.login - The signed-in GitHub account.
+ * @param {() => string | null} [app.repo] - The open book, for naming its drafts by who wrote them.
  * @param {(repo: string) => void} [app.onChanged] - The manuscript or a draft moved: refresh what shows it.
  */
 export function createDraftFlow(app) {
-  const label = (branch) => branchLabel(branch, { me: app.login() || undefined });
-  /** The label inside a sentence: "your draft", "bob’s draft". */
-  const named = (branch) => label(branch).replace(/^Your draft$/, "your draft");
+  // Who wrote each draft's new commits, as last loaded: `${repo} ${branch}` -> logins, or null when not known.
+  const writers = new Map();
+  /** Remembers who wrote a book's drafts, so each is called what it is. */
+  function learn(repo, drafts) {
+    for (const { name, authors } of drafts) writers.set(`${repo} ${name}`, authors || null);
+  }
+
+  const label = (branch) => branchLabel(branch, { me: app.login() || undefined, authors: writers.get(`${app.repo?.()} ${branch}`) });
+  /** The label inside a sentence: "your draft", "bob’s draft", "the draft “new-intro”". */
+  const named = (branch) => label(branch).replace(/^Your draft$/, "your draft").replace(/^Draft “/, "the draft “");
 
   // ----- The chooser ---------------------------------------------------------
 
@@ -172,11 +180,15 @@ export function createDraftFlow(app) {
    * @returns {Promise<{ status: string, files?: string[] } | null>} null when the author closed the chooser.
    */
   async function add(repo, branch, { onProgress = () => {} } = {}) {
-    const owner = draftOwner(branch);
-    if (owner && owner !== app.login()?.toLowerCase()) {
-      throw new DraftError(`That's ${named(branch)}: ${owner} adds it to the manuscript. You can preview it, and publish the manuscript.`);
-    }
     const gh = app.gh();
+    if (isCoauthorsDraft(branch, app.login())) {
+      // Not named after this author: theirs all the same when they wrote all of it.
+      const { authors } = await gh.compare(repo, MANUSCRIPT_BRANCH, branch);
+      learn(repo, [{ name: branch, authors }]);
+      if (isCoauthorsDraft(branch, app.login(), authors)) {
+        throw new DraftError(`This is ${named(branch)}, so only they can add it to the manuscript. You can still preview it.`);
+      }
+    }
     let choices = {};
     for (;;) {
       onProgress(`Adding ${named(branch)} to the manuscript…`);
@@ -196,5 +208,5 @@ export function createDraftFlow(app) {
     }
   }
 
-  return { prepare, add, choose, label, named };
+  return { prepare, add, choose, label, named, learn };
 }

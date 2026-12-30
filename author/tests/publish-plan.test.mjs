@@ -14,11 +14,20 @@ test("new writing: staging is next (it adds the writing), and publishing waits f
   assert.deepEqual(states(t), { merge: "todo", stage: "current", publish: "locked" });
   assert.equal(t.next, "stage");
   assert.equal(t.title, "Publish the new writing");
-  assert.match(t.steps[0].text, /^2 chapters changed in draft\. Staging adds them to the manuscript first/);
+  assert.match(t.steps[0].text, /^2 chapters changed in draft\. When you press Stage, they're added to the manuscript first/);
   const yours = publishTimeline({ ...listed, branch: "draft-alice", label: "your draft", aheadBy: 1, files: ["chapters/01-a.md"], staged: forSite });
-  assert.match(yours.steps[0].text, /in your draft\. Staging adds it to the manuscript first/);
+  assert.match(yours.steps[0].text, /in your draft\. When you press Stage, it's added to the manuscript first/);
   assert.match(t.steps[2].text, /Stage it first/);
   assert.equal(t.finished, false);
+});
+
+test("a co-author's draft: staging goes ahead without it, and says so", () => {
+  const facts = { ...listed, branch: "draft-bob", label: "bob’s draft", theirs: true, aheadBy: 2, files: ["chapters/01-a.md"] };
+  const t = publishTimeline({ ...facts, staged: null });
+  assert.deepEqual(states(t), { merge: "theirs", stage: "current", publish: "locked" });
+  assert.match(t.steps[0].text, /only they can add it.*without this writing/);
+  assert.equal(t.title, "Publish your book");
+  assert.deepEqual(states(publishTimeline({ ...facts, staged: forSite })), { merge: "theirs", stage: "done", publish: "current" });
 });
 
 test("never staged: stage a review copy on GitHub Pages first", () => {
