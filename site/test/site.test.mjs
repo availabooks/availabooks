@@ -19,12 +19,12 @@ test("readCatalog accepts the repo's own catalog.json", () => {
   assert.ok(books.every((b) => b.slug && b.repository));
 });
 
-test("the site and the books' template name the Author Tools icon, and the files exist", () => {
+test("the site and the books' template name the icon, and the files exist", () => {
   const repo = new URL("../../", import.meta.url);
   const read = (file) => fs.readFileSync(new URL(file, repo));
   const template = read("runtime/system/template.html").toString();
   for (const file of ["icon-192.png", "apple-touch-icon.png"]) {
-    assert.ok(read(`runtime/system/icons/${file}`).equals(read(`author/icons/${file}`)), `${file} differs from Author Tools'`);
+    assert.ok(read(`runtime/system/icons/${file}`).length > 0);
     assert.ok(template.includes(`{{SYSTEM_FILES_BASE}}/{{SYSTEM_VERSION}}/icons/${file}`));
     for (const html of [renderHome([]), renderAuthors(), renderAbout(), renderNotFound()]) assert.ok(html.includes(`"/dev/icons/${file}"`));
   }

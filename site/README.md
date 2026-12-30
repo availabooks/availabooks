@@ -46,9 +46,10 @@ audio.availabooks.org/audio/<slug>/<id>.mp3
 - **Taking a book down:** **Take off** at admin.availabooks.org, or, for a book in `catalog.json`, remove it there.
 - **System files:** `/dev/` is `runtime/system/` in this repository and `/stable/` is `runtime/stable/`, a frozen copy
   of book-tools' last stable files. Pushing a change to either deploys.
-- **Icon:** the site and every book use the Author Tools icon. `runtime/system/icons/` holds the copies; the drawing is
-  `author/icons/icon.svg`, so change both together. The page template and the home page link them, and the deploy also
-  serves `/favicon.ico`, for books built before the template named an icon and books on `/stable/`.
+- **Icon:** the site and every book use the one in `runtime/system/icons/`: `icon.svg` is the drawing, and the other
+  files are rendered from it. (Author Tools has its own, in copper: `author/icons/`.) The page template and the site's
+  pages link it, and the deploy also serves `/favicon.ico`, for books built before the template named an icon and books
+  on `/stable/`.
 
 Every deploy assembles the whole site, but a book whose approved commit hasn't changed reuses its cached copy.
 
