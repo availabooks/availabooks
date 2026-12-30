@@ -610,6 +610,13 @@
       "title": "Page template",
       "file": "template.html",
       "summary": "The HTML shell every chapter is built into."
+    },
+    {
+      "id": "icons",
+      "status": "internal",
+      "title": "Icons",
+      "file": "icons",
+      "summary": "The icon a book's pages show in the browser tab and on a phone's home screen."
     }
   ]
 }
