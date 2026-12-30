@@ -201,3 +201,72 @@ describe("notesStore", () => {
     assert.deepEqual(index.sets.map((s) => s.title).sort(), ["Field notes", "New"]);
   });
 });
+
+describe("the notes file", () => {
+  const chapters = [{ id: "introduction", href: "1.html" }, { id: "persona", href: "2.html" }, { id: "glossary", href: "A.html" }];
+  const book = { bookSlug: "interpretation", bookVersion: "alpha", chapters, chapterId: "persona" };
+  const around = { blockId: "b1", headingId: null, prefix: "Say\n", suffix: " again", start: 4, end: 9, blockText: "secret", chapterHash: "h1" };
+  const file = (notes, extra = {}) => JSON.stringify({ format: "pac-notes/1", book_id: "interpretation", notes, ...extra });
+
+  async function filled() {
+    const page = load();
+    const set = await page.notes.createSet({ bookSlug: "interpretation", title: "Exam" });
+    await page.notes.createAnnotation(newNote(set.id, { chapterId: "persona", quote: "Hello\nthere", body: "Mine", kind: "note", anchor: around }));
+    await page.notes.createAnnotation(newNote(set.id, { chapterId: "introduction", color: "pink", anchor: around }));
+    await page.notes.createAnnotation(newNote(set.id, { chapterId: "gone", anchor: around }));
+    return page;
+  }
+
+  it("holds the notes by chapter number, and nothing about the reader", async () => {
+    const { notes } = await filled();
+    const text = await notes.exportBook(book);
+    const made = JSON.parse(text);
+    const today = new Date().toISOString().slice(0, 10);
+    assert.deepEqual({ ...made, notes: made.notes.slice(1) }, { format: "pac-notes/1", book_id: "interpretation", edition: "alpha", notes: [
+      { chapter: 2, quote: "Hello there", prefix: "Say ", suffix: " again", text: "Mine", color: "green", set: "Exam", created: today },
+      { quote: "Hello there, world", prefix: "Say ", suffix: " again", text: "", color: "green", set: "Exam", created: today },
+    ] });
+    assert.equal(made.notes[0].chapter, 1);
+    assert.doesNotMatch(text, /ada|teather|secret|setId|[0-9a-f]{8}-[0-9a-f]{4}/i);
+  });
+
+  it("adds a file's notes to another account once, with new ids", async () => {
+    const from = await filled();
+    const text = await from.notes.exportBook(book);
+    const { notes, files } = load();
+    assert.deepEqual(plain(await notes.importBook({ ...book, text })), { added: 3, had: 0, unreadable: 0 });
+    const [set] = plain(await notes.listSets("interpretation"));
+    assert.equal(set.title, "Exam");
+    assert.equal(set.annotationCount, 3);
+    const here = plain(await notes.listAnnotations({ bookSlug: "interpretation", chapterId: "persona", setIds: [set.id] }));
+    assert.deepEqual(here.map((a) => [a.quote, a.anchorStatus]), [["Hello there", "anchored"], ["Hello there, world", "orphaned"]]);
+    const old = JSON.stringify([...from.files.files.values()]);
+    for (const a of here) assert.ok(!old.includes(a.id));
+
+    const writes = files.writes.length;
+    assert.deepEqual(plain(await notes.importBook({ ...book, text })), { added: 0, had: 3, unreadable: 0 });
+    assert.equal(files.writes.length, writes);
+    assert.deepEqual(plain(await from.notes.importBook({ ...book, text })), { added: 0, had: 3, unreadable: 0 });
+  });
+
+  it("still knows a note it has had to place somewhere else", async () => {
+    const { notes } = load();
+    const text = file([{ chapter: 1, quote: "the old words", prefix: "Say ", suffix: " again", text: "" }]);
+    await notes.importBook({ ...book, text });
+    const [set] = await notes.listSets("interpretation");
+    assert.equal(set.title, "My notes");
+    const [note] = await notes.listAnnotations({ bookSlug: "interpretation", chapterId: "introduction", setIds: [set.id] });
+    await notes.reanchor(note, { status: "anchored", quote: "the new words", chapterId: "persona", anchor: { ...around, prefix: "Other " } });
+    assert.deepEqual(plain(await notes.importBook({ ...book, text })), { added: 0, had: 1, unreadable: 0 });
+  });
+
+  it("refuses damaged files and other books, and counts notes it can't read", async () => {
+    const { notes, files } = load();
+    for (const text of ["", "{", "null", file([]).replace("/1", "/2"), file([]).slice(0, -2)]) await assert.rejects(notes.importBook({ ...book, text }), { code: "not_notes" });
+    await assert.rejects(notes.importBook({ ...book, text: file([], { book_id: "other" }) }), { code: "other_book" });
+    assert.equal(files.writes.length, 0);
+    const mixed = file([null, {}, { text: 5 }, { chapter: 1, text: "Kept", id: "tracker", color: "url(x)", account: "me" }]);
+    assert.deepEqual(plain(await notes.importBook({ ...book, text: mixed })), { added: 1, had: 0, unreadable: 3 });
+    assert.doesNotMatch(JSON.stringify([...files.files.values()]), /tracker|url\(x\)|account/);
+  });
+});

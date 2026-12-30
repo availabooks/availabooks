@@ -152,6 +152,15 @@ describe("annotationAnchor.locate", () => {
   });
 });
 
+describe("annotationAnchor.locate on a note from another copy of the book", () => {
+  it("finds a quote across two paragraphs that has a space where this copy has a line break", () => {
+    const model = annotationAnchor.buildModel([{ id: "a", text: "One ends here." }, { id: "b", text: "Two starts here." }]);
+    const found = annotationAnchor.locate(model, { quote: "ends here. Two starts", anchor: { prefix: "One ", suffix: " here.", start: 0, end: 0 } }, "v1");
+    assert.equal(textAt(model, found), "ends here.\nTwo starts");
+    assert.equal(found.status, "anchored");
+  });
+});
+
 describe("annotationAnchor.words", () => {
   it("splits on punctuation and keeps apostrophes inside words", () => {
     assert.deepEqual(

@@ -907,6 +907,7 @@
     }
 
     function closePanel() {
+        fileSaid = ""
         const focusWasInside = panel && panel.contains(document.activeElement)
         if (panel) { panel.hidden = true }
         panelView = null
@@ -1238,6 +1239,10 @@
             panel.appendChild(element("p", { class: "ab-hint", text: "Check the sets to show (● = where new notes go)" }))
             panel.appendChild(setList())
         }
+        if (!view.draft && !(view.focus || []).length && state.user) {
+            panel.appendChild(element("h3", { text: "Take your notes with you" }))
+            panel.appendChild(notesFileTools())
+        }
         const lost = detached()
         if (lost.length > 0) {
             panel.appendChild(element("h3", { text: `Detached notes (${lost.length})` }))
@@ -1347,6 +1352,73 @@
         })
         holder.append(button, newSet)
         return holder
+    }
+
+    // ---- the notes file: this book's notes, to use in another copy of the book ----
+
+    const NOTES_FILE_MAX = 10000000
+
+    // What happened to the last file. Kept because the panel is drawn again as the new notes find their places.
+    let fileSaid = ""
+
+    function sayAboutFile(text) {
+        fileSaid = text
+        const said = panel.querySelector(".ab-notes-file [role=status]")
+        if (said) { said.textContent = text }
+    }
+
+    function notesFileTools() {
+        const picker = element("input", { type: "file", accept: ".json,application/json", hidden: "" })
+        picker.addEventListener("change", async () => {
+            const file = picker.files[0]
+            picker.value = ""
+            if (!file) { return }
+            sayAboutFile("Adding notes…")
+            try {
+                sayAboutFile(await addNotesFile(file))
+            } catch (error) {
+                console.warn("annotations:", error)
+                sayAboutFile({ not_notes: "That isn't a notes file, or it is damaged. Nothing was added.", other_book: "Those notes are for a different book. Nothing was added." }[error.code] || errorText(error))
+            }
+        })
+        return element("div", { class: "ab-notes-file" }, [
+            element("p", { class: "ab-hint", text: "Save your notes in this book as a file, to use in another copy of it, or add notes you saved. The file has your highlights and notes in it, and nothing about you." }),
+            element("div", { class: "ab-actions" }, [
+                state.sets.length > 0 ? element("button", {
+                    type: "button",
+                    text: "Save a notes file",
+                    onclick: () => saveNotesFile().catch(reportError),
+                }) : null,
+                element("button", { type: "button", text: "Add notes from a file", onclick: () => picker.click() }),
+            ]),
+            picker,
+            element("p", { class: "ab-hint", role: "status", text: fileSaid }),
+        ])
+    }
+
+    async function saveNotesFile() {
+        const text = await notes().exportBook({ bookSlug: state.slug, bookVersion: state.version, chapters: globals.bookInfo.chapters })
+        const url = URL.createObjectURL(new Blob([text], { type: "application/json" }))
+        element("a", { href: url, download: `${state.slug}-notes.json` }).click()
+        setTimeout(() => URL.revokeObjectURL(url), 10000)
+    }
+
+    /** Adds the file's notes and shows them. Returns what to tell the reader. */
+    async function addNotesFile(file) {
+        if (file.size > NOTES_FILE_MAX) { throw Object.assign(new Error("too large"), { code: "not_notes" }) }
+        const { added, had, unreadable } = await notes().importBook({
+            bookSlug: state.slug,
+            bookVersion: state.version,
+            chapters: globals.bookInfo.chapters,
+            chapterId: state.chapterId,
+            text: await file.text(),
+        })
+        await reload()
+        return [
+            `${added} note${added === 1 ? "" : "s"} added.`,
+            had > 0 ? `${had} you already had.` : "",
+            unreadable > 0 ? `${unreadable} couldn't be read.` : "",
+        ].filter(Boolean).join(" ")
     }
 
     // ---- menu: show/hide, the notes panel, the app's notes page, search scope ----

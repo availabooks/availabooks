@@ -22,6 +22,8 @@
 //     notesStore.reanchor(annotation, { status, quote, anchor, chapterId? })
 //     notesStore.moveAnnotation(annotation, setId)
 //     notesStore.removeAnnotation(annotation)
+//     notesStore.exportBook({ bookSlug, bookVersion, chapters })   the reader's notes in that book as a notes file (text)
+//     notesStore.importBook({ bookSlug, bookVersion, chapters, chapterId, text })   { added, had, unreadable }
 //     notesStore.search({ bookSlug, query })            hits with \u0002…\u0003 around matching words
 //
 // Every call needs a signed-in reader; otherwise it rejects with code "signed_out".
@@ -454,6 +456,136 @@
         await countIn(set.id, -1)
     }
 
+    // ---- the notes file ----
+    // PAC's notes file (availabooks/pac, spec "Notes file"): one book's notes, which the reader can carry to another
+    // site that has the book. Made and read in the browser only. It never names the reader, their storage or where it
+    // came from, and only the fields named here are read, so no identifier can travel in one.
+
+    const FILE_FORMAT = "pac-notes/1"
+    const FILE_MAX_NOTES = 10000
+    const FILE_LIMITS = { quote: 200000, prefix: 200, suffix: 200, text: 200000, set: 200 }
+
+    const oneSpaced = (text) => String(text || "").replace(/\s+/g, " ")
+    const close = (text) => String(text || "").replace(/\s+/g, "")
+
+    /** Chapter id -> number as the file counts them: N for the page N.html, then the other pages in order. */
+    function chapterNumbers(chapters) {
+        const numbers = new Map()
+        const others = []
+        let last = 0
+        for (const chapter of chapters || []) {
+            const page = /^(\d+)\.html$/.exec(chapter.href || `${chapter.id}.html`)
+            if (!page) { others.push(chapter); continue }
+            numbers.set(String(chapter.id), Number(page[1]))
+            last = Math.max(last, Number(page[1]))
+        }
+        for (const chapter of others) numbers.set(String(chapter.id), ++last)
+        return numbers
+    }
+
+    async function allInBook(bookSlug) {
+        const sets = await listSets(bookSlug)
+        return (await Promise.all(sets.map(async (set) => (await listBook(set, bookSlug)).map((a) => ({ set, a }))))).flat()
+    }
+
+    async function exportBook({ bookSlug, bookVersion, chapters }) {
+        const numbers = chapterNumbers(chapters)
+        const all = (await allInBook(bookSlug)).map(({ set, a }) => ({ set, a, chapter: numbers.get(a.chapterId) }))
+        all.sort((x, y) => (x.chapter || Infinity) - (y.chapter || Infinity) || (x.a.anchor.start || 0) - (y.a.anchor.start || 0) || 0)
+        const list = all.map(({ set, a, chapter }) => {
+            const quote = a.anchorStatus === "chapter" ? "" : oneSpaced(a.quote).trim()
+            // A chapter note that once marked a passage keeps the passage's words with it.
+            const lost = a.anchorStatus === "chapter" && a.quote ? `“${oneSpaced(a.quote).trim()}”\n\n` : ""
+            return {
+                ...(chapter ? { chapter } : {}),
+                quote,
+                prefix: quote ? oneSpaced(a.anchor.prefix) : "",
+                suffix: quote ? oneSpaced(a.anchor.suffix) : "",
+                text: lost + a.body,
+                color: a.color,
+                set: set.title,
+                created: new Date(a.createdAt || a.updatedAt || now()).toISOString().slice(0, 10),
+            }
+        })
+        const edition = /^[0-9A-Za-z.-]+$/.test(bookVersion || "") ? { edition: bookVersion } : {}
+        return JSON.stringify({ format: FILE_FORMAT, book_id: bookSlug, ...edition, notes: list }, null, 1)
+    }
+
+    function readNotesFile(text, bookSlug) {
+        let file = null
+        try { file = JSON.parse(String(text).replace(/^\uFEFF/, "")) } catch (error) { /* reported below */ }
+        if (!file || file.format !== FILE_FORMAT || !Array.isArray(file.notes) || file.notes.length > FILE_MAX_NOTES) {
+            throw fail("not_notes", "That isn't a notes file, or it is damaged.")
+        }
+        if (file.book_id !== bookSlug) throw fail("other_book", "Those notes are for a different book.")
+        const readable = file.notes.filter((n) => n && typeof n === "object" &&
+            Object.entries(FILE_LIMITS).every(([key, max]) => n[key] === undefined || (typeof n[key] === "string" && n[key].length <= max)) &&
+            (n.chapter === undefined || (Number.isInteger(n.chapter) && n.chapter > 0)) &&
+            ((n.quote || "").trim() || (n.text || "").trim()))
+        return { readable, unreadable: file.notes.length - readable.length }
+    }
+
+    /**
+     * Adds a notes file's notes that this book doesn't have yet. Each gets a new id and goes in the reader's set with
+     * its set's title, made if there is none. Its passage is found when its chapter is next opened (annotations.js), so
+     * a note whose words are gone ends up with the Detached notes. One whose chapter isn't here starts there, in `chapterId`.
+     */
+    async function importBook({ bookSlug, bookVersion, chapters, chapterId, text }) {
+        const { readable, unreadable } = readNotesFile(text, bookSlug)
+        const ids = new Map([...chapterNumbers(chapters)].map(([id, number]) => [number, id]))
+        const strict = (chapter, quote, body, prefix, suffix) =>
+            JSON.stringify([chapter, close(quote), close(body), quote ? close(prefix).slice(-8) : "", quote ? close(suffix).slice(0, 8) : ""])
+        const loose = (quote, body) => JSON.stringify([close(quote), close(body)])
+        const have = new Set()
+        const words = new Set()        // the same words anywhere in the book, for a note whose chapter isn't known
+        const moved = new Set()        // notes whose words or place changed after they were made
+        for (const { a } of await allInBook(bookSlug)) {
+            have.add(strict(a.chapterId, a.quote, a.body, a.anchor.prefix, a.anchor.suffix))
+            words.add(loose(a.quote, a.body))
+            if (a.quote !== a.originalQuote || a.anchorStatus === "reanchored" || a.anchorStatus === "orphaned") moved.add(loose(a.originalQuote, a.body))
+        }
+
+        const at = now()
+        const groups = new Map()       // set title -> chapter id -> entries
+        let added = 0
+        for (const n of readable) {
+            const chapter = ids.get(n.chapter)
+            const quote = oneSpaced(n.quote).trim()
+            const body = n.text || ""
+            const key = strict(chapter || "", quote, body, n.prefix, n.suffix)
+            if (have.has(key) || (quote && moved.has(loose(quote, body))) || (!chapter && words.has(loose(quote, body)))) continue
+            have.add(key)
+            added++
+            const made = /^\d{4}-\d{2}-\d{2}$/.test(n.created || "") ? Date.parse(n.created) : NaN
+            const title = (n.set || "").trim().slice(0, 120) || "My notes"
+            if (!groups.has(title)) groups.set(title, new Map())
+            const byChapter = groups.get(title)
+            const home = chapter || String(chapterId)
+            if (!byChapter.has(home)) byChapter.set(home, [])
+            byChapter.get(home).push({
+                id: newId(),
+                kind: body.trim() ? "note" : "highlight",
+                color: COLORS.includes(n.color) ? n.color : "yellow",
+                body,
+                quote,
+                originalQuote: quote,
+                anchor: { blockId: null, headingId: null, prefix: oneSpaced(n.prefix), suffix: oneSpaced(n.suffix), start: 0, end: 0, blockText: "", chapterHash: null },
+                anchorStatus: !quote ? "chapter" : chapter ? "anchored" : "orphaned",
+                bookVersion: bookVersion || "",
+                createdAt: Number.isNaN(made) ? at : made,
+                updatedAt: at,
+            })
+        }
+        for (const [title, byChapter] of groups) {
+            const set = (await listSets(bookSlug)).find((entry) => entry.title === title) || await createSet({ bookSlug, title })
+            for (const [home, entries] of byChapter) {
+                await updateChapter(set, bookSlug, home, (current) => [...current, ...entries])
+                await countIn(set.id, entries.length, bookSlug)
+            }
+        }
+        return { added, had: readable.length - added, unreadable }
+    }
+
     // ---- search ----
 
     /** `text` with words starting with any of `terms` wrapped in \u0002 and \u0003, cut to about 16 words around the first. */
@@ -514,6 +646,8 @@
         reanchor,
         moveAnnotation,
         removeAnnotation,
+        exportBook,
+        importBook,
         search,
     })
 })()

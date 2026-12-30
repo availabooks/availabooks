@@ -47,6 +47,11 @@
         return { text, blocks: out }
     }
 
+    /** Every whitespace character as a plain space. */
+    function spaced(text) {
+        return text.replace(/\s/g, " ")
+    }
+
     /** The block containing offset `at`, or the nearest one before it. */
     function blockAt(model, at) {
         let found = model.blocks[0] || null
@@ -263,7 +268,11 @@
         if (chapterHash && anchor.chapterHash === chapterHash && model.text.slice(anchor.start, anchor.end) === quote) {
             return { start: anchor.start, end: anchor.end, status: "anchored" }
         }
-        return exactMatch(model, quote, anchor) || contextMatch(model, quote, anchor) || fuzzyMatch(model, quote)
+        // A note brought in from another copy of the book (notes-store.js importBook) has single spaces where this
+        // model has a line break between blocks. One character each, so the offsets are the same either way.
+        const flat = { text: spaced(model.text), blocks: model.blocks }
+        const around = { ...anchor, prefix: spaced(anchor.prefix || ""), suffix: spaced(anchor.suffix || "") }
+        return exactMatch(flat, spaced(quote), around) || contextMatch(flat, spaced(quote), around) || fuzzyMatch(flat, quote)
     }
 
     window.annotationAnchor = { buildModel, describe, locate, words, CONTEXT }
