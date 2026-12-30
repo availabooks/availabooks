@@ -1,0 +1,29 @@
+/* The Availabooks look for PacPort's course-mode client: the free reader's colours, fonts and header
+   (runtime/system/css.css). Loaded before the client's styles.css. */
+@font-face { font-family: "Alegreya"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/alegreya-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Alegreya"; font-style: italic; font-weight: 400; font-display: swap; src: url("/fonts/alegreya-latin-400-italic.woff2") format("woff2"); }
+@font-face { font-family: "Alegreya"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/alegreya-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Alegreya"; font-style: normal; font-weight: 700; font-display: swap; src: url("/fonts/alegreya-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Alegreya Sans"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/alegreya-sans-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Alegreya Sans"; font-style: italic; font-weight: 400; font-display: swap; src: url("/fonts/alegreya-sans-latin-400-italic.woff2") format("woff2"); }
+@font-face { font-family: "Alegreya Sans"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/alegreya-sans-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Alegreya Sans"; font-style: normal; font-weight: 700; font-display: swap; src: url("/fonts/alegreya-sans-latin-700-normal.woff2") format("woff2"); }
+:root {
+  --brand: #1b2a4a; --accent: #a4521f; --bg: #fff; --fg: #1a1f2b; --muted: #5d6575; --radius: .5rem;
+  --font: "Alegreya Sans", "Segoe UI", system-ui, sans-serif; --serif: Alegreya, Georgia, "Times New Roman", serif;
+  --bar-bg: #fff; --bar-fg: #1b2a4a; --bar-border: #dce0e7;
+}
+body { font-size: 1.06rem; }
+h1, h2, h3, .title, .menu .book, .big-words { font-family: var(--serif); color: var(--brand); }
+h1, h2, h3 { font-weight: 500; line-height: 1.24; }
+.bar { box-shadow: 0 1px 2px rgba(22,35,61,.08); }
+.title { font-size: 1.3rem; font-weight: 500; }
+.brand { display: inline-flex; align-items: center; gap: .45rem; font-family: var(--serif); font-size: 1.15rem; }
+.brand::before { content: ""; width: 1.7rem; height: 1.7rem; background: url("/logo.svg") center / contain no-repeat; }
+main a, .menu a { color: var(--brand); }
+main a { background: color-mix(in srgb, #c2662d 12%, #fff); padding: 0 .15em; border-radius: .25rem; text-decoration: none; }
+main a:hover { background: color-mix(in srgb, #c2662d 24%, #fff); }
+.menu a { text-decoration: none; }
+.menu a:hover { text-decoration: underline; }
+/* An assessment stands apart from the book's text, in the book's own colours. */
+section.embed { background: #edeff3; border: 1px solid #dce0e7; border-left: .35rem solid #c2662d; }
