@@ -37,7 +37,7 @@ availabooks@gmail.com Cloudflare account. publish.availabooks.org and admin.avai
 | `scripts/audio.mjs` | After each deploy, copies new narration clips to R2 and deletes clips a book's `audio` branch dropped, using a list kept beside them instead of listing the bucket |
 | `scripts/changed.mjs` | Says whether anything changed since the live deploy (`/deploy.json`), so a checked run can stop early |
 | `.github/workflows/deploy-site.yml` | Assembles and deploys when publish.availabooks.org starts it, every 30 minutes if anything changed, on a change to the catalog, the scripts or the runtime, or by hand |
-| `publisher/` (publish.availabooks.org, admin.availabooks.org) | Admins authorize books on its admin page (`admin/`), signed in with their own useMyCloud cloud (one of `ADMIN_HUBS`). Author Tools calls it to publish an authorized book: it checks the commit is the book's `site` or `published` head, records the approval (KV `APPROVALS`) and starts `deploy-site.yml`. Its one secret is a GitHub token that can start workflow runs in availabooks/availabooks |
+| `publisher/` (publish.availabooks.org, admin.availabooks.org) | Admins authorize books on its admin page (`admin/`), signed in with their own useMyCloud cloud (one of `ADMIN_HUBS`). Author Tools calls it to publish an authorized book: it checks the commit is the book's `published` head, records the approval (KV `APPROVALS`) and starts `deploy-site.yml`. Its one secret is a GitHub token that can start workflow runs in availabooks/availabooks |
 
 ## Publishing a book
 
@@ -54,12 +54,13 @@ authorizes a book once, at admin.availabooks.org; its author then publishes it t
    repository and its address (slug) on availabooks.org. That lists it too, without a pull request to `catalog.json`.
 2. In Author Tools the author clicks **Stage**. Author Tools builds `manuscript`, replaces the book repo's `site`
    branch with the build (one commit, no history) and puts it on the book's GitHub Pages: the review copy.
-3. The author clicks **Publish to availabooks.org**. Author Tools posts the repository and the `site` commit to
-   publish.availabooks.org.
+3. The author clicks **Publish to availabooks.org**. Author Tools points the book's `published` branch at the
+   `site` commit, then posts the repository and that commit to publish.availabooks.org.
 4. The publisher checks the book is listed (`catalog.json` or an admin's list) and the commit is the head of the
-   book's `site` or `published` branch. It records the approval (`APPROVALS`, one per book), then, if the live
+   book's `published` branch. Only someone with write access to the book can move that branch, so nobody else can
+   publish it, and no GitHub token is sent to the publisher. It records the approval (`APPROVALS`, one per book), then, if the live
    `/deploy.json` has another commit for the book, starts `deploy-site.yml` with `check: true`, using a token that can
-   start workflow runs and do nothing else. Only then does Author Tools point `published` at the commit. Every 30
+   start workflow runs and do nothing else. If the publisher refuses, Author Tools puts `published` back. Every 30
    minutes the workflow runs the same check, as a backup and to carry new narration to R2.
 5. The deploy runs `assemble.mjs`: each listed book's approved commit, fetched by its id, into `dist/<slug>/`, minus
    its `audio/` folder, with the search index, the system files and the generated pages. `wrangler deploy` publishes
@@ -95,6 +96,7 @@ and start a deploy, and a deploy only ever copies approved builds of listed book
 | 7 Dec | Moved into availabooks/availabooks as `site/`. Publishes each book's build from Author Tools with a Pagefind index; system files from `runtime/`. Book repos need no secret (a dispatch token would have let any listed book's repo push to the platform). Books are staged on their own GitHub Pages and published by moving a `published` branch, which publish.availabooks.org deploys at once; a 30-minute check is the backup |
 | 16 Dec | Books' default home is now the author's own cloud (Author Tools), not GitHub Pages. availabooks.org takes a book an AvailaBooks admin authorized at admin.availabooks.org (signed in with their own useMyCloud cloud, one of `ADMIN_HUBS`): the publisher records the approved commit when its author publishes (KV `APPROVALS`; `GET /approved`, `GET /catalog`), and `assemble.mjs` copies only approved commits, of `catalog.json`'s books and the admins', keeping the live commit for books published before. availabooks.org/admin redirects to the admin page |
 | 16 Dec | Staging on GitHub Pages is back, for every book: the author reads the review copy there, then publishes exactly that build, to availabooks.org (authorized books, unchanged here) or to their own cloud |
+| 30 Dec | Only people with write access to a book can publish it: the publisher approves only the head of the book's `published` branch, and Author Tools moves that branch before asking. Until now it also took the staged build from anyone who named it |
 
 Listed books: Interpretation (`availabooks/interpretation`) and Fithian's Journal & Letters (`availabooks/fithian`).
 

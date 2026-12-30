@@ -230,8 +230,9 @@ test("cloudPublishMessage says what to do in the author's cloud", () => {
   assert.match(cloudPublishMessage({ code: "not_supported" }), /useMyCloud runs for you/);
 });
 
-/** A GitHub stand-in with a site branch holding a build made as `slug`, recording setBranch calls. */
-function stagedFake({ slug = "fithian", staged = true, target = "availabooks" } = {}) {
+/** A GitHub stand-in with a site branch holding a build made as `slug`, recording where its published branch
+ * (at `published` to start with) is moved; null when it's deleted. */
+function stagedFake({ slug = "fithian", staged = true, target = "availabooks", published = "old-sha" } = {}) {
   const moved = [];
   return {
     moved,
@@ -242,13 +243,19 @@ function stagedFake({ slug = "fithian", staged = true, target = "availabooks" } 
     async blobText() {
       return JSON.stringify({ slug, target, commit: "src-sha", builtAt: "2026-12-07T20:00:00Z" });
     },
+    async headSha(repo, branch) {
+      return branch === "published" ? published : null;
+    },
     async setBranch(repo, branch, sha) {
       moved.push([repo, branch, sha]);
+    },
+    async deleteBranch(repo, branch) {
+      moved.push([repo, branch, null]);
     },
   };
 }
 
-test("publishToAvailabooks: the publisher approves the staged build, then published points at it", async () => {
+test("publishToAvailabooks: published points at the staged build, then the publisher approves it", async () => {
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify({ books: [{ slug: "fithian", repository: "availabooks/fithian" }] }));
   try {
@@ -256,6 +263,7 @@ test("publishToAvailabooks: the publisher approves the staged build, then publis
     const asked = [];
     const approve = async (...args) => {
       asked.push(args);
+      assert.equal(gh.moved.length, 1, "published moves before the publisher is asked");
       return { status: "deploying" };
     };
     const result = await publishToAvailabooks({ gh, repo: "availabooks/fithian", approve });
@@ -276,23 +284,32 @@ test("publishToAvailabooks: the publisher approves the staged build, then publis
   }
 });
 
-test("publishToAvailabooks: a refusal moves nothing and says why", async () => {
+test("publishToAvailabooks: a refusal puts published back and says why", async () => {
   const realFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify({ books: [{ slug: "fithian", repository: "availabooks/fithian" }] }));
   try {
     for (const [status, words] of [
       ["not-listed", /hasn't authorized this book/],
-      ["not-staged", /couldn't find this build/],
+      ["not-published", /couldn't see this version/],
       ["not-ready", /isn't taking books/],
       ["unreachable", /Couldn't reach/],
     ]) {
-      const gh = stagedFake();
-      await assert.rejects(
-        publishToAvailabooks({ gh, repo: "availabooks/fithian", approve: async () => ({ status }) }),
-        (err) => err instanceof PublishError && err.status === status && words.test(err.message),
-      );
-      assert.deepEqual(gh.moved, [], status);
+      for (const [published, back] of [["old-sha", "old-sha"], [null, null], ["staged-sha", undefined]]) {
+        const gh = stagedFake({ published });
+        await assert.rejects(
+          publishToAvailabooks({ gh, repo: "availabooks/fithian", approve: async () => ({ status }), wait: async () => {} }),
+          (err) => err instanceof PublishError && err.status === status && words.test(err.message),
+        );
+        const moves = back === undefined ? [] : ["staged-sha", back];
+        assert.deepEqual(gh.moved.map(([, , sha]) => sha), moves, `${status} from ${published}`);
+      }
     }
+    // GitHub hasn't shown the publisher the branch's move yet: it's asked again.
+    const gh = stagedFake();
+    const answers = ["not-published", "not-published", "deploying"];
+    const result = await publishToAvailabooks({ gh, repo: "availabooks/fithian", approve: async () => ({ status: answers.shift() }), wait: async () => {} });
+    assert.equal(result.deploy, "deploying");
+    assert.deepEqual(gh.moved, [["availabooks/fithian", "published", "staged-sha"]]);
   } finally {
     globalThis.fetch = realFetch;
   }

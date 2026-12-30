@@ -12,7 +12,7 @@
 //   POST /   { "repository": "owner/name", "commit": "<site build sha>" }
 //   -> 200 { status: "deploying" | "live" | "approved", slug }  approved; deploy started, already live, or left to the 30-minute check
 //      404 { status: "not-listed" }   AvailaBooks hasn't authorized the book (it isn't in site/catalog.json or an admin's list)
-//      409 { status: "not-staged" }   the commit is neither the book's site nor its published branch
+//      409 { status: "not-published" }  the commit isn't the head of the book's published branch (or there's none)
 //      409 { status: "not-manuscript" }  the build wasn't made from the book's manuscript (its build.json names no
 //                                        commit, or one the manuscript branch doesn't have)
 //      503 { status: "not-ready" }    the approvals store (KV) isn't there
@@ -29,8 +29,10 @@
 //   DELETE /api/books   { repository }                take an admin-listed book off availabooks.org
 //   POST   /api/deploy                                start a deploy now
 //
-// The commit must be the head of the book's `site` (the build Author Tools just made) or `published`
-// branch, so an approval is always for a build the book's own repository holds. And the build must have been made
+// The commit must be the head of the book's `published` branch. That is how the publisher knows who is asking:
+// only someone with write access to the book's repository can move that branch, GitHub sees to it, and nobody has
+// to send this Worker a GitHub token. Author Tools points `published` at the staged build, then asks. Anyone else
+// can ask only for the build the book's own writers already chose to publish. And the build must have been made
 // from the manuscript: its build.json names the source commit, which must be on the book's `manuscript` branch.
 // Authors write in drafts (draft-<login>); only the manuscript is published, and this is where that's enforced,
 // since Author Tools runs in the author's browser.
@@ -209,9 +211,10 @@ async function approve(request, env, fetchImpl) {
   if (!book) return reply(request, 404, { status: "not-listed" });
   if (!env.APPROVALS) return reply(request, 503, { status: "not-ready", slug: book.slug });
 
-  const [site, published] = await Promise.all([head(env, fetchImpl, book.repository, "site"), head(env, fetchImpl, book.repository, "published")]);
+  // Being the published branch's head is the proof that someone with write access chose this build.
+  const published = await head(env, fetchImpl, book.repository, "published");
   const commit = body.commit ?? published;
-  if (!commit || (commit !== site && commit !== published)) return reply(request, 409, { status: "not-staged", slug: book.slug });
+  if (!commit || commit !== published) return reply(request, 409, { status: "not-published", slug: book.slug });
   if (!(await builtFromManuscript(env, fetchImpl, book.repository, commit))) return reply(request, 409, { status: "not-manuscript", slug: book.slug });
 
   const approval = { repository: book.repository, commit, at: new Date().toISOString() };
