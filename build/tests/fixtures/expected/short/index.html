@@ -67,7 +67,7 @@
       // shape to unwrap, just fetch and hand it to initialize(). Relative
       // (not root-relative) so it still resolves correctly when served
       // under a path prefix (e.g. availabooks.org/js/).
-      fetch('book.json')
+      fetch('book.json?v=b229d8f3c8c4')
         .then((response) => response.json())
         .then((bookInfo) => initialize(bookInfo));
     }

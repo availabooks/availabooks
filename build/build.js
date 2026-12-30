@@ -43,6 +43,7 @@ import {
   applyTutorClipDurations,
   buildAudioManifestScript,
 } from "./html.js";
+import { sha1Hex } from "./sha1.js";
 import { buildTocHtml, buildBookJson } from "./toc.js";
 import { encryptAssessmentDoc } from "./assessmentCrypto.js";
 import { BUILD_VERSION, CONVERTER } from "./version.js";
@@ -324,6 +325,18 @@ export function aboutAuthors(book, config, warn = () => {}) {
   return { bios, photos };
 }
 
+/**
+ * Makes a page ask for the book.json built with it, by adding a hash of that
+ * file to the address the template fetches. GitHub Pages lets browsers keep
+ * files for 10 minutes, so with a plain address a reader who reloads just
+ * after a publish gets the new chapter with the old contents menu.
+ * @param {string} page - Full page HTML.
+ * @param {string} bookJson - The version's book.json.
+ */
+function pinBookJson(page, bookJson) {
+  return page.replace("fetch('book.json')", `fetch('book.json?v=${sha1Hex(bookJson).slice(0, 12)}')`);
+}
+
 /** Builds one version's pages into `prefix` (empty for a book with one version). */
 async function buildOneVersion(ctx) {
   const {
@@ -434,6 +447,27 @@ async function buildOneVersion(ctx) {
     });
   }
 
+  const tocChapters = built.map(({ chapter, html, contentHash }) => ({
+    label: chapterDisplayLabel(chapter, versionChapters, chapterLabel),
+    id: chapter.id,
+    href: chapter.filename,
+    text: chapter.title,
+    sections: sectionsFromChapterHtml(html),
+    // Annotations compare it to the hash they were anchored against.
+    contentHash,
+  }));
+  const tocHtml = buildTocHtml(config, tocChapters, log, about);
+  const tocPage = splicePage(templateHtml, tocHtml, config.title || "Table of Contents");
+  // currentVersion tells annotations which variant of a multi-version book
+  // they were made in.
+  const bookJsonInfo = {
+    ...config,
+    ...(skillsJson ? { skills: skillsJson } : {}),
+    ...(allVersionNames.length > 1 ? { currentVersion: versionName } : {}),
+  };
+  const bookJson = buildBookJson(bookJsonInfo, tocChapters);
+  site.files.set(`${prefix}book.json`, bookJson);
+
   for (const { chapter, base, html, audioClips, hasTutor, hasActs } of built) {
     const modules = chapterModules(book, base);
     if (audioClips.length > 0) modules.push("audio-player");
@@ -453,30 +487,11 @@ async function buildOneVersion(ctx) {
       page = page.replace("</head>", `<meta name="availabooks-clip-base" content="${audio.clipBase}">
 </head>`);
     }
-    site.files.set(`${prefix}${chapter.filename}`, page);
+    site.files.set(`${prefix}${chapter.filename}`, pinBookJson(page, bookJson));
   }
 
-  const tocChapters = built.map(({ chapter, html, contentHash }) => ({
-    label: chapterDisplayLabel(chapter, versionChapters, chapterLabel),
-    id: chapter.id,
-    href: chapter.filename,
-    text: chapter.title,
-    sections: sectionsFromChapterHtml(html),
-    // Annotations compare it to the hash they were anchored against.
-    contentHash,
-  }));
-  const tocHtml = buildTocHtml(config, tocChapters, log, about);
-  const tocPage = splicePage(templateHtml, tocHtml, config.title || "Table of Contents");
-  site.files.set(`${prefix}index.html`, insertChapterModuleScripts(tocPage, [], systemVersion, systemFilesBase));
-
-  // currentVersion tells annotations which variant of a multi-version book
-  // they were made in.
-  const bookJsonInfo = {
-    ...config,
-    ...(skillsJson ? { skills: skillsJson } : {}),
-    ...(allVersionNames.length > 1 ? { currentVersion: versionName } : {}),
-  };
-  site.files.set(`${prefix}book.json`, buildBookJson(bookJsonInfo, tocChapters));
+  const tocPageWithScripts = insertChapterModuleScripts(tocPage, [], systemVersion, systemFilesBase);
+  site.files.set(`${prefix}index.html`, pinBookJson(tocPageWithScripts, bookJson));
 
   for (const fileName of listAssessments(book)) {
     const data = JSON.parse(book.read(`assessments/${fileName}`));

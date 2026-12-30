@@ -152,6 +152,29 @@ test("builds the fixture book exactly as the old builder did", async () => {
   assert.equal(site.clips.size, 0, "an availabooks.org build serves no clips itself");
 });
 
+test("every page asks for the book.json it was built with, so a cached older one is never its menu", async () => {
+  const files = readBookFolder(join(fixtures, "book")).files;
+  const build = async (bookFiles) => {
+    const book = new BookFiles(bookFiles);
+    const site = await buildBook({
+      book, config: readConfig(book), slug: "fixture", target: "pages",
+      template: readFileSync(join(fixtures, "template.html"), "utf8"),
+    });
+    const version = (page) => /fetch\('book\.json\?v=([0-9a-f]{12})'\)/.exec(site.files.get(page))?.[1];
+    for (const folder of ["full", "short"]) {
+      const expected = sha1Hex(site.files.get(`${folder}/book.json`)).slice(0, 12);
+      for (const page of ["index.html", "1.html", "2.html"]) assert.equal(version(`${folder}/${page}`), expected);
+    }
+    return version("full/1.html");
+  };
+  const before = await build(files);
+  assert.equal(await build(files), before, "an unchanged book keeps its address");
+  const chapter = [...files.keys()].find((path) => /^chapters\/01.*\.md$/.test(path));
+  const changed = new Map(files);
+  changed.set(chapter, `${files.get(chapter)}\n\n## A new section\n\nText.\n`);
+  assert.notEqual(await build(changed), before, "a new section changes it");
+});
+
 test("a Pages build serves the recorded clips itself", async () => {
   const book = readBookFolder(join(fixtures, "book"));
   const config = readConfig(book);
