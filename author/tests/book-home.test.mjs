@@ -95,7 +95,16 @@ test("whoseWriting: your draft, co-authors' drafts and older branches with new w
   assert.deepEqual(seen.coauthors.map((d) => d.name), ["draft-bob"]);
   assert.equal(seen.older.name, "claude/ch-3");
   assert.equal(whoseWriting(drafts.slice(1), "alice").own, null, "nothing new in your draft");
-  assert.deepEqual(whoseWriting([], null), { mine: null, own: null, coauthors: [], older: null });
+  assert.deepEqual(whoseWriting([], null), { mine: null, own: null, coauthors: [], older: null, others: [] });
+
+  const topic = { name: "draft-mail", aheadBy: 2, files: ["chapters/01-a.md"], savedAt: "2026-12-17T10:00:00Z", authors: ["alice"] };
+  const withTopic = whoseWriting([...drafts, topic], "Alice");
+  assert.deepEqual(withTopic.coauthors.map((d) => d.name), ["draft-bob"], "a draft you wrote isn't a co-author's");
+  assert.deepEqual(withTopic.others.map((d) => d.name), ["draft-mail"]);
+  const noOwn = whoseWriting([topic], "alice");
+  assert.equal(noOwn.older.name, "draft-mail");
+  assert.deepEqual(noOwn.others, [], "the one offered isn't listed twice");
+  assert.deepEqual(othersEditing("chapters/01-a.md", [topic], "alice"), []);
 
   assert.deepEqual(othersEditing("chapters/01-a.md", drafts, "alice"), ["draft-bob"]);
   assert.deepEqual(othersEditing("chapters/02-b.md", drafts, "bob"), [], "your own draft isn't someone else's");

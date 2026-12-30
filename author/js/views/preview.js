@@ -101,13 +101,15 @@ export function createPreviewView(app) {
     const select = $("preview-pick-select");
     let drafts;
     let branches;
+    let merged;
     try {
-      ({ drafts, branches } = await loadDrafts(app.gh(), repo, { fresh }));
+      ({ drafts, branches, merged } = await loadDrafts(app.gh(), repo, { fresh }));
     } catch (err) {
       app.log(`Couldn't list ${repo}'s drafts: ${err.message}`, "err");
       return;
     }
     if (app.repo() !== repo) return;
+    app.drafts.learn(repo, [...drafts, ...merged]);
     const ahead = new Map(drafts.filter((d) => d.aheadBy > 0).map((d) => [d.name, d]));
     const names = draftBranches(branches)
       .map((b) => b.name)
@@ -692,6 +694,7 @@ export function createPreviewView(app) {
         if (app.repo() !== repo || !visible) return;
         // The author's own draft when it has new writing, else an older branch with some; co-authors' drafts are
         // a choice in the list.
+        app.drafts.learn(repo, drafts);
         const writing = whoseWriting(drafts, app.login());
         const draft = writing.own || writing.older;
         newest = draft ? { repo, name: draft.name } : null;

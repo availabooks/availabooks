@@ -2,7 +2,7 @@
 // author's draft and co-authors' drafts with writing the manuscript doesn't
 // have, and the one next step to show. No DOM and no network here, so it can be tested in Node.
 
-import { draftBranchFor, draftOwner } from "./drafts.js";
+import { draftBranchFor, draftOwner, isCoauthorsDraft } from "./drafts.js";
 
 const CHAPTER = /^chapters\/([^/]+)\.md$/i;
 
@@ -52,21 +52,27 @@ export function newestDraft(drafts) {
 /**
  * Whose writing is where (js/drafts.js): the signed-in author's draft, co-authors' drafts with writing the
  * manuscript doesn't have yet, and the newest older branch with new writing (from before drafts, such as one an AI
- * named), which the overview still offers when the author's own draft has nothing new.
- * @param {{ name: string, aheadBy: number, behindBy?: number, files: string[], savedAt: string | null }[]} drafts
+ * named), which the overview still offers when the author's own draft has nothing new. A draft- branch named after
+ * something else, but written by this author, counts as one of those.
+ * @param {{ name: string, aheadBy: number, behindBy?: number, files: string[], savedAt: string | null, authors?: string[] | null }[]} drafts
  * @param {string | null} me - The signed-in GitHub login.
- * @returns {{ mine: string | null, own: object | null, coauthors: object[], older: object | null }}
- *   mine: the author's draft's name (null when signed out); own: its entry when it has new writing.
+ * @returns {{ mine: string | null, own: object | null, coauthors: object[], older: object | null, others: object[] }}
+ *   mine: the author's draft's name (null when signed out); own: its entry when it has new writing;
+ *   others: the author's other draft- branches with new writing, besides the one offered (own, else older).
  */
 export function whoseWriting(drafts, me) {
   const mine = me ? draftBranchFor(me) : null;
   const time = (draft) => (draft.savedAt ? Date.parse(draft.savedAt) : 0);
   const ahead = drafts.filter((d) => d.aheadBy > 0).sort((a, b) => time(b) - time(a));
+  const own = ahead.find((d) => d.name === mine) || null;
+  const theirs = (d) => isCoauthorsDraft(d.name, me, d.authors);
+  const older = ahead.find((d) => d.name !== mine && !theirs(d)) || null;
   return {
     mine,
-    own: ahead.find((d) => d.name === mine) || null,
-    coauthors: ahead.filter((d) => d.name !== mine && draftOwner(d.name)),
-    older: ahead.find((d) => !draftOwner(d.name)) || null,
+    own,
+    coauthors: ahead.filter(theirs),
+    older,
+    others: ahead.filter((d) => draftOwner(d.name) && d.name !== mine && !theirs(d) && d !== (own || older)),
   };
 }
 
@@ -76,8 +82,7 @@ export function whoseWriting(drafts, me) {
  * @returns {string[]} their drafts' branch names
  */
 export function othersEditing(path, drafts, me) {
-  const mine = me ? draftBranchFor(me) : null;
-  return drafts.filter((d) => d.aheadBy > 0 && d.name !== mine && draftOwner(d.name) && d.files.includes(path)).map((d) => d.name);
+  return drafts.filter((d) => d.aheadBy > 0 && isCoauthorsDraft(d.name, me, d.authors) && d.files.includes(path)).map((d) => d.name);
 }
 
 /**

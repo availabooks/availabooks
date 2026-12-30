@@ -2247,6 +2247,44 @@ button.big {
   list-style: none;
 }
 
+.pub-where {
+  margin: 0 0 1.6rem;
+  padding: 0.9rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.pub-where:empty {
+  display: none;
+}
+
+.pub-where > div {
+  display: grid;
+  grid-template-columns: 9.5rem 1fr;
+  gap: 0.1rem 1rem;
+  line-height: 1.5;
+}
+
+.pub-where > div + div {
+  margin-top: 0.45rem;
+}
+
+.pub-where dt {
+  font-weight: 600;
+}
+
+.pub-where dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 34rem) {
+  .pub-where > div {
+    grid-template-columns: 1fr;
+  }
+}
+
 .tl-step {
   position: relative;
   display: flex;
@@ -2348,7 +2386,8 @@ button.big {
 }
 
 .tl-step.locked .tl-body,
-.tl-step.todo .tl-body {
+.tl-step.todo .tl-body,
+.tl-step.theirs .tl-body {
   background: #fafbfc;
 }
 

@@ -13,8 +13,9 @@
 import { MANUSCRIPT_BRANCH, PUBLISHED_BRANCH, SITE_BRANCH } from "../github.js";
 import { buildInfo, publishStagedToCloud, publishToAvailabooks, PublishError, stage } from "../publish.js";
 import { pagesUrl, publishTarget } from "../preview/host.js";
-import { requestApproval, watchLive } from "../live-watch.js";
-import { changedNote, cloudPart, publishTimeline, stagePart } from "../publish-plan.js";
+import { liveCommit, requestApproval, watchLive } from "../live-watch.js";
+import { changedNote, cloudPart, publishTimeline, stagePart, whereItIs } from "../publish-plan.js";
+import { isCoauthorsDraft } from "../drafts.js";
 import { savedAgo } from "../book-home.js";
 import { fixRequest, plainReport, problemsHeading } from "../check-words.js";
 import { aiLink, chosenAi } from "../ai.js";
@@ -28,6 +29,7 @@ import { forgetDrafts } from "./book-home.js";
  * @param {() => ReturnType<import("../vault.js").createVault>} app.vault
  * @param {(text: string, kind?: string) => void} app.log
  * @param {() => string | null} app.repo
+ * @param {() => string | null} app.login - The signed-in GitHub account.
  * @param {() => string | null} app.branch - The branch to publish: the one previewed.
  * @param {() => Promise<object>} app.bundle - gen/instructions.json, for staging (the GitHub Pages workflow).
  * @param {() => boolean} app.isBusy
@@ -39,13 +41,15 @@ import { forgetDrafts } from "./book-home.js";
  */
 export function createPublishView(app) {
   const $ = (id) => document.getElementById(id);
-  let facts = null; // { repo, branch, aheadBy, files, manuscript, staged, stagedUrl, listed, published, cloud, cloudReady, where }
+  let facts = null; // { repo, branch, aheadBy, files, theirs, manuscript, staged, stagedUrl, listed, published, live, cloud, cloudReady, where }
   let stageNotes = { repo: null, warnings: [] }; // the last staging's warnings, shown under its step
   // What's happening now, over what's saved: step id -> { state, text?, parts?, extra?, actions? }.
   let overlay = {};
   let overlayRepo = null;
+  let overlayBranch = null;
   let running = false;
   let stopLiveWatch = () => {};
+  let watching = null; // `${repo} ${site commit}` being watched until it's live
 
   // ----- Pieces --------------------------------------------------------------
 
@@ -93,7 +97,9 @@ export function createPublishView(app) {
     running: "In progress",
     fail: "Stopped",
     locked: "Not yet",
-    todo: "Happens next",
+    todo: "Part of staging",
+    theirs: "Not included",
+    waiting: "Going live",
     current: "Next",
     option: "Optional",
   };
@@ -108,13 +114,13 @@ export function createPublishView(app) {
       if (step.state === "done") {
         extra.push(el("p", "tl-meta", `Staged ${savedAgo(staged.builtAt)}.${stagedUrl ? ` At ${stagedUrl} (a new version takes GitHub Pages a minute or two).` : ""}`));
         if (stageNotes.repo === facts.repo) for (const warning of stageNotes.warnings) extra.push(el("p", "tl-meta", `Note: ${warning}`));
-        if (stagedUrl) actions.push(link("Read the review copy ↗", stagedUrl), copyAddress(stagedUrl));
+        if (stagedUrl) actions.push(link("Read the staged copy ↗", stagedUrl), copyAddress(stagedUrl));
       } else {
         const go = button("Stage", () => runStage(), "primary big");
         go.id = "pub-stage-go";
         go.disabled = busy;
         actions.push(go);
-        if (staged && stagedUrl) actions.push(link("Read the last review copy ↗", stagedUrl));
+        if (staged && stagedUrl) actions.push(link("Read the older staged copy ↗", stagedUrl));
       }
     }
     if (step.id === "publish" && facts.listed) {
@@ -162,7 +168,15 @@ export function createPublishView(app) {
     if (!facts) return;
     const timeline = publishTimeline(facts);
     $("pub-main").removeAttribute("aria-busy");
-    if (!overlay.publish || overlay.publish.state !== "done") $("pub-title").textContent = timeline.title;
+    $("pub-title").textContent = timeline.title;
+    $("pub-where").replaceChildren(
+      ...whereItIs(facts).map(({ id, label, text }) => {
+        const row = el("div");
+        row.dataset.where = id;
+        row.append(el("dt", null, label), el("dd", null, text));
+        return row;
+      }),
+    );
     $("pub-intro").textContent =
       "Staging puts a review copy of your book on GitHub Pages, to read before anything goes live. Publishing then puts exactly that version " +
       (facts.listed
@@ -214,6 +228,7 @@ export function createPublishView(app) {
     $("pub-main").setAttribute("aria-busy", "true");
     $("pub-title").replaceChildren(ghost("ghost-heading"));
     $("pub-intro").replaceChildren(ghostLines(2));
+    $("pub-where").replaceChildren();
     $("pub-timeline").replaceChildren(
       ...Array.from({ length: 3 }, () => {
         const li = el("li", "tl-step ghosted");
@@ -234,12 +249,13 @@ export function createPublishView(app) {
     const vault = app.vault();
     const where = await publishTarget(repo, {});
     const listed = where.target === "availabooks";
-    const [comparison, manuscript, staged, pages, published, cloud, support] = await Promise.all([
+    const [comparison, manuscript, staged, pages, published, live, cloud, support] = await Promise.all([
       branch !== MANUSCRIPT_BRANCH ? gh.compare(repo, MANUSCRIPT_BRANCH, branch) : null,
       gh.headSha(repo, MANUSCRIPT_BRANCH),
       buildInfo(gh, repo, SITE_BRANCH),
       gh.pages(repo).catch(() => undefined),
       listed ? buildInfo(gh, repo, PUBLISHED_BRANCH) : null,
+      listed ? liveCommit(where.slug) : null,
       !listed && vault.connected
         ? vault.loadBookSite(repo).catch((err) => {
             app.log(`Couldn't read where ${repo} is published in your cloud: ${err.message}`, "err");
@@ -248,9 +264,11 @@ export function createPublishView(app) {
         : null,
       listed ? { state: "ready" } : vault.websiteSupport(),
     ]);
+    if (comparison) app.drafts.learn(repo, [{ name: branch, authors: comparison.authors }]);
     return {
       repo,
       branch,
+      theirs: isCoauthorsDraft(branch, app.login(), comparison?.authors),
       label: app.drafts.named(branch),
       aheadBy: comparison?.aheadBy || 0,
       files: comparison?.files || [],
@@ -260,6 +278,7 @@ export function createPublishView(app) {
       stagedUrl: pages === null ? null : pagesUrl(repo),
       listed,
       published,
+      live,
       cloud,
       cloudReady: support.state,
       where,
@@ -273,7 +292,12 @@ export function createPublishView(app) {
     if (overlayRepo !== repo) {
       overlay = {};
       overlayRepo = repo;
+    } else if (overlayBranch !== branch && !running) {
+      // What stopped was about the other branch.
+      delete overlay.stage;
+      delete overlay.merge;
     }
+    if (!running) overlayBranch = branch;
     if (!facts || facts.repo !== repo) showLoading();
     try {
       const loaded = await load(repo, branch);
@@ -282,14 +306,39 @@ export function createPublishView(app) {
       if (app.branch() !== branch) return refresh();
       facts = loaded;
       render();
+      watchGoingLive();
     } catch (err) {
       if (app.repo() !== repo) return;
       app.log(`Couldn't find out where ${repo} stands: ${err.message}`, "err");
       $("pub-main").removeAttribute("aria-busy");
       $("pub-title").textContent = "Couldn't load this book";
       $("pub-intro").textContent = err.message;
+      $("pub-where").replaceChildren();
       $("pub-timeline").replaceChildren(button("Try again", () => refresh(), "link-btn"));
     }
+  }
+
+  /** Published but not up yet, such as after the page was closed and opened again: says so when it's live. */
+  function watchGoingLive() {
+    if (overlay.publish || publishTimeline(facts).steps.at(-1).state !== "waiting") return;
+    const { repo, staged, where } = facts;
+    const key = `${repo} ${staged.sha}`;
+    if (watching === key) return;
+    stopLiveWatch();
+    watching = key;
+    stopLiveWatch = watchLive({
+      slug: where.slug,
+      siteCommit: staged.sha,
+      onLive: () => {
+        watching = null;
+        app.log(`${repo} is live at ${where.url}.`, "ok");
+        if (app.repo() === repo) refresh();
+      },
+      onGiveUp: () => {
+        watching = null;
+        app.log(`${repo} isn't live on availabooks.org after 45 minutes. If it still isn't there later, ask AvailaBooks to look at the Deploy availabooks.org workflow.`, "err");
+      },
+    });
   }
 
   /** Connects the cloud again with the "websites" scope; the hub's window opens from this click. */
@@ -345,6 +394,7 @@ export function createPublishView(app) {
     const merge = publishTimeline(facts).steps.find((s) => s.id === "merge")?.state === "todo";
     running = true;
     stopLiveWatch();
+    watching = null;
     delete overlay.publish; // a new version: publishing comes after
     app.busy(true);
     $("pub-copied").textContent = "";
@@ -481,6 +531,7 @@ export function createPublishView(app) {
     const { repo } = facts;
     running = true;
     stopLiveWatch();
+    watching = null;
     app.busy(true);
     $("pub-copied").textContent = "";
     const parts = [part("availabooks.org takes this version", "doing"), part("availabooks.org puts it up", "todo")];
@@ -503,11 +554,9 @@ export function createPublishView(app) {
         onLive: () => {
           app.log(`${repo} is live at ${result.url}.`, "ok");
           if (overlayRepo !== repo) return;
-          parts[1] = { ...parts[1], state: "done", note: "" };
-          show("done", "Your book is live on availabooks.org too. Readers there have this version.", {
-            extra: [el("p", "tl-meta", `At ${result.url}`)],
-            actions: [link("View it on availabooks.org ↗", result.url), copyAddress(result.url)],
-          });
+          // Loaded again, so the whole screen says it's published.
+          delete overlay.publish;
+          if (app.repo() === repo) refresh();
         },
         onGiveUp: () => {
           app.log(`${repo} isn't live on availabooks.org after 45 minutes. If it still isn't there later, ask AvailaBooks to look at the Deploy availabooks.org workflow.`, "err");
@@ -525,6 +574,7 @@ export function createPublishView(app) {
     } finally {
       running = false;
       app.busy(false);
+      if (app.repo() === repo) await refresh();
     }
   }
 

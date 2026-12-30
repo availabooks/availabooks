@@ -29,6 +29,20 @@ export async function requestApproval(repository, commit, fetchImpl = fetch) {
   }
 }
 
+/**
+ * The build availabooks.org is serving of a book: its site commit, null when it has none, undefined when
+ * availabooks.org couldn't be asked.
+ */
+export async function liveCommit(slug, fetchImpl = fetch) {
+  try {
+    const response = await fetchImpl(DEPLOY_JSON, { cache: "no-store" });
+    if (!response.ok) return undefined;
+    return (await response.json())?.books?.[slug]?.published || null;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Whether availabooks.org's deploy.json shows this book at this published commit. */
 export function isLive(deploy, slug, siteCommit) {
   return deploy?.books?.[slug]?.published === siteCommit;
