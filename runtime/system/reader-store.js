@@ -38,6 +38,8 @@
 //     readerStore.locked                        files locked (encrypted) in the browser, or null where the reader's
 //                                               storage can't lock (Teather, signed out):
 //       .open                                   whether this browser has the key
+//       .canStart                               whether to offer locking to a reader who has nothing locked: not on a
+//                                               shared computer, nor with an SDK that can sign them out when they unlock
 //       .unlock()                               from a click: opens the cloud's pop-up, which hands over the key
 //       .files.get/put/remove                   as files, but locked before saving; code "locked" without the key,
 //                                               "decrypt_failed" for a file another key locked
@@ -477,6 +479,11 @@
                 get open() {
                     return withKey() !== null
                 },
+                // The SDK that brought `offers` is the first whose other tabs follow a new connection. Before it, a tab
+                // left with the replaced token deleted the new one.
+                get canStart() {
+                    return Boolean(cloud.connected && !cloud.sharedComputer && cloud.offers)
+                },
                 // connect() opens its pop-up at once, or the browser would block it
                 unlock() {
                     const client = new UseMyCloud({ scopes, encrypt: true, notices: false })
@@ -730,6 +737,9 @@
             return {
                 get open() {
                     return locked.open
+                },
+                get canStart() {
+                    return locked.canStart
                 },
                 unlock: () => locked.unlock(),
                 files: {

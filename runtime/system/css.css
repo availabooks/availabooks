@@ -2046,6 +2046,29 @@ margin: 0.5rem 0 0;
 color: #b91c1c;
 font-size: 0.85rem;
 }
+/* Locking notes: what it means, before the reader does it. */
+.ab-lock p,
+.ab-lock li,
+.ab-lock-sure {
+font-size: 0.85rem;
+}
+.ab-lock ul {
+margin: 0.5rem 0;
+padding-left: 1.2rem;
+}
+.ab-lock-warning {
+font-weight: 600;
+}
+.ab-lock-sure {
+display: flex;
+gap: 0.5rem;
+align-items: baseline;
+margin-top: 0.75rem;
+}
+.ab-actions button:disabled {
+opacity: 0.55;
+cursor: default;
+}
 /* After a first note: offer to keep notes in the reader's Google Drive. */
 .ab-drive-offer {
 position: fixed;

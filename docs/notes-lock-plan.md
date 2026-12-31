@@ -1,7 +1,8 @@
 # Plan: locking readers' notes in their own clouds
 
-Status: **agreed (31 Dec 2026).** Release 1 is written on the branch `notes-locked-reading`, not yet live. Nothing
-locks notes yet, and no reader's notes have been touched.
+Status: **agreed (31 Dec 2026).** Release 1 went live on 31 Dec 2026, so release 2 can go live from
+**30 Jan 2027**, once useMyCloud's hub and SDK are released. Release 2 is written on the branch `notes-lock-offer`.
+Nothing locks notes yet, and no reader's notes have been touched.
 
 ## In short
 
@@ -75,7 +76,9 @@ The reader store holds two connections to the same cloud: one with `encrypt`, an
   pop-up, where they use their Cloud Key. A cloud that has never locked anything asks for the 12 recovery words once.
 - **Another device, after locking:** it sees `notes-locked/` and asks the reader to unlock. Until they do, it says the
   notes are locked, never that there are none, and doesn't accept new ones.
-- **A shared computer:** the key lasts only as long as that tab's connection.
+- **A shared computer:** the key lasts only as long as that tab's connection. Locking isn't offered there.
+- **An SDK from before the fix for problem 2:** locking isn't offered. The reader checks for `cloud.offers`, which came
+  in the same release.
 - **A cloud too old to lock:** the reader is told to update it, and notes stay as they are.
 
 ### Converting
@@ -126,7 +129,8 @@ in the notes file's fields, one value for each chapter, the same for every reade
 | 1 | useMyCloud | Release the hub and SDK, with the fixes for problem 2 and for the last-changed time sent with offered notes (both merged). This has to be out before step 4. | Yes |
 | 2 | Reader, release 1 | Fix problem 3. Read, write and merge locked notes, and unlock them. Say which chapters' files are damaged. It never starts locking: it only acts where `notes-locked/` exists already. | Yes |
 | 3 | | Wait at least 30 days. | |
-| 4 | Reader, release 2 | Add "Lock your notes", which creates `notes-locked/`. Release 1's code then does the conversion. | Go back to release 1, which still reads locked notes. Never go back further. |
+| 4 | Reader, release 2 | Add "Lock your notes", which creates `notes-locked/`. Release 1's code then does the conversion. It goes live as a trial: only a page opened with `?try=lock-notes` offers it. | Go back to release 1, which still reads locked notes. Never go back further. |
+| 4b | Reader | After the trial, change `LOCK_OFFER` in `annotations.js` from "trial" to "everyone". | Stops the offer. Notes already locked stay locked. |
 | 5 | Reader, release 3 | Keep and offer `pac-notes`. | Yes: withdraw the offer |
 
 The reader loads the SDK from usemycloud.org, so it needs no new copy in this repo. Browsers may keep the old SDK for
@@ -159,4 +163,8 @@ Also say, close by:
 - Only notes are locked. Learning progress isn't yet.
 - Text sent to the AI tutor isn't locked while the AI is answering.
 - Cloudflare may keep older, unlocked versions in its own database history for a while after conversion.
-- A saved notes file isn't locked.
+- A saved notes file isn't locked, and holds one book's notes.
+- Locking can't be turned off later. (Nothing turns it off yet; the notes file is the way out.)
+- Whoever hosts the cloud can still see which books and chapters have notes, and when they changed.
+
+The reader ticks a box saying they have their Cloud Key or words before the button works.

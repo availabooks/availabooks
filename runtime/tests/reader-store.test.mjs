@@ -136,6 +136,8 @@ function fakeUseMyCloud(server) {
       this.scopes = scopes;
       this.encrypt = encrypt;
       this.token = server.token;
+      this.sharedComputer = server.shared === true;
+      if (server.newSdk) this.offers = {};
       this.chats = [];
       const cloud = this;
       const count = () => {
@@ -530,6 +532,14 @@ describe("reader store: what differs between providers", () => {
     assert.equal(again.store.locked.open, true);
     await again.store.signOut();
     assert.equal(again.store.locked, null);
+  });
+
+  it("useMyCloud offers locking only with an SDK other tabs can follow, and not on a shared computer", async () => {
+    for (const [options, expected] of [[{}, false], [{ newSdk: true }, true], [{ newSdk: true, shared: true }, false]]) {
+      const page = openPage({ provider: "usemycloud", server: Object.assign(hubServer(), options) });
+      await page.store.signIn("usemycloud", { hub: "ada" });
+      assert.equal(page.store.locked.canStart, expected, JSON.stringify(options));
+    }
   });
 
   it("Teather has no locked files", async () => {

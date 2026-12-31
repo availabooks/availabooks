@@ -32,7 +32,7 @@ function cloud() {
 }
 
 /** A page. `step(op, path)` runs before and after every request, and may throw or change the cloud. */
-function open(server, { source = CURRENT, key = true, step = () => {}, user = { id: "usemycloud:ada" } } = {}) {
+function open(server, { source = CURRENT, key = true, canStart = true, unlock = async () => {}, step = () => {}, user = { id: "usemycloud:ada" } } = {}) {
   const page = loadSystemFiles([], { globals: { crypto: globalThis.crypto, console: { ...console, warn() {} } } });
   const request = async (op, p, run) => {
     await step(op, p, "before");
@@ -70,7 +70,8 @@ function open(server, { source = CURRENT, key = true, step = () => {}, user = { 
     files: access(false),
     locked: {
       get open() { return page.key; },
-      unlock: async () => { page.key = true; },
+      canStart,
+      unlock: async () => { await unlock(); page.key = true; },
       files: {
         get: withKey(locked.get),
         put: withKey(locked.put),
@@ -78,6 +79,7 @@ function open(server, { source = CURRENT, key = true, step = () => {}, user = { 
         all: (prefix) => request("list", prefix, () => server.paths(prefix).map((p) => ({ path: p, version: server.files.get(p).version, size: server.files.get(p).text.length }))),
       },
     },
+    whenWritten: async () => {},
     onAuthChange(fn) { page.signedInAs = (next) => { page.window.readerStore.user = next; fn(next); }; },
   };
   page.run(source);
@@ -119,8 +121,122 @@ async function withNotes(server = cloud(), source = CURRENT) {
   return { server, page, first, second, made, all: await shown(server) };
 }
 
+/** Waits for a page's background moves to end. */
+async function moved(page) {
+  for (let i = 0; i < 3000 && page.notes.lockStatus().moving; i++) await new Promise((r) => setImmediate(r));
+  return plain(page.notes.lockStatus());
+}
+
+describe("locking, when the reader asks", () => {
+  it("gets the key, moves every note, and says how it went", async () => {
+    const { server, all } = await withNotes();
+    const page = open(server, { key: false });
+    await page.notes.listSets(BOOK);
+    assert.deepEqual(plain(page.notes.lockStatus()), { canLock: true, locked: false, left: 0, moving: false, stopped: null });
+    let told = 0;
+    page.notes.onMoving(() => { told++; });
+    await page.notes.lock();
+    assert.equal(page.notes.lockStatus().locked, true);
+    assert.deepEqual(await moved(page), { canLock: false, locked: true, left: 0, moving: false, stopped: null });
+    assert.ok(told > 3);
+    assert.deepEqual(await settled(server), []);
+    assert.deepEqual(await shown(server), all);
+    // from here every page keeps them there, without being asked
+    assert.equal((await open(server).notes.listSets(BOOK)).length, 2);
+  });
+
+  it("works for a reader with no notes yet", async () => {
+    const server = cloud();
+    const page = open(server);
+    await page.notes.lock();
+    const set = await page.notes.createSet({ bookSlug: BOOK, title: "First" });
+    await page.notes.createAnnotation(note(set, "1", "one"));
+    assert.deepEqual(server.paths("notes/"), []);
+    assert.deepEqual(await shown(server), ["First/1/one/green"]);
+  });
+
+  it("changes nothing if the key isn't given, can't be used here, or doesn't open what it locked", async () => {
+    const { server, all } = await withNotes();
+    const before = plain([...server.files]);
+    await assert.rejects(open(server, { key: false, unlock: async () => { throw coded("cancelled"); } }).notes.lock(), { code: "cancelled" });
+    await assert.rejects(open(server, { canStart: false }).notes.lock(), { code: "cannot_lock" });
+    const step = (op, p, when) => {
+      if (op === "put" && when === "after" && p === "notes-locked/sets.json") server.files.get(p).locked = "other key";
+    };
+    await assert.rejects(open(server, { step }).notes.lock(), { code: "decrypt_failed" });
+    assert.deepEqual(plain([...server.files]), before);
+    assert.deepEqual(await shown(server), all);
+  });
+
+  it("loses nothing wherever it is stopped", async () => {
+    let stops = 0;
+    for (let at = 1; ; at++) {
+      const { server, all } = await withNotes();
+      let count = 0;
+      let dead = false;
+      const page = open(server, { step() {
+        if (dead || ++count === at) {
+          dead = true;
+          throw coded("network");
+        }
+      } });
+      await page.notes.lock().catch(() => {});
+      await moved(page);
+      if (!dead) break;
+      stops++;
+      assert.deepEqual(await shown(server), all, `stopped at step ${at}`);
+      await settled(server, 60);
+      assert.deepEqual(await shown(server), all, `carried on after step ${at}`);
+    }
+    assert.ok(stops > 60, `only ${stops} steps`);
+  });
+
+  it("two devices can start at the same moment", async () => {
+    for (let round = 0; round < 20; round++) {
+      const { server, all } = await withNotes();
+      const step = () => new Promise((r) => (Math.random() < 0.5 ? setImmediate(r) : r()));
+      const pages = [open(server, { step }), open(server, { step })];
+      await Promise.all(pages.map((page) => page.notes.lock()));
+      await Promise.all(pages.map(moved));
+      assert.deepEqual(await settled(server), []);
+      assert.deepEqual(await shown(server), all, `round ${round}`);
+    }
+  });
+
+  it("says why it stopped, and carries on when asked", async () => {
+    const { server, all } = await withNotes();
+    let full = true;
+    const step = (op, p, when) => {
+      if (full && op === "put" && when === "before" && p.includes("chapter-") && p.startsWith("notes-locked/")) throw coded("files_full");
+    };
+    const page = open(server, { step });
+    await page.notes.lock();
+    const stuck = await moved(page);
+    assert.equal(stuck.stopped, "files_full");
+    assert.ok(stuck.left >= 4);
+    assert.deepEqual(await shown(server, { step }), all);
+    full = false;
+    await page.notes.keepLocking();
+    assert.deepEqual(await moved(page), { canLock: false, locked: true, left: 0, moving: false, stopped: null });
+    assert.deepEqual(await shown(server), all);
+  });
+
+  it("a list of sets that can't be opened stops everything, and is left as it is", async () => {
+    for (const folder of ["notes", "notes-locked"]) {
+      const { server, first } = await withNotes();
+      if (folder === "notes-locked") server.write("notes-locked/sets.json", "x", "other key");
+      else Object.assign(server.files.get("notes/sets.json"), { locked: "not JSON" });
+      const before = plain([...server.files]);
+      const page = open(server);
+      await assert.rejects(page.notes.listSets(BOOK), { code: "unreadable" });
+      await assert.rejects(page.notes.createAnnotation(note(first, "1", "new")), { code: "unreadable" });
+      assert.deepEqual(plain([...server.files]), before);
+    }
+  });
+});
+
 describe("notes that aren't locked", () => {
-  it("stay where they are: this version never starts locking", async () => {
+  it("stay where they are until the reader asks", async () => {
     const { server, all } = await withNotes();
     assert.equal(all.length, 5);
     await settled(server, 5);
