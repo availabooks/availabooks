@@ -34,6 +34,7 @@
         chapterHash: null,
         version: "",
         user: null,
+        locked: false,          // the reader's notes are locked and this browser has no key yet
         sets: [],
         annotations: [],
         authors: {},            // user id -> { userId, displayName, avatarSrc }
@@ -355,7 +356,21 @@
     }
 
     async function reload() {
-        state.sets = await notes().listSets(state.slug)
+        try {
+            state.sets = await notes().listSets(state.slug)
+            state.locked = false
+        } catch (error) {
+            if (!error || error.code !== "locked") { throw error }
+            // locked on another device, and this browser has no key yet: say so, never that there are none
+            state.locked = true
+            state.sets = []
+            state.annotations = []
+            state.placed.clear()
+            paint()
+            renderMenu()
+            renderPanelIfOpen()
+            return
+        }
         await keepChosenSet()
         const ids = visibleSetIds()
         state.annotations = ids.length === 0
@@ -669,6 +684,8 @@
         if (error && error.code === "signed_out") { return "Sign in to keep highlights and notes." }
         if (error && error.code === "not_found") { return "That note set isn't there any more. Reload the page and try again." }
         if (error && error.code === "conflict") { return "Your notes changed on another device. Reload the page and try again." }
+        if (error && error.code === "locked") { return "Your notes are locked. Open the Notes panel and unlock them, then try again." }
+        if (error && error.code === "note_gone") { return "That note isn't there any more. It may have been deleted or moved on another device." }
         if (error && error.code === "damaged") { return "That wasn't saved: the file holding this chapter's notes is damaged. The file was left unchanged." }
         return "Could not save that. Check your connection and try again."
     }
@@ -1211,8 +1228,17 @@
             element("h2", { text: "Notes", tabindex: "-1" }),
             element("button", { type: "button", class: "material-symbols-outlined", "aria-label": "Close notes", text: "close", onclick: closePanel }),
         ]))
+        if (state.locked) {
+            panel.appendChild(unlockTools())
+            if (view.draft) { panel.appendChild(draftCard(view.draft)) }
+            if (hadFocus) { panel.querySelector(".ab-panel-head h2")?.focus() }
+            return
+        }
         if (view.draft) {
             panel.appendChild(draftCard(view.draft))
+        }
+        if (notes().damagedChapters(state.slug).includes(state.chapterId)) {
+            panel.appendChild(element("p", { class: "ab-error", text: "A file holding notes for this chapter is damaged, so some of your notes can't be shown. The file was left unchanged." }))
         }
         for (const id of view.focus || []) {
             const annotation = annotationById(id)
@@ -1262,6 +1288,40 @@
         if (hadFocus && !panel.contains(document.activeElement)) {
             panel.querySelector(".ab-panel-head h2")?.focus()
         }
+    }
+
+    // ---- locked notes (docs/notes-lock-plan.md) ----
+
+    function unlockTools() {
+        const said = element("p", { class: "ab-error", role: "alert", hidden: "" })
+        const button = element("button", { type: "button", text: "Unlock my notes" })
+        button.addEventListener("click", async () => {
+            button.disabled = true
+            said.hidden = true
+            try {
+                await notes().unlock()      // opens the cloud's window, so nothing may wait before it
+                const typed = panel.querySelector("textarea")?.value
+                await reload()
+                const box = panel.querySelector("textarea")
+                if (typed && box) { box.value = typed }
+            } catch (error) {
+                console.warn("annotations:", error)
+                button.disabled = false
+                said.textContent = {
+                    popup_blocked: "Your browser blocked the window. Allow pop-ups for this site and try again.",
+                    encryption_unavailable: "Your cloud couldn't give this browser the key. Update your cloud, then try again.",
+                    denied: "Your notes are still locked, because this site wasn't allowed.",
+                    cancelled: "Your notes are still locked, because the window was closed.",
+                }[error && error.code] || "Couldn't unlock your notes. Check your connection and try again."
+                said.hidden = false
+            }
+        })
+        return element("div", { class: "ab-unlock" }, [
+            element("h3", { text: "Your notes are locked" }),
+            element("p", { class: "ab-hint", text: "They are safe in your cloud. Unlock them once in this browser to see them and add more. You'll need your Cloud Key or your recovery words." }),
+            element("div", { class: "ab-actions" }, [button]),
+            said,
+        ])
     }
 
     // ---- note sets in the panel: which show, and where new notes go ----
@@ -1388,7 +1448,7 @@
                 state.sets.length > 0 ? element("button", {
                     type: "button",
                     text: "Save a notes file",
-                    onclick: () => saveNotesFile().catch(reportError),
+                    onclick: () => saveNotesFile().then(sayAboutFile).catch(reportError),
                 }) : null,
                 element("button", { type: "button", text: "Add notes from a file", onclick: () => picker.click() }),
             ]),
@@ -1397,11 +1457,19 @@
         ])
     }
 
+    /** Returns what to tell the reader about it, if anything. */
     async function saveNotesFile() {
         const text = await notes().exportBook({ bookSlug: state.slug, bookVersion: state.version, chapters: globals.bookInfo.chapters })
         const url = URL.createObjectURL(new Blob([text], { type: "application/json" }))
         element("a", { href: url, download: `${state.slug}-notes.json` }).click()
         setTimeout(() => URL.revokeObjectURL(url), 10000)
+        const missing = notes().damagedChapters(state.slug)
+        if (missing.length === 0) { return "" }
+        const names = missing.map((id) => {
+            const chapter = (globals.bookInfo.chapters || []).find((entry) => String(entry.id) === id)
+            return chapter ? [chapter.label, chapter.text].filter(Boolean).join(": ") : id
+        })
+        return `Saved, but some notes are missing from the file, because the files holding them are damaged: ${names.join("; ")}.`
     }
 
     /** Adds the file's notes and shows them. Returns what to tell the reader. */
@@ -1443,7 +1511,7 @@
             element("h6", { text: "Notes and highlights" }),
             element("label", { class: "ab-row" }, [showBox, element("span", { text: " Show notes and highlights" })]),
             element("div", { class: "ab-actions" }, [
-                element("button", { type: "button", text: "Notes panel", onclick: () => { hideMenuIfOpen(); openPanel({}) } }),
+                element("button", { type: "button", text: state.locked ? "Unlock my notes" : "Notes panel", onclick: () => { hideMenuIfOpen(); openPanel({}) } }),
             ]),
         )
         renderSearchScope(searchDiv)
@@ -1554,6 +1622,8 @@
             initial: () => ({ show: true, hidden: [], writeTo: null }),
             merge: "newest",
         })
+        // not while the reader is writing in the panel: drawing it again would clear what they typed
+        notes().onDamage(() => { if (!panel || !panel.querySelector("textarea")) { renderPanelIfOpen() } })
         const user = await globals.userReady
         state.user = user && user.id ? user : null
         bindSelection()
@@ -1566,6 +1636,7 @@
                     reload().catch((error) => console.warn("annotations: could not load notes", error))
                     return
                 }
+                state.locked = false
                 state.sets = []
                 state.annotations = []
                 state.placed.clear()
