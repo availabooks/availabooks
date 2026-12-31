@@ -85,6 +85,52 @@ const newNote = (setId, extra = {}) => ({
 });
 
 describe("notesStore", () => {
+  describe("a chapter file it can't read", () => {
+    const damage = {
+      "isn't JSON": (file) => Object.defineProperty(file, "data", { get() { throw new SyntaxError("Unexpected token"); } }),
+      "belongs to another set": (file) => { file.data = { ...file.data, setId: "someone-else" }; },
+      "has no list of notes": (file) => { file.data = { ...file.data, annotations: "gone" }; },
+      "is empty JSON": (file) => { file.data = null; },
+    };
+    for (const [how, breakIt] of Object.entries(damage)) {
+      it(`is never saved over or removed when it ${how}`, async () => {
+        const { notes, files } = load();
+        const set = await notes.createSet({ bookSlug: "interpretation", title: "My notes" });
+        const old = await notes.createAnnotation(newNote(set.id));
+        const other = await notes.createAnnotation(newNote(set.id, { chapterId: "4" }));
+        const p = `notes/interpretation/${set.id}/chapter-3.json`;
+        breakIt(files.files.get(p));
+        const before = files.files.get(p);
+        files.writes.length = 0;
+
+        assert.deepEqual(plain(await notes.listAnnotations({ bookSlug: "interpretation", chapterId: "3", setIds: [set.id] })), []);
+        await assert.rejects(notes.createAnnotation(newNote(set.id)), { code: "damaged" });
+        await assert.rejects(notes.editAnnotation(old, { body: "new" }), { code: "damaged" });
+        await assert.rejects(notes.removeAnnotation(old), { code: "damaged" });
+        await assert.rejects(notes.reanchor(other, { anchor: ANCHOR, quote: "x", chapterId: "3" }), { code: "damaged" });
+        assert.equal(files.files.get(p), before);
+        assert.deepEqual(files.writes, []);
+
+        // other chapters carry on, and the note that couldn't move is still where it was
+        await notes.createAnnotation(newNote(set.id, { chapterId: "4" }));
+        assert.equal((await notes.listAnnotations({ bookSlug: "interpretation", chapterId: "4", setIds: [set.id] })).length, 2);
+      });
+    }
+
+    it("keeps entries it doesn't understand when it saves or removes the others", async () => {
+      const { notes, files } = load();
+      const set = await notes.createSet({ bookSlug: "interpretation", title: "My notes" });
+      const note = await notes.createAnnotation(newNote(set.id));
+      const p = `notes/interpretation/${set.id}/chapter-3.json`;
+      const drawing = { id: "d1", kind: "drawing", strokes: [1, 2] };
+      files.files.get(p).data.annotations.push(drawing);
+      await notes.editAnnotation(note, { body: "hi" });
+      assert.deepEqual(files.files.get(p).data.annotations.map((e) => e.id), [note.id, "d1"]);
+      await notes.removeAnnotation(note);
+      assert.deepEqual(files.files.get(p).data.annotations, [drawing]);
+    });
+  });
+
   it("refuses everything when nobody is signed in", async () => {
     const { notes } = load({ user: null });
     await assert.rejects(notes.listSets("interpretation"), { code: "signed_out" });
