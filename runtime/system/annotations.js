@@ -669,6 +669,7 @@
         if (error && error.code === "signed_out") { return "Sign in to keep highlights and notes." }
         if (error && error.code === "not_found") { return "That note set isn't there any more. Reload the page and try again." }
         if (error && error.code === "conflict") { return "Your notes changed on another device. Reload the page and try again." }
+        if (error && error.code === "damaged") { return "That wasn't saved: the file holding this chapter's notes is damaged. The file was left unchanged." }
         return "Could not save that. Check your connection and try again."
     }
 

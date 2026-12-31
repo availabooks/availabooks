@@ -220,20 +220,26 @@
             typeof e.color === "string" && e.anchor && typeof e.anchor === "object"
     }
 
+    /**
+     * One chapter file's notes, or null if there is no file. A file that can't be read as this set's notes shows
+     * none, so the rest of the page still works, but it is marked `damaged` and never saved over (updateChapter):
+     * the notes in it may still be recoverable. `others` are entries this version doesn't understand, kept as they are.
+     */
     async function readChapter(path, setId) {
+        const damaged = { entries: [], others: [], version: undefined, chapterId: null, damaged: true }
         let got
         try {
             got = await store().files.get(path)
         } catch (error) {
-            // a file someone broke by hand reads as empty rather than failing the page
-            if (error instanceof SyntaxError) return { entries: [], version: undefined, chapterId: null }
+            if (error && error.name === "SyntaxError") return damaged      // not JSON
             throw error
         }
         if (!got) return null
         const data = got.data || {}
-        if (data.setId !== setId) return { entries: [], version: got.version, chapterId: null }
+        if (data.setId !== setId || !Array.isArray(data.annotations)) return damaged
         return {
-            entries: Array.isArray(data.annotations) ? data.annotations.filter(validEntry) : [],
+            entries: data.annotations.filter(validEntry),
+            others: data.annotations.filter((e) => !validEntry(e)),
             version: got.version,
             chapterId: typeof data.chapterId === "string" ? data.chapterId : null,
         }
@@ -281,7 +287,8 @@
         const path = paths.chapter(bookSlug, set.id, chapterId)
         for (let attempt = 0; ; attempt++) {
             const current = await readChapter(path, set.id)
-            const next = change(current ? [...current.entries] : [])
+            if (current && current.damaged) throw fail("damaged", "This chapter's notes file can't be read, so it wasn't changed.")
+            const next = [...change(current ? [...current.entries] : []), ...(current ? current.others : [])]
             try {
                 if (next.length === 0) {
                     if (current) await files.remove(path)
