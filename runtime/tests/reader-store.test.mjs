@@ -131,9 +131,11 @@ function hubServer({ ai = true } = {}) {
 /** usemycloud.js's public API over `server`. */
 function fakeUseMyCloud(server) {
   return class UseMyCloud extends EventTarget {
-    constructor({ scopes }) {
+    constructor({ scopes, encrypt = false }) {
       super();
       this.scopes = scopes;
+      this.encrypt = encrypt;
+      this.token = server.token;
       this.chats = [];
       const cloud = this;
       const count = () => {
@@ -170,6 +172,7 @@ function fakeUseMyCloud(server) {
           count();
           const f = server.files.get(path);
           if (!f) throw new CodedError("not_found", 404);
+          if (f.locked && !cloud.encrypt) return new Blob([`UMCE1${f.body}`]);
           return new Blob([f.body]);
         },
         async upload(path, body, opts = {}) {
@@ -177,7 +180,7 @@ function fakeUseMyCloud(server) {
           const f = server.files.get(path);
           if (opts.ifNoneMatch === "*" && f) throw new CodedError("precondition_failed", 412);
           if (opts.ifMatch && (!f || f.etag !== opts.ifMatch)) throw new CodedError("precondition_failed", 412);
-          const next = { body, etag: `e${++server.etag}` };
+          const next = { body, etag: `e${++server.etag}`, locked: cloud.encrypt };
           server.files.set(path, next);
           return { path, size: body.length, etag: next.etag };
         },
@@ -195,7 +198,10 @@ function fakeUseMyCloud(server) {
       };
     }
     get connected() {
-      return server.connected;
+      return server.connected && (!this.encrypt || server.keyInBrowser === true);
+    }
+    get encrypted() {
+      return this.encrypt && this.connected;
     }
     get hub() {
       return server.connected ? "https://cloud-hub.ada.workers.dev" : null;
@@ -204,8 +210,11 @@ function fakeUseMyCloud(server) {
       return server.connected ? this.scopes.filter((s) => s !== "ai" || server.ai) : [];
     }
     async connect(hub) {
+      if (server.connectFails) throw new CodedError(server.connectFails);
       server.connected = true;
       server.connectedWith = hub;
+      server.keyInBrowser = this.encrypt;
+      server.token = this.token = `t${++server.keyCount}`;
       this.dispatchEvent(new Event("change"));
       return { hub: this.hub, scopes: this.grantedScopes };
     }
@@ -481,6 +490,52 @@ describe("reader store: what differs between providers", () => {
     const other = openPage({ provider: "usemycloud", server: closed });
     await assert.rejects(other.store.signIn("usemycloud", { setupInto: slot }), { code: "setup_cancelled" });
     assert.equal(other.store.provider, null);
+  });
+
+  it("useMyCloud locks only what is saved through `locked`, once this browser has the key", async () => {
+    const server = hubServer();
+    const page = openPage({ provider: "usemycloud", server });
+    assert.equal(page.store.locked, null);
+    await page.store.signIn("usemycloud", { hub: "ada" });
+    const seen = [];
+    page.store.onAuthChange((user) => seen.push(user));
+
+    await page.store.files.put("notes/a.json", { a: 1 });
+    assert.equal(page.store.locked.open, false);
+    await assert.rejects(page.store.locked.files.put("notes-locked/a.json", { a: 1 }), { code: "locked" });
+    await assert.rejects(page.store.locked.files.get("notes-locked/a.json"), { code: "locked" });
+    assert.equal(server.files.size, 1);
+
+    server.connectFails = "cancelled";
+    await assert.rejects(page.store.locked.unlock(), { code: "cancelled" });
+    assert.equal(page.store.locked.open, false);
+    assert.equal(page.store.user.provider, "usemycloud");
+    delete server.connectFails;
+
+    await page.store.locked.unlock();
+    assert.equal(server.connectedWith, "https://cloud-hub.ada.workers.dev");
+    assert.equal(page.store.locked.open, true);
+    await page.store.locked.files.put("notes-locked/a.json", { a: 2 });
+    await page.store.files.put("notes/b.json", { b: 1 });
+    await page.store.state.setMany([{ key: "k", value: 1, ifMatch: null }]);
+    assert.deepEqual([...server.files].map(([p, f]) => [p, f.locked]), [["notes/a.json", false], ["notes-locked/a.json", true], ["notes/b.json", false]]);
+    assert.deepEqual(plain((await page.store.locked.files.get("notes-locked/a.json")).data), { a: 2 });
+    await assert.rejects(page.store.files.get("notes-locked/a.json"), { name: "SyntaxError" });
+    assert.deepEqual(plain(await page.store.locked.files.all("notes")).map((f) => [f.path, f.size]), [["notes/a.json", 7], ["notes-locked/a.json", 7], ["notes/b.json", 7]]);
+    assert.deepEqual(seen, [], "unlocking isn't a sign-in or sign-out");
+
+    // a reload in the same browser has the key; signing out drops it
+    const again = openPage({ provider: "usemycloud", server, storage: page.storage });
+    await again.store.ready;
+    assert.equal(again.store.locked.open, true);
+    await again.store.signOut();
+    assert.equal(again.store.locked, null);
+  });
+
+  it("Teather has no locked files", async () => {
+    const page = openPage({ provider: "teather", server: teatherServer() });
+    await page.store.signIn("teather");
+    assert.equal(page.store.locked, null);
   });
 
   it("useMyCloud reports a state write over a newer copy as a conflict, with that copy", async () => {

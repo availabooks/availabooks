@@ -35,6 +35,16 @@
 //     readerStore.files.list(dir)               → { files: [{ path, version, updatedAt }], folders: [names] }
 //     readerStore.files.remove(path)
 //
+//     readerStore.locked                        files locked (encrypted) in the browser, or null where the reader's
+//                                               storage can't lock (Teather, signed out):
+//       .open                                   whether this browser has the key
+//       .unlock()                               from a click: opens the cloud's pop-up, which hands over the key
+//       .files.get/put/remove                   as files, but locked before saving; code "locked" without the key,
+//                                               "decrypt_failed" for a file another key locked
+//       .files.all(prefix)                      → [{ path, version, size }] of every file whose path starts with
+//                                               prefix, locked or not. Needs no key
+//     Everything else (state, files) stays unlocked.
+//
 //     readerStore.ai                            { chat(messages, {maxTokens}) → reply text } for useMyCloud
 //                                               readers who allowed AI; null otherwise
 //
@@ -297,7 +307,31 @@
 
     async function usemycloudAdapter() {
         const UseMyCloud = window.UseMyCloud || (await import(USEMYCLOUD_SRC)).UseMyCloud
-        const cloud = new UseMyCloud({ scopes: ["data", "files", "ai"] })
+        const scopes = ["data", "files", "ai"]
+        const authFns = new Set()
+        const connection = () => {
+            const made = new UseMyCloud({ scopes })
+            made.addEventListener("change", () => authFns.forEach((fn) => fn()))
+            return made
+        }
+        let cloud = connection()
+        // The same connection with the reader's key, once this browser has it. The SDK locks everything a client with
+        // `encrypt` saves and calls one without its key disconnected, so state and unlocked files keep using `cloud`.
+        let keyed = null
+        let keyedFor = null
+        function withKey() {
+            if (!cloud.connected) return null
+            if (!keyed || keyedFor !== cloud.token) {
+                keyed = new UseMyCloud({ scopes, encrypt: true, notices: false })
+                keyedFor = cloud.token
+            }
+            return keyed.encrypted && keyed.hub === cloud.hub ? keyed : null
+        }
+        function needKey() {
+            const client = withKey()
+            if (client) return client
+            throw cloud.connected ? fail("locked", "Unlock your cloud to use this.") : fail("signed_out", "Connect your cloud to save your work.")
+        }
         const collection = () => cloud.db.collection(STATE_COLLECTION)
         const seen = new Map()      // key -> etag last read or written, to spot other devices' changes
         let polled = 0
@@ -370,13 +404,16 @@
             },
             ready: () => Promise.resolve(),
             watchAuth(fn) {
-                cloud.addEventListener("change", () => fn())
-                return () => {}
+                authFns.add(fn)
+                return () => authFns.delete(fn)
             },
             signIn: ({ hub, setupInto } = {}) => setupInto
                 ? cloud.setUp({ into: setupInto, ...USEMYCLOUD_SETUP })
                 : cloud.connect(hub || undefined),
-            signOut: () => cloud.disconnect(),
+            signOut() {
+                keyed = null
+                return cloud.disconnect()
+            },
             ai() {
                 if (!cloud.connected || !cloud.grantedScopes.includes("ai")) return null
                 return Object.freeze({ chat: (messages, options = {}) => cloud.ai.chat(messages, options) })
@@ -435,14 +472,57 @@
                     }
                 },
             },
-            files: {
+            files: filesOf(() => cloud),
+            locked: {
+                get open() {
+                    return withKey() !== null
+                },
+                // connect() opens its pop-up at once, or the browser would block it
+                unlock() {
+                    const client = new UseMyCloud({ scopes, encrypt: true, notices: false })
+                    return client.connect(cloud.hub).then(() => {
+                        // connecting again replaced this browser's token: carry on with the new one
+                        cloud = connection()
+                        keyed = client
+                        keyedFor = cloud.token
+                        authFns.forEach((fn) => fn())
+                    })
+                },
+                files: {
+                    ...filesOf(needKey),
+                    async all(prefix) {
+                        try {
+                            return (await everyFile(cloud, prefix)).map((f) => ({ path: f.path, version: f.etag, size: f.size }))
+                        } catch (error) {
+                            throw cloudError(error)
+                        }
+                    },
+                },
+            },
+        }
+
+        async function everyFile(client, prefix) {
+            const files = []
+            let cursor
+            do {
+                const page = await client.files.list({ prefix, cursor })
+                files.push(...(page.files || []))
+                cursor = page.cursor
+            } while (cursor)
+            return files
+        }
+
+        /** The files interface over the client `use()` gives, which may throw. */
+        function filesOf(use) {
+            return {
                 async get(path) {
                     try {
+                        const client = use()
                         // the version first: a newer file read with it only makes the next put retry
-                        const listing = await cloud.files.list({ prefix: path })
+                        const listing = await client.files.list({ prefix: path })
                         const file = (listing.files || []).find((f) => f.path === path)
                         if (!file) return null
-                        const blob = await cloud.files.download(path)
+                        const blob = await client.files.download(path)
                         return { data: JSON.parse(await blob.text()), version: file.etag }
                     } catch (error) {
                         if (error && (error.code === "not_found" || error.status === 404)) return null
@@ -451,7 +531,7 @@
                 },
                 async put(path, data, { ifMatch } = {}) {
                     try {
-                        const file = await cloud.files.upload(path, JSON.stringify(data), {
+                        const file = await use().files.upload(path, JSON.stringify(data), {
                             contentType: "application/json",
                             ifMatch: ifMatch || undefined,
                             ifNoneMatch: ifMatch === null ? "*" : undefined,
@@ -465,17 +545,12 @@
                     const prefix = dir ? `${dir}/` : ""
                     const files = []
                     const folders = new Set()
-                    let cursor
                     try {
-                        do {
-                            const page = await cloud.files.list({ prefix, cursor })
-                            for (const f of page.files || []) {
-                                const rest = f.path.slice(prefix.length)
-                                if (rest.includes("/")) folders.add(rest.split("/")[0])
-                                else files.push({ path: f.path, version: f.etag, updatedAt: isoTime(f.uploaded) })
-                            }
-                            cursor = page.cursor
-                        } while (cursor)
+                        for (const f of await everyFile(use(), prefix)) {
+                            const rest = f.path.slice(prefix.length)
+                            if (rest.includes("/")) folders.add(rest.split("/")[0])
+                            else files.push({ path: f.path, version: f.etag, updatedAt: isoTime(f.uploaded) })
+                        }
                     } catch (error) {
                         throw cloudError(error)
                     }
@@ -483,12 +558,12 @@
                 },
                 async remove(path) {
                     try {
-                        await cloud.files.delete(path)
+                        await use().files.delete(path)
                     } catch (error) {
                         if (!error || (error.code !== "not_found" && error.status !== 404)) throw cloudError(error)
                     }
                 },
-            },
+            }
         }
     }
 
@@ -649,6 +724,22 @@
             list: async (dir) => requireActive().files.list(dir || ""),
             remove: (path) => tracked(async () => requireActive().files.remove(path)),
         }),
+        get locked() {
+            const locked = active && active.locked
+            if (!locked) return null
+            return {
+                get open() {
+                    return locked.open
+                },
+                unlock: () => locked.unlock(),
+                files: {
+                    get: (path) => locked.files.get(path),
+                    put: (path, data, options) => tracked(() => locked.files.put(path, data, options || {})),
+                    remove: (path) => tracked(() => locked.files.remove(path)),
+                    all: (prefix) => locked.files.all(prefix),
+                },
+            }
+        },
         get writes() {
             return writes
         },

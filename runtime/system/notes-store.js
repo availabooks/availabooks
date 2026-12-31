@@ -25,6 +25,12 @@
 //     notesStore.exportBook({ bookSlug, bookVersion, chapters })   the reader's notes in that book as a notes file (text)
 //     notesStore.importBook({ bookSlug, bookVersion, chapters, chapterId, text })   { added, had, unreadable }
 //     notesStore.search({ bookSlug, query })            hits with \u0002…\u0003 around matching words
+//     notesStore.unlock()                               from a click: opens the reader's cloud for the key to locked notes
+//     notesStore.damagedChapters(bookSlug)              ids of chapters whose notes file couldn't be read
+//     notesStore.onDamage(fn)                           fn() when that list changes
+//
+// Notes that are locked, on a browser without the key, reject with code "locked". Nothing is read or saved until
+// unlock(). A file that can't be read rejects saves with "damaged" and is never saved over.
 //
 // Every call needs a signed-in reader; otherwise it rejects with code "signed_out".
 (function () {
@@ -78,6 +84,243 @@
         return String(text || "").toLowerCase().match(/[\p{L}\p{N}]+/gu) || []
     }
 
+    // ---- where the files are ----
+    // Notes are in notes/. A useMyCloud reader's can be locked instead, in notes-locked/ with the same layout, so that
+    // whoever hosts the cloud can't read them (docs/notes-lock-plan.md). This version never starts that. Where
+    // notes-locked/ is there already, it uses it and moves in whatever is still in notes/: files a page from before
+    // the change saved, or the rest of a conversion that stopped halfway. Paths in this file are always the notes/ ones.
+
+    const ROOT = "notes"
+    const LOCKED_ROOT = "notes-locked"
+    // Left where a moved file was, not nothing: the cloud can check a file's version when saving, but not when deleting.
+    const MOVED = { format: "availabooks-notes", moved: LOCKED_ROOT }
+    const MOVED_SIZE = JSON.stringify(MOVED).length
+    const NOTES_FILE = /^notes\/(?:sets\.json|[^/]+\/[^/]+\/(?:set|chapter-.+)\.json)$/
+    const BRING_TRIES = 5
+    const BRING_AT_ONCE = 3
+
+    let placed = null           // place()'s promise, for this reader on this page
+    const bringing = new Map()  // path -> the move under way
+    const damagedFiles = new Set()
+    const damageListeners = new Set()
+
+    const lockedPath = (path) => LOCKED_ROOT + path.slice(ROOT.length)
+
+    function say() {
+        damageListeners.forEach((fn) => fn())
+    }
+
+    /** Another reader, or the same one with the key now: look again. */
+    function forget() {
+        index = null
+        placed = null
+        bringing.clear()
+        damagedFiles.clear()
+    }
+
+    /** { locked, chapters (are any locked), left: paths still to move, damaged: old files that can't be read, so stay } */
+    function place() {
+        if (placed) return placed
+        const mine = (async () => {
+            const nothing = { locked: false, chapters: false, left: new Set(), damaged: new Set() }
+            const locked = store().locked
+            if (!locked) return nothing
+            const all = await locked.files.all(ROOT)        // both folders
+            const inside = all.filter((f) => f.path.startsWith(`${LOCKED_ROOT}/`))
+            if (inside.length === 0) return nothing
+            return {
+                locked: true,
+                chapters: inside.some((f) => /\/chapter-[^/]+$/.test(f.path)),
+                left: new Set(all.filter((f) => NOTES_FILE.test(f.path) && f.size !== MOVED_SIZE).map((f) => f.path)),
+                damaged: new Set(),
+            }
+        })()
+        placed = mine
+        mine.catch(() => { if (placed === mine) placed = null })
+        return mine
+    }
+
+    /** The locked files, or an error the page can act on. */
+    function lockedFiles() {
+        const locked = store().locked
+        if (!locked || !locked.open) throw fail("locked", "Your notes are locked. Unlock your cloud to use them.")
+        return locked.files
+    }
+
+    async function getFile(path) {
+        if ((await place()).locked) return lockedFiles().get(lockedPath(path))
+        const got = await store().files.get(path)
+        if (got && got.data && got.data.moved) throw fail("moved", "These notes were locked on another device.")
+        return got
+    }
+
+    async function putFile(path, data, options) {
+        return (await place()).locked ? lockedFiles().put(lockedPath(path), data, options) : store().files.put(path, data, options)
+    }
+
+    async function removeFile(path) {
+        return (await place()).locked ? lockedFiles().remove(lockedPath(path)) : store().files.remove(path)
+    }
+
+    /** As files.list, with what is still in the old folder. */
+    async function listDir(dir) {
+        const at = await place()
+        if (!at.locked) return store().files.list(dir)
+        const all = await lockedFiles().all(`${lockedPath(dir)}/`)
+        const names = new Set([...all.map((f) => ROOT + f.path.slice(LOCKED_ROOT.length)), ...at.left, ...at.damaged])
+        const files = []
+        const folders = new Set()
+        for (const path of names) {
+            if (!path.startsWith(`${dir}/`)) continue
+            const rest = path.slice(dir.length + 1)
+            if (rest.includes("/")) folders.add(rest.split("/")[0])
+            else files.push({ path })
+        }
+        return { files, folders: [...folders].sort() }
+    }
+
+    /** Runs `fn` again if the notes turn out to have been locked on another device since this page looked. */
+    const following = (fn) => async (...args) => {
+        try {
+            return await fn(...args)
+        } catch (error) {
+            if (!error || error.code !== "moved") throw error
+            forget()
+            return fn(...args)
+        }
+    }
+
+    // ---- moving old files into the locked folder ----
+
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+    const entryKey = (e) => (e && typeof e.id === "string" ? e.id : JSON.stringify(e))
+    const changedAt = (e) => Number(e && e.updatedAt) || 0
+
+    /** Both lists' notes, by id; of one that is in both, the newer edit. */
+    function mergeEntries(kept, old) {
+        const byKey = new Map(kept.map((e) => [entryKey(e), e]))
+        for (const e of old) {
+            const mine = byKey.get(entryKey(e))
+            if (mine === undefined || changedAt(e) > changedAt(mine)) byKey.set(entryKey(e), e)
+        }
+        return [...byKey.values()]
+    }
+
+    /**
+     * Both lists' sets. One that is in both keeps the locked list's details: a page from before the change, finding its
+     * list gone, makes a new one from the folders, with sets called "My notes".
+     */
+    function mergeSets(kept, old) {
+        const books = (entry) => entry.bookSlugs || [entry.bookSlug]
+        const merged = new Map(kept.map((entry) => [entry.id, entry]))
+        for (const entry of old) {
+            const mine = merged.get(entry.id)
+            merged.set(entry.id, mine ? { ...mine, bookSlugs: [...new Set([...books(mine), ...books(entry)])] } : entry)
+        }
+        return [...merged.values()]
+    }
+
+    /** What the locked file should hold, given what it holds (or null) and the old file; null if the old one is damaged. */
+    function mergeFile(path, kept, old) {
+        if (!old || typeof old !== "object") return null
+        if (path === INDEX) {
+            return Array.isArray(old.sets) ? { ...old, ...kept, sets: mergeSets((kept && kept.sets) || [], old.sets) } : null
+        }
+        const setId = path.split("/")[2]
+        if (path.endsWith("/set.json")) {
+            if (old.id !== setId) return null
+            return kept || old
+        }
+        if (safeName(old.setId) !== setId || !Array.isArray(old.annotations)) return null
+        return { ...old, ...kept, annotations: mergeEntries((kept && kept.annotations) || [], old.annotations) }
+    }
+
+    /**
+     * Moves one old file into the locked folder: saves the locked copy, reads it back and compares, and only then
+     * leaves the marker, over the very version it read. Stopping anywhere leaves every note in one place or both.
+     */
+    function bring(path) {
+        if (!bringing.has(path)) {
+            const move = bringNow(path).finally(() => { if (bringing.get(path) === move) bringing.delete(path) })
+            bringing.set(path, move)
+        }
+        return bringing.get(path)
+    }
+
+    async function bringNow(path) {
+        const reader = store().user.id
+        const at = await place()
+        if (!at.left.has(path)) return
+        const target = lockedFiles()
+        const oldFiles = store().files
+        // the reader store saves to whoever is signed in now: never put one reader's notes in another's cloud
+        const sameReader = () => {
+            if (store().user.id !== reader) throw fail("signed_out", "Another reader signed in.")
+        }
+        for (let attempt = 0; attempt < BRING_TRIES; attempt++) {
+            const old = await oldFiles.get(path).catch((error) => {
+                if (error && error.name === "SyntaxError") return { data: null }
+                throw error
+            })
+            if (!old || (old.data && old.data.moved)) {
+                at.left.delete(path)
+                return
+            }
+            if (!mergeFile(path, null, old.data)) {
+                at.left.delete(path)
+                at.damaged.add(path)
+                return
+            }
+            const kept = await target.get(lockedPath(path)).catch((error) => {
+                if (error && (error.name === "SyntaxError" || error.code === "decrypt_failed")) throw fail("damaged", "The locked file can't be read.")
+                throw error
+            })
+            if (kept && !mergeFile(path, null, kept.data)) throw fail("damaged", "The locked file can't be read.")
+            // the locked list is missing but there are locked notes: readIndex finds their sets again first
+            if (!kept && path === INDEX && at.chapters) throw fail("index_missing", "The list of note sets has to be made again.")
+            const merged = mergeFile(path, kept && kept.data, old.data)
+            try {
+                sameReader()
+                if (!kept || !same(merged, kept.data)) {
+                    await target.put(lockedPath(path), merged, { ifMatch: kept ? kept.version : null })
+                }
+                const back = await target.get(lockedPath(path))
+                // nothing in the old file may be missing from, or newer than, what was saved
+                if (!back || !mergeFile(path, null, back.data) || !same(mergeFile(path, back.data, old.data), back.data)) continue
+                sameReader()
+                await oldFiles.put(path, MOVED, { ifMatch: old.version })
+            } catch (error) {
+                if (error && error.code === "conflict") continue
+                throw error
+            }
+            at.left.delete(path)
+            // Notes a page from before the change added. The first time a chapter moves, its set's count has them already.
+            sameReader()
+            const added = kept && kept.data.annotations ? merged.annotations.length - kept.data.annotations.length : 0
+            if (added > 0) await countIn(old.data.setId, added).catch((error) => console.warn("notes-store: couldn't count moved notes", error))
+            return
+        }
+        throw fail("conflict", "These notes keep changing on another device.")
+    }
+
+    /** Moves the rest in the background. Until then they show from where they are. */
+    async function bringRest(at) {
+        const queue = [...at.left].filter((path) => path !== INDEX)
+        const work = async () => {
+            while (queue.length > 0 && placed && (await placed) === at) {
+                const path = queue.shift()
+                try {
+                    await bring(path)
+                } catch (error) {
+                    console.warn("notes-store: couldn't lock a file yet", error)
+                    // one bad file doesn't hold up the others; a full or unreachable cloud does
+                    if (error && error.code !== "damaged" && error.code !== "conflict") queue.length = 0
+                }
+            }
+        }
+        await Promise.all(Array.from({ length: BRING_AT_ONCE }, work))
+    }
+
     // ---- the set index ----
 
     function toSet(entry, user) {
@@ -108,9 +351,18 @@
         if (index && indexFor === readerStore.user.id) return index
         indexFor = readerStore.user.id
         index = (async () => {
-            const got = await readerStore.files.get(INDEX)
-            if (got && got.data && Array.isArray(got.data.sets)) return { sets: got.data.sets, version: got.version }
-            return { sets: await rebuildIndex(), version: got ? got.version : null }
+            const at = await place()
+            // if the old list can't be moved now, it is still read below
+            if (at.locked) await bring(INDEX).catch((error) => console.warn("notes-store: couldn't lock the list of note sets", error))
+            const got = await getFile(INDEX)
+            const known = Boolean(got && got.data && Array.isArray(got.data.sets))
+            let sets = known ? got.data.sets : await rebuildIndex()
+            if (at.left.has(INDEX)) {
+                const old = await store().files.get(INDEX).catch(() => null)
+                if (old && old.data && Array.isArray(old.data.sets)) sets = mergeSets(sets, old.data.sets)
+            }
+            if (at.locked) void bringRest(at)
+            return { sets, version: got ? got.version : null }
         })()
         index.catch(() => { index = null })
         return index
@@ -121,7 +373,7 @@
      * set.json where there is one and counts from the chapter files.
      */
     async function rebuildIndex() {
-        const files = store().files
+        const files = { get: getFile, list: listDir }
         const found = new Map()
         const { folders: books } = await files.list("notes")
         for (const book of books) {
@@ -161,12 +413,11 @@
 
     /** Applies `change` to the index's sets and saves it, retrying once if another device saved it meanwhile. */
     async function updateIndex(change) {
-        const files = store().files
         for (let attempt = 0; ; attempt++) {
             const current = await readIndex()
             const sets = change(current.sets.map((entry) => ({ ...entry })))
             try {
-                const saved = await files.put(INDEX, { format: "availabooks-note-sets", version: 1, sets }, { ifMatch: current.version })
+                const saved = await putFile(INDEX, { format: "availabooks-note-sets", version: 1, sets }, { ifMatch: current.version })
                 index = Promise.resolve({ sets, version: saved.version })
                 return sets
             } catch (error) {
@@ -184,7 +435,7 @@
     }
 
     async function writeSetFile(entry) {
-        await store().files.put(paths.set(entry.bookSlug, entry.id), {
+        await putFile(paths.set(entry.bookSlug, entry.id), {
             format: "availabooks-note-set",
             version: 1,
             note: SET_NOTE,
@@ -226,15 +477,32 @@
      * the notes in it may still be recoverable. `others` are entries this version doesn't understand, kept as they are.
      */
     async function readChapter(path, setId) {
+        const at = await place()
+        const main = await openChapter(() => getFile(path), setId)
+        // a file still in the old folder shows with the locked one until it is moved (bring)
+        const old = at.left.has(path) ? await openChapter(() => store().files.get(path), setId) : null
+        const broken = Boolean((main && main.damaged) || (old && old.damaged) || at.damaged.has(path))
+        if (broken !== damagedFiles.has(path)) {
+            if (broken) damagedFiles.add(path)
+            else damagedFiles.delete(path)
+            say()
+        }
+        if (!old || old.damaged) return main || (broken ? old : null)
+        if (!main) return { ...old, version: null }
+        return { ...main, entries: mergeEntries(main.entries, old.entries), others: mergeEntries(main.others, old.others) }
+    }
+
+    async function openChapter(get, setId) {
         const damaged = { entries: [], others: [], version: undefined, chapterId: null, damaged: true }
         let got
         try {
-            got = await store().files.get(path)
+            got = await get()
         } catch (error) {
-            if (error && error.name === "SyntaxError") return damaged      // not JSON
+            // not JSON, or locked with a key this cloud no longer has
+            if (error && (error.name === "SyntaxError" || error.code === "decrypt_failed")) return damaged
             throw error
         }
-        if (!got) return null
+        if (!got || (got.data && got.data.moved)) return null
         const data = got.data || {}
         if (data.setId !== setId || !Array.isArray(data.annotations)) return damaged
         return {
@@ -283,18 +551,18 @@
 
     /** Applies `change` to one chapter file, retrying once if it changed meanwhile. An empty result removes the file. */
     async function updateChapter(set, bookSlug, chapterId, change) {
-        const files = store().files
         const path = paths.chapter(bookSlug, set.id, chapterId)
+        await bring(path)
         for (let attempt = 0; ; attempt++) {
             const current = await readChapter(path, set.id)
             if (current && current.damaged) throw fail("damaged", "This chapter's notes file can't be read, so it wasn't changed.")
             const next = [...change(current ? [...current.entries] : []), ...(current ? current.others : [])]
             try {
                 if (next.length === 0) {
-                    if (current) await files.remove(path)
+                    if (current) await removeFile(path)
                     return
                 }
-                await files.put(path, {
+                await putFile(path, {
                     format: "availabooks-notes",
                     version: 1,
                     note: CHAPTER_NOTE,
@@ -316,7 +584,7 @@
     async function listBook(set, bookSlug) {
         const user = store().user
         const folder = paths.folder(bookSlug, set.id)
-        const listing = await store().files.list(folder)
+        const listing = await listDir(folder)
         const names = listing.files
             .map((file) => file.path.split("/").pop())
             .filter((name) => /^chapter-.+\.json$/.test(name) && !/\.edited-[0-9TZ]+\.json$/.test(name))
@@ -375,12 +643,12 @@
         return chapters.flat()
     }
 
-    async function createAnnotation(input) {
+    async function createAnnotation(input, id) {
         const user = store().user
         const set = await findSet(input.setId)
         const at = now()
         const annotation = {
-            id: newId(),
+            id,
             setId: set.id,
             authorId: user.id,
             bookSlug: input.bookSlug,
@@ -404,6 +672,12 @@
         return annotation
     }
 
+    /** Puts a changed note in place of itself. One that has gone since is an error, not a save that did nothing. */
+    const replacing = (changed) => (entries) => {
+        if (!entries.some((e) => e.id === changed.id)) throw fail("note_gone", "That note isn't there any more.")
+        return entries.map((e) => (e.id === changed.id ? toEntry(changed) : e))
+    }
+
     async function editAnnotation(annotation, changes) {
         const set = await findSet(annotation.setId)
         const kind = changes.body === undefined ? annotation.kind : String(changes.body).trim() ? "note" : "highlight"
@@ -414,8 +688,7 @@
             kind,
             updatedAt: now(),
         }
-        await updateChapter(set, annotation.bookSlug, annotation.chapterId, (entries) =>
-            entries.map((e) => (e.id === annotation.id ? toEntry(edited) : e)))
+        await updateChapter(set, annotation.bookSlug, annotation.chapterId, replacing(edited))
         return edited
     }
 
@@ -431,8 +704,7 @@
             updatedAt: now(),
         }
         if (moved.chapterId === annotation.chapterId) {
-            await updateChapter(set, annotation.bookSlug, annotation.chapterId, (entries) =>
-                entries.map((e) => (e.id === annotation.id ? toEntry(moved) : e)))
+            await updateChapter(set, annotation.bookSlug, annotation.chapterId, replacing(moved))
             return moved
         }
         await updateChapter(set, moved.bookSlug, moved.chapterId, (entries) => [
@@ -640,21 +912,33 @@
     }
 
     // another reader signing in on this page gets their own index
-    if (window.readerStore) window.readerStore.onAuthChange(() => { index = null })
+    if (window.readerStore) window.readerStore.onAuthChange(forget)
 
     window.notesStore = Object.freeze({
         paths,
-        listSets,
-        getSet,
-        createSet,
-        listAnnotations,
-        createAnnotation,
-        editAnnotation,
-        reanchor,
-        moveAnnotation,
-        removeAnnotation,
-        exportBook,
-        importBook,
-        search,
+        listSets: following(listSets),
+        getSet: following(getSet),
+        createSet: following(createSet),
+        listAnnotations: following(listAnnotations),
+        createAnnotation: (input) => {
+            const id = newId()      // the same note if it has to be saved twice
+            return following(createAnnotation)(input, id)
+        },
+        editAnnotation: following(editAnnotation),
+        reanchor: following(reanchor),
+        moveAnnotation: following(moveAnnotation),
+        removeAnnotation: following(removeAnnotation),
+        exportBook: following(exportBook),
+        importBook: following(importBook),
+        search: following(search),
+        unlock: () => store().locked.unlock().then(forget),
+        /** The chapters of a book, by id, whose notes file couldn't be read when it was last opened. */
+        damagedChapters: (bookSlug) => [...damagedFiles]
+            .filter((path) => path.startsWith(`${ROOT}/${safeName(bookSlug)}/`))
+            .map((path) => path.split("/").pop().replace(/^chapter-/, "").replace(/\.json$/, "")),
+        onDamage(fn) {
+            damageListeners.add(fn)
+            return () => damageListeners.delete(fn)
+        },
     })
 })()
