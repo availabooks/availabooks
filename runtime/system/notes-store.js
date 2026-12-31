@@ -26,11 +26,16 @@
 //     notesStore.importBook({ bookSlug, bookVersion, chapters, chapterId, text })   { added, had, unreadable }
 //     notesStore.search({ bookSlug, query })            hits with \u0002…\u0003 around matching words
 //     notesStore.unlock()                               from a click: opens the reader's cloud for the key to locked notes
+//     notesStore.lock()                                 from a click: starts locking the reader's notes, for good
+//     notesStore.lockStatus()                           { canLock, locked, left, moving, stopped }
+//     notesStore.keepLocking()                          tries again to move what is left
+//     notesStore.onMoving(fn)                           fn() as files are moved, and when it ends
 //     notesStore.damagedChapters(bookSlug)              ids of chapters whose notes file couldn't be read
 //     notesStore.onDamage(fn)                           fn() when that list changes
 //
 // Notes that are locked, on a browser without the key, reject with code "locked". Nothing is read or saved until
-// unlock(). A file that can't be read rejects saves with "damaged" and is never saved over.
+// unlock(). A file that can't be read rejects saves with "damaged" and is never saved over. Everything rejects with
+// "unreadable" if that file is the list of sets.
 //
 // Every call needs a signed-in reader; otherwise it rejects with code "signed_out".
 (function () {
@@ -86,9 +91,10 @@
 
     // ---- where the files are ----
     // Notes are in notes/. A useMyCloud reader's can be locked instead, in notes-locked/ with the same layout, so that
-    // whoever hosts the cloud can't read them (docs/notes-lock-plan.md). This version never starts that. Where
-    // notes-locked/ is there already, it uses it and moves in whatever is still in notes/: files a page from before
-    // the change saved, or the rest of a conversion that stopped halfway. Paths in this file are always the notes/ ones.
+    // whoever hosts the cloud can't read them (docs/notes-lock-plan.md). lock() starts that when the reader asks, by
+    // making notes-locked/. Wherever that is there, it is used, and whatever is still in notes/ is moved in: everything
+    // at first, later the rest of a move that stopped halfway, or files a page from before the change saved. Paths in
+    // this file are always the notes/ ones.
 
     const ROOT = "notes"
     const LOCKED_ROOT = "notes-locked"
@@ -103,6 +109,8 @@
     const bringing = new Map()  // path -> the move under way
     const damagedFiles = new Set()
     const damageListeners = new Set()
+    const movingListeners = new Set()
+    let known = null            // what place() found, once it has
 
     const lockedPath = (path) => LOCKED_ROOT + path.slice(ROOT.length)
 
@@ -114,6 +122,7 @@
     function forget() {
         index = null
         placed = null
+        known = null
         bringing.clear()
         damagedFiles.clear()
     }
@@ -136,6 +145,7 @@
             }
         })()
         placed = mine
+        mine.then((at) => { if (placed === mine) known = at }, () => {})
         mine.catch(() => { if (placed === mine) placed = null })
         return mine
     }
@@ -303,22 +313,97 @@
         throw fail("conflict", "These notes keep changing on another device.")
     }
 
-    /** Moves the rest in the background. Until then they show from where they are. */
-    async function bringRest(at) {
+    /** Moves the rest in the background, once at a time. Until then they show from where they are. */
+    function bringRest(at) {
+        if (!at.moving) {
+            at.stopped = null
+            at.moving = bringAll(at).finally(() => {
+                at.moving = null
+                sayMoving()
+            })
+            sayMoving()
+        }
+        return at.moving
+    }
+
+    function sayMoving() {
+        movingListeners.forEach((fn) => fn())
+    }
+
+    async function bringAll(at) {
         const queue = [...at.left].filter((path) => path !== INDEX)
         const work = async () => {
             while (queue.length > 0 && placed && (await placed) === at) {
                 const path = queue.shift()
                 try {
                     await bring(path)
+                    sayMoving()
                 } catch (error) {
                     console.warn("notes-store: couldn't lock a file yet", error)
+                    if (!at.stopped || at.stopped === "damaged") at.stopped = (error && error.code) || "unknown"
                     // one bad file doesn't hold up the others; a full or unreachable cloud does
                     if (error && error.code !== "damaged" && error.code !== "conflict") queue.length = 0
                 }
             }
         }
         await Promise.all(Array.from({ length: BRING_AT_ONCE }, work))
+    }
+
+    // ---- locking, when the reader asks ----
+
+    /**
+     * From a click: gets the key if this browser hasn't got it, makes the locked folder, and starts moving the notes in.
+     * Resolves once the notes are being used from there; the move goes on in the background (lockStatus, onMoving).
+     */
+    async function lock() {
+        const reader = store().user.id
+        const locked = store().locked
+        if (!locked || !locked.canStart) throw fail("cannot_lock", "Notes can't be locked here.")
+        if (!locked.open) await locked.unlock()        // opens a window, so nothing may wait before it
+        if (store().user.id !== reader) throw fail("signed_out", "Another reader signed in.")
+        // saves under way go to the old folder: let them land, so the listing below has them
+        await store().whenWritten()
+        const list = lockedPath(INDEX)
+        const there = (await locked.files.all(`${LOCKED_ROOT}/`)).length > 0
+        if (!there) {
+            await locked.files.put(list, { format: "availabooks-note-sets", version: 1, sets: [] }, { ifMatch: null }).catch((error) => {
+                if (!error || error.code !== "conflict") throw error        // another device is starting too
+            })
+            // Nothing has moved yet. If this doesn't open again, take it back, so the notes stay as they were.
+            try {
+                const back = await locked.files.get(list)
+                if (!back || !Array.isArray(back.data.sets)) throw fail("decrypt_failed", "The locked file didn't open again.")
+            } catch (error) {
+                if (error && (error.code === "decrypt_failed" || error.name === "SyntaxError")) await locked.files.remove(list)
+                throw error
+            }
+        }
+        forget()
+        await readIndex()
+    }
+
+    /**
+     * { canLock, locked, left, moving, stopped }: `left` files not moved yet, `stopped` the error code that ended the
+     * last try, if one did. Known once the notes have been listed.
+     */
+    function lockStatus() {
+        const locked = window.readerStore && window.readerStore.user && window.readerStore.locked
+        return {
+            canLock: Boolean(locked && known && !known.locked && locked.canStart),
+            locked: Boolean(known && known.locked),
+            left: known ? known.left.size : 0,
+            moving: Boolean(known && known.moving),
+            stopped: (known && known.stopped) || null,
+        }
+    }
+
+    /** Tries again to move what is left. */
+    async function keepLocking() {
+        const at = await place()
+        if (!at.locked) return
+        await bring(INDEX).catch((error) => { at.stopped = (error && error.code) || "unknown" })
+        await bringRest(at)
+        index = null
     }
 
     // ---- the set index ----
@@ -354,9 +439,13 @@
             const at = await place()
             // if the old list can't be moved now, it is still read below
             if (at.locked) await bring(INDEX).catch((error) => console.warn("notes-store: couldn't lock the list of note sets", error))
-            const got = await getFile(INDEX)
-            const known = Boolean(got && got.data && Array.isArray(got.data.sets))
-            let sets = known ? got.data.sets : await rebuildIndex()
+            const got = await getFile(INDEX).catch((error) => {
+                // damaged, or locked with a key this cloud no longer has: nothing is made again over it
+                if (error && (error.name === "SyntaxError" || error.code === "decrypt_failed")) throw fail("unreadable", "The list of note sets can't be opened.")
+                throw error
+            })
+            const listed = Boolean(got && got.data && Array.isArray(got.data.sets))
+            let sets = listed ? got.data.sets : await rebuildIndex()
             if (at.left.has(INDEX)) {
                 const old = await store().files.get(INDEX).catch(() => null)
                 if (old && old.data && Array.isArray(old.data.sets)) sets = mergeSets(sets, old.data.sets)
@@ -932,6 +1021,13 @@
         importBook: following(importBook),
         search: following(search),
         unlock: () => store().locked.unlock().then(forget),
+        lock,
+        lockStatus,
+        keepLocking: following(keepLocking),
+        onMoving(fn) {
+            movingListeners.add(fn)
+            return () => movingListeners.delete(fn)
+        },
         /** The chapters of a book, by id, whose notes file couldn't be read when it was last opened. */
         damagedChapters: (bookSlug) => [...damagedFiles]
             .filter((path) => path.startsWith(`${ROOT}/${safeName(bookSlug)}/`))

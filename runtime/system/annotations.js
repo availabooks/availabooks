@@ -23,6 +23,9 @@
     /** Page furniture inside the chapter body that is not book text. */
     const NOT_TEXT = "script, style, .ab-ui, .lp-marker"
     const WRITEBACK_MAX = 50
+    // Who is offered to lock their notes (docs/notes-lock-plan.md): "trial" is only a page opened with
+    // ?try=lock-notes, for someone who agreed to go first; "everyone" is every reader whose cloud can.
+    const LOCK_OFFER = "trial"
     // A page being edited (Author Tools' Edit in the preview) sets data-reader-tools="off" on <html>: this tool
     // stands down until it goes, so it doesn't compete with the editor. css.css hides what's already showing.
     const readerToolsOff = () => document.documentElement.dataset.readerTools === "off"
@@ -34,6 +37,8 @@
         chapterHash: null,
         version: "",
         user: null,
+        lockAsked: false,       // the reader is looking at what locking their notes means
+        unreadable: false,      // the list of the reader's note sets can't be opened
         locked: false,          // the reader's notes are locked and this browser has no key yet
         sets: [],
         annotations: [],
@@ -359,10 +364,12 @@
         try {
             state.sets = await notes().listSets(state.slug)
             state.locked = false
+            state.unreadable = false
         } catch (error) {
-            if (!error || error.code !== "locked") { throw error }
+            if (!error || !["locked", "unreadable"].includes(error.code)) { throw error }
             // locked on another device, and this browser has no key yet: say so, never that there are none
-            state.locked = true
+            state.locked = error.code === "locked"
+            state.unreadable = error.code === "unreadable"
             state.sets = []
             state.annotations = []
             state.placed.clear()
@@ -685,6 +692,7 @@
         if (error && error.code === "not_found") { return "That note set isn't there any more. Reload the page and try again." }
         if (error && error.code === "conflict") { return "Your notes changed on another device. Reload the page and try again." }
         if (error && error.code === "locked") { return "Your notes are locked. Open the Notes panel and unlock them, then try again." }
+        if (error && error.code === "unreadable") { return "That wasn't saved, because the list of your note sets can't be opened. Nothing in your cloud was changed." }
         if (error && error.code === "note_gone") { return "That note isn't there any more. It may have been deleted or moved on another device." }
         if (error && error.code === "damaged") { return "That wasn't saved: the file holding this chapter's notes is damaged. The file was left unchanged." }
         return "Could not save that. Check your connection and try again."
@@ -1234,6 +1242,12 @@
             if (hadFocus) { panel.querySelector(".ab-panel-head h2")?.focus() }
             return
         }
+        if (state.unreadable) {
+            panel.appendChild(element("h3", { text: "Your notes can't be opened" }))
+            panel.appendChild(element("p", { class: "ab-hint", text: "The list of your note sets is damaged, or was locked with a key your cloud no longer has. Nothing in your cloud was changed." }))
+            if (hadFocus) { panel.querySelector(".ab-panel-head h2")?.focus() }
+            return
+        }
         if (view.draft) {
             panel.appendChild(draftCard(view.draft))
         }
@@ -1269,6 +1283,8 @@
         if (!view.draft && !(view.focus || []).length && state.user) {
             panel.appendChild(element("h3", { text: "Take your notes with you" }))
             panel.appendChild(notesFileTools())
+            const lockPart = lockTools()
+            if (lockPart) { panel.appendChild(lockPart) }
         }
         const lost = detached()
         if (lost.length > 0) {
@@ -1292,6 +1308,122 @@
 
     // ---- locked notes (docs/notes-lock-plan.md) ----
 
+    /** Why the cloud didn't hand over the key, or undefined. `result` is how that leaves the notes. */
+    function keyProblem(error, result) {
+        return {
+            popup_blocked: "Your browser blocked the window. Allow pop-ups for this site and try again.",
+            encryption_unavailable: "Your cloud couldn't give this browser the key. Update your cloud, then try again.",
+            denied: `${result}, because this site wasn't allowed.`,
+            cancelled: `${result}, because the window was closed.`,
+        }[error && error.code]
+    }
+
+    const mayOfferLock = () => LOCK_OFFER === "everyone" || new URLSearchParams(location.search).get("try") === "lock-notes"
+
+    /** The panel's part about locking: the offer, what it means, or how it is going. Null where there is nothing to say. */
+    function lockTools() {
+        const status = notes().lockStatus()
+        if (status.locked) { return lockProgress() }
+        if (!status.canLock || !mayOfferLock()) { return null }
+        if (state.lockAsked) { return lockQuestion() }
+        const ask = () => { state.lockAsked = true; renderPanel() }
+        if (state.lockOffer.get().later) {
+            return element("div", {}, [element("button", { type: "button", class: "ab-link-button", text: "Lock your notes…", onclick: ask })])
+        }
+        return element("div", {}, [
+            element("h3", { text: "Lock your notes" }),
+            element("p", { class: "ab-hint", text: "Your notes are private to you, but a company that hosts your cloud could read them. Lock them, and only you can." }),
+            element("div", { class: "ab-actions" }, [
+                element("button", { type: "button", text: "Lock your notes…", onclick: ask }),
+                element("button", { type: "button", text: "Not now", onclick: () => { state.lockOffer.set({ later: true }); renderPanel() } }),
+            ]),
+        ])
+    }
+
+    /** What locking means, and the button that does it. Nothing has happened until that is pressed. */
+    function lockQuestion() {
+        const sure = element("input", { type: "checkbox" })
+        const go = element("button", { type: "button", text: "Lock my notes", disabled: "" })
+        const said = element("p", { class: "ab-error", role: "alert", hidden: "" })
+        const saved = element("p", { class: "ab-hint", role: "status" })
+        sure.addEventListener("change", () => { go.disabled = !sure.checked })
+        go.addEventListener("click", async () => {
+            go.disabled = true
+            said.hidden = true
+            try {
+                await notes().lock()        // may open the cloud's window, so nothing may wait before it
+                state.lockAsked = false
+                await reload()
+            } catch (error) {
+                console.warn("annotations:", error)
+                go.disabled = !sure.checked
+                said.textContent = keyProblem(error, "Your notes weren't locked") || "Couldn't lock your notes. They are still where they were. Check your connection and try again."
+                said.hidden = false
+            }
+        })
+        const copyHint = element("p", { class: "ab-hint", text: "A saved copy isn't locked, so keep it somewhere safe." })
+        void notes().listSets().then((sets) => {
+            const others = new Set(sets.flatMap((set) => set.bookSlugs || [set.bookSlug])).size - (state.sets.length > 0 ? 1 : 0)
+            if (others > 0) {
+                copyHint.textContent += ` It has your notes in this book only. You also have note sets in ${others} other book${others === 1 ? "" : "s"}: open ${others === 1 ? "it" : "each"} to save a copy there.`
+            }
+        }).catch(() => {})
+        return element("div", { class: "ab-lock" }, [
+            element("h3", { text: "Lock your notes?" }),
+            element("p", { text: "Your notes in every book will be locked so that only you can open them. You'll need your Cloud Key, or your 12 recovery words, once in each browser you read in." }),
+            element("p", { class: "ab-lock-warning", text: "If you lose every Cloud Key and your recovery words, nobody can get your notes back, including AvailaBooks." }),
+            element("ul", {}, [
+                element("li", { text: "This can't be turned off later." }),
+                element("li", { text: "Only notes are locked. Your progress and practice answers aren't yet." }),
+                element("li", { text: "The names of the books and chapters you have notes in, and when they changed, can still be seen by whoever hosts your cloud." }),
+                element("li", { text: "Cloudflare may keep older, unlocked versions for a while." }),
+                element("li", { text: "Anything you send to the AI tutor isn't locked while it answers." }),
+            ]),
+            state.sets.length > 0 ? element("div", { class: "ab-actions" }, [
+                element("button", {
+                    type: "button",
+                    text: "Save a copy first",
+                    onclick: () => saveNotesFile().then((problem) => { saved.textContent = problem || "Copy saved." }).catch(reportError),
+                }),
+            ]) : null,
+            state.sets.length > 0 ? copyHint : null,
+            saved,
+            element("label", { class: "ab-lock-sure" }, [sure, element("span", { text: "I have my Cloud Key or my recovery words, and I understand that my notes can't be opened without them." })]),
+            element("div", { class: "ab-actions" }, [
+                go,
+                element("button", { type: "button", text: "Cancel", onclick: () => { state.lockAsked = false; renderPanel() } }),
+            ]),
+            said,
+        ])
+    }
+
+    function lockWords() {
+        const { left, moving, stopped } = notes().lockStatus()
+        if (left === 0) { return "Your notes are locked. Only you can open them." }
+        const files = `${left} file${left === 1 ? "" : "s"} left`
+        if (moving) { return `Locking your notes: ${files}. You can keep reading. If you leave, it carries on the next time you open a book.` }
+        if (stopped === "damaged") { return `Your notes are locked, except ${left} file${left === 1 ? "" : "s"} that couldn't be opened. Nothing was removed.` }
+        const why = /quota|full|too_large/.test(stopped || "")
+            ? "your cloud is full" : "your cloud couldn't be reached"
+        return `Not all your notes are locked yet, because ${why}: ${files}. None are lost.`
+    }
+
+    function lockProgress() {
+        const { left, moving } = notes().lockStatus()
+        return element("div", { class: "ab-lock-progress" }, [
+            element("p", { class: "ab-hint", role: "status", text: lockWords() }),
+            left > 0 && !moving ? element("div", { class: "ab-actions" }, [
+                element("button", { type: "button", text: "Try again", onclick: () => { notes().keepLocking().catch(reportError); showLockProgress() } }),
+            ]) : null,
+        ])
+    }
+
+    /** Brings that part up to date by itself, since the reader may be writing in another part of the panel. */
+    function showLockProgress() {
+        const part = panel && panel.querySelector(".ab-lock-progress")
+        if (part) { part.replaceWith(lockProgress()) }
+    }
+
     function unlockTools() {
         const said = element("p", { class: "ab-error", role: "alert", hidden: "" })
         const button = element("button", { type: "button", text: "Unlock my notes" })
@@ -1307,12 +1439,7 @@
             } catch (error) {
                 console.warn("annotations:", error)
                 button.disabled = false
-                said.textContent = {
-                    popup_blocked: "Your browser blocked the window. Allow pop-ups for this site and try again.",
-                    encryption_unavailable: "Your cloud couldn't give this browser the key. Update your cloud, then try again.",
-                    denied: "Your notes are still locked, because this site wasn't allowed.",
-                    cancelled: "Your notes are still locked, because the window was closed.",
-                }[error && error.code] || "Couldn't unlock your notes. Check your connection and try again."
+                said.textContent = keyProblem(error, "Your notes are still locked") || "Couldn't unlock your notes. Check your connection and try again."
                 said.hidden = false
             }
         })
@@ -1622,6 +1749,8 @@
             initial: () => ({ show: true, hidden: [], writeTo: null }),
             merge: "newest",
         })
+        notes().onMoving(showLockProgress)
+        state.lockOffer = syncedStorage.define("notes-lock-offer", { initial: () => ({ later: false }), merge: "newest" })
         // not while the reader is writing in the panel: drawing it again would clear what they typed
         notes().onDamage(() => { if (!panel || !panel.querySelector("textarea")) { renderPanelIfOpen() } })
         const user = await globals.userReady
@@ -1637,6 +1766,8 @@
                     return
                 }
                 state.locked = false
+                state.unreadable = false
+                state.lockAsked = false
                 state.sets = []
                 state.annotations = []
                 state.placed.clear()
