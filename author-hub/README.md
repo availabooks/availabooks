@@ -45,6 +45,7 @@ listening tab took, or a preview it answered) in `status/author-tools-contact` (
 | Path | What it is |
 | --- | --- |
 | `code.json` | The package manifest: scopes `data`, network `api.github.com`, `author.availabooks.org` (the starter bundle) and `github.com` (only links on the app's page, which the installer's check counts too), the MCP path, the optional `GITHUB_TOKEN` setting, and Author Tools as a companion site (for the preview channel and the token) |
+| `GUIDE.md` | The guide for people using the app, named by `docs` in `code.json`: CODE shows it on the app's page, and clouds on the install screen and the app's About tab. Keep it in step with the tools and settings. A pull request's copy points it at the preview's Author Tools |
 | `server/index.js` | `/mcp` through `env.CLOUD.mcp.serve`, and `/api/activity` for the page |
 | `server/tools.js` | The tools. They take `createGitHub` and `drafts` as arguments, so tests pass stand-ins |
 | `index.html`, `app.js`, `style.css` | The app's page: setup, the skill download, the activity log |
