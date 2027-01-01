@@ -23,13 +23,13 @@ import { hashBundle, makeBundle } from "./bundle.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-const COPY = ["code.json", "index.html", "app.js", "style.css", "server/index.js", "server/tools.js", "server/zip.js"];
+const COPY = ["code.json", "GUIDE.md", "index.html", "app.js", "style.css", "server/index.js", "server/tools.js", "server/zip.js"];
 const SHARED = { "server/github.js": "../author/js/github.js", "server/drafts.js": "../author/js/drafts.js", "server/instructions.js": "../author/js/instructions.js" };
 const SKILL = { "server/skill/SKILL.md": "skill/availabooks-author/SKILL.md" };
 
 const REAL_ORIGIN = "https://author.availabooks.org";
 
-/** What differs in a copy for a pull request: code.json, and the addresses in server/tools.js and server/index.js. */
+/** What differs in a copy for a pull request: code.json, and the addresses in server/tools.js, server/index.js and GUIDE.md. */
 export function forCopy(path, text, { id, version, origin }) {
   const once = (source, from, to) => {
     if (!source.includes(from)) throw new Error(`${path}: expected to find ${from} to change for the copy.`);
@@ -53,6 +53,8 @@ export function forCopy(path, text, { id, version, origin }) {
     text = once(text, `export const AUTHOR_TOOLS = "${REAL_ORIGIN}/";`, `export const AUTHOR_TOOLS = "${origin}/";`);
     return once(text, `export const AUTHOR_TOOLS_ORIGIN = "${REAL_ORIGIN}";`, `export const AUTHOR_TOOLS_ORIGIN = "${origin}";`);
   }
+  // The guide names Author Tools; the copy's guide names the PR's preview it talks to.
+  if (path === "GUIDE.md") return text.split(REAL_ORIGIN).join(origin);
   if (path === "server/index.js") {
     const named = /^const NAME = "availabooks-author";$/m;
     if (!named.test(text)) throw new Error("server/index.js: expected NAME to change for the copy.");
